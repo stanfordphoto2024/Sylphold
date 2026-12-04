@@ -1196,7 +1196,7 @@ var isEchoStep = function (s) {
 var t = String(s).replace(/<[^>]*>/g, '').trim().toLowerCase();
 if (!t || t.length > 90) return false;
 if (/=×÷|−/.test(t)) return false;
-return /^(so,? |therefore|thus|answer|pick |choose )|answer is|right one is|is the answer|that is the|correct|wrong|matches the mark/.test(t);
+return /^(so,? |therefore|thus|answer\b|pick |choose )|answer is|right one is|is the answer|that is the|\bcorrect\b|\bwrong\b|matches the mark/.test(t);
 };
 var lx = o.explain.length - 1;
 if (lx > 0 && isEchoStep(o.explain[lx])) { var e = o.explain.splice(lx, 1)[0]; o.explain[lx - 1] += ' ' + e; }
@@ -1225,6 +1225,8 @@ var syncShape = /^(the )?([a-z]+ )?one$|^(first|second|third|fourth|fifth|sixth|
 if (syncShape.test(wantSync)) { for (var ezi = 0; ezi < o.explain.length; ezi++) {
 o.explain[ezi] = String(o.explain[ezi]).replace(/(answer is\s+)(<b>)?([a-z][a-z ]{0,58})(<\/b>)?/gi, function (m0, g1, g2, mid, g4) {
 var mt = String(mid).trim().toLowerCase();
+var sAll = arguments[arguments.length - 1], sAt = arguments[arguments.length - 2];
+if (!g2 && typeof sAll === 'string' && /^\s*<b>/.test(sAll.slice(sAt + m0.length))) return m0;
 if (mt === wantSync || !syncShape.test(mt)) return m0;
 return g1 + (g2 || '') + o.answerText + (g4 || '');
 });
@@ -1398,7 +1400,15 @@ explain: o.explain, teach: o.teach, hint: o.hint, b: o.b, mis: o.mis
 
 var V = {
 tenframe: function (n, opts) { opts = opts || {}; return { k: 'tenframe', n: n, frames: opts.frames || Math.max(1, Math.ceil(n / 10)), label: opts.label, opts: opts }; },
-numline: function (min, max, marks, opts) { return { k: 'numline', min: min, max: max, marks: marks || [], opts: opts || {} }; },
+numline: function (min, max, marks, opts) {
+var mk = marks || [], lo = min, hi = max, mi;
+if (typeof lo === 'number' && typeof hi === 'number') for (mi = 0; mi < mk.length; mi++) { var mx = mk[mi] && mk[mi].x; if (typeof mx !== 'number' || !isFinite(mx)) continue; if (mx < lo) lo = Math.floor(mx); if (mx > hi) hi = Math.ceil(mx); }
+var mLo = Infinity, mHi = -Infinity;
+for (mi = 0; mi < mk.length; mi++) { var mv = mk[mi] && mk[mi].x; if (typeof mv === 'number' && isFinite(mv)) { if (mv < mLo) mLo = mv; if (mv > mHi) mHi = mv; } }
+if (typeof max === 'number' && mLo > max) lo = Math.floor(mLo);
+if (typeof min === 'number' && mHi < min) hi = Math.ceil(mHi);
+if (typeof lo === 'number' && typeof hi === 'number' && hi <= lo) hi = lo + 1;
+return { k: 'numline', min: lo, max: hi, marks: mk, opts: opts || {} }; },
 array: function (rows, cols, opts) { return { k: 'array', rows: rows, cols: cols, opts: opts || {} }; },
 frac: function (bars) { return { k: 'frac', bars: [].concat(bars) }; },      
 bar: function (parts, opts) { return { k: 'bar', parts: parts, opts: opts || {} }; }, 
@@ -9214,13 +9224,13 @@ b: 0.6
 }
 if (mode === 9) {                        
 var r1 = R.int(rng, 15, 55), r2 = R.int(rng, 10, 30), r3 = cap(r1 + R.int(rng, -12, 12), 12, 60), r4 = cap(r2 + R.int(rng, -12, 12), 5, 35);
-return MC(rng, 'Without adding exactly, which is the bigger sum: ' + r1 + ' + ' + r2 + ', or ' + r3 + ' + ' + r4 + '?', r1 + ' + ' + r2 + '  vs  ' + r3 + ' + ' + r4,
-[r1 + ' + ' + r2, r3 + ' + ' + r4, 'they are equal'], {
+var bigS = (r1 + r2) === (r3 + r4) ? 'they are equal' : (r1 + r2) > (r3 + r4) ? r1 + ' + ' + r2 : r3 + ' + ' + r4;
+return MC(rng, 'Without adding exactly, which is the bigger sum: ' + r1 + ' + ' + r2 + ', or ' + r3 + ' + ' + r4 + '?', bigS,
+[r1 + ' + ' + r2, r3 + ' + ' + r4, 'they are equal'].filter(function (o9) { return o9 !== bigS; }), {
 teach: 'Compare the tens first — the pair with more tens usually has the bigger sum.',
 explain: ['Tens on the left: ' + (Math.floor(r1 / 10) + Math.floor(r2 / 10)) + '.',
 'Tens on the right: ' + (Math.floor(r3 / 10) + Math.floor(r4 / 10)) + '.',
-'Exact sums: ' + (r1 + r2) + ' and ' + (r3 + r4) + ', so the bigger is <b>' +
-((r1 + r2) >= (r3 + r4) ? r1 + ' + ' + r2 : r3 + ' + ' + r4) + '</b>.'],
+'Exact sums: ' + (r1 + r2) + ' and ' + (r3 + r4) + ', so the answer is <b>' + bigS + '</b>.'],
 b: 0.5
 });
 }
@@ -9315,9 +9325,8 @@ explain: ['All answers use the same unit.', 'Compare the numbers: 12 is the bigg
 });
 }
 
-var real = R.int(rng, 8, 18);
-return MC(rng, 'You measure the desk with cubes and count ' + real + '. Which is the best estimate for the ' +
-pick(rng, THINGS) + ' you measured?', real + ' cubes', [real + '0 cubes', Math.max(1, Math.round(real / 4)) + ' cubes', real * 3 + ' cubes'], {
+var real = R.int(rng, 8, 18), thingM = pick(rng, THINGS);
+return MC(rng, 'You measure the ' + thingM + ' with cubes and count ' + real + '. Which is the best estimate for the length of the ' + thingM + '?', real + ' cubes', [real + '0 cubes', Math.max(1, Math.round(real / 4)) + ' cubes', real * 3 + ' cubes'], {
 teach: 'An estimate should be close to what you actually counted, not far off in size.',
 explain: ['You counted ' + real + '.', 'The choices that are 4× or 10× that are far away.',
 'The best estimate is <b>' + real + ' cubes</b>.'],
@@ -10270,8 +10279,8 @@ explain: ['Quarters: ' + q + ' × 25 = ' + (q * 25) + '.',
 if (mode === 4) {
 var price = R.int(rng, 3, 19) * 10 + pick(rng, [0, 5]);
 var paid = Math.ceil((price + 1) / 100) * 100;
-return MC(rng, 'A notebook costs ' + price + '¢ and you pay with a dollar (100¢). How many cents of change?',
-paid - price, [100 - price, 100 - price + 1, 100 - price - 1], {
+return MC(rng, 'A notebook costs ' + price + '¢ and you pay with ' + (paid === 100 ? 'a dollar' : (paid / 100) + ' dollars') + ' (' + paid + '¢). How many cents of change?',
+paid - price, [paid - price + 1, paid - price - 1, paid - price + 10], {
 visual: V.money((paid - price) / 100),
 teach: 'Change is the difference between what you hand over and the price.',
 explain: ['Paid ' + paid + '¢, price ' + price + '¢.', paid + ' - ' + price + ' = <b>' + (paid - price) + '¢</b>.'],
@@ -12201,7 +12210,7 @@ if (two > 0) { for (i = 0; i < cols; i++) { r2.push(i < two ? '○' : ''); }
 return V.grid({ rows: 2, cols: cols, cells: [r1, r2], rowLabels: ['first', 'then'], label: t.join(' and ') }); }
 return V.grid({ rows: 1, cols: cols, cells: [r1], label: t.join(' and ') });
 }
-if (p.strategy === 'countOn') return V.numline(0, cap(c, 5, 20), [{ x: t[0], label: String(t[0]), arrow: true }], {});
+if (p.strategy === 'countOn') return c > 20 ? V.numline(Math.max(0, Math.floor(Math.min(t[0], c) / 10) * 10), Math.ceil(Math.max(t[0], c) / 10) * 10 + (c % 10 ? 0 : 10), [{ x: t[0], label: String(t[0]), arrow: true }], {}) : V.numline(0, cap(c, 5, 20), [{ x: t[0], label: String(t[0]), arrow: true }], {});
 return null;
 }
 function expr(t) { return t.join(' + '); }
@@ -12970,7 +12979,7 @@ steps: ['One length plus one width is half the perimeter: ' + r.per + ' ÷ 2 = '
 'So the area is <b>' + sq(u, r.area) + '</b>.'],
 teach: 'Half the perimeter gives length plus width; subtract the width, then multiply to get the area.',
 wrong: r.per,
-judgeQ: 'Is the area of that rectangle ANSWER ' + u.sqP + '?',
+judgeQ: 'A rectangle has perimeter ' + lin(u, r.per) + ' and width ' + lin(u, r.h) + '. Is its area ANSWER ' + u.sqP + '?',
 stepsWrong: ['Length = ' + (r.per / 2) + ' − ' + r.h + ' = ' + r.w + '; area = ' + r.w + ' × ' + r.h + ' = ' + r.area + '.',
 'That answer is the perimeter, which measures the boundary.',
 'So the area is <b>' + r.area + ' ' + u.sqP + '</b>.'],
@@ -13892,7 +13901,7 @@ function () {
 var t = pair(rng, L);
 return I_bool(ct + ', ' + w + ' collected ' + t[0] + ' ' + count(o, t[0]) + ' and ' + w2 + ' collected ' + t[1] + '. Did ' + w + ' collect more?', t[0] > t[1], {
 b: 0.5,
-explain: ['The larger count is ' + Math.max(t[0], t[1]) + ', so ' + t[0] + ' is more than ' + t[1] + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (t[0] > t[1] ? 'Yes' : 'No') + '</b>.'],
+explain: ['The larger count is ' + Math.max(t[0], t[1]) + ', so ' + (t[0] > t[1] ? t[0] + ' is more than ' + t[1] : t[0] === t[1] ? t[0] + ' is the same as ' + t[1] : t[0] + ' is less than ' + t[1]) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (t[0] > t[1] ? 'Yes' : 'No') + '</b>.'],
 teach: 'A comparison story is still a number comparison: find the two counts and compare them.'
 });
 },
@@ -14940,12 +14949,13 @@ visual: shapeVis(q.n), b: 0.1 + hard * 0.4, explain: qSteps, teach: qTeach
 });
 },
 function () {
+var pr4 = pick(rng, ['rectangle', 'square']);
 return MC(rng, 'Use both clues before choosing. A shape has two pairs of parallel sides and four right angles. What could it be?',
-pick(rng, ['rectangle', 'square']), ['trapezoid', 'kite', 'trapezium'], {
+pr4, ['trapezoid', 'kite', 'trapezium'], {
 visual: V.table(['Fact', 'Value'], [['parallel pairs', '2'], ['right angles', '4']]), b: 0.5 + hard * 0.4,
 explain: ['Two pairs of parallel sides rules out trapezoid, kite and trapezium.',
 'Four right angles with two pairs of parallel sides describes a rectangle (a square is a special rectangle).',
-'So the answer is <b>a rectangle</b>.'],
+'So the answer is <b>' + pr4 + '</b>.'],
 teach: 'Attributes stack: parallel pairs plus right angles narrow the shape.'
 });
 },
@@ -15414,9 +15424,10 @@ teach: 'Equal amounts can be made with different coins; counting by the coin val
 function () {
 var g = drawCoins(rng, p, cap(lvl, 3, 5));
 if (g.total === f.total) g.total = f.total + 5;
-return I_bool('Does ' + w + ' have more money than ' + w2 + '?', f.total > g.total, {
-visual: V.table(['' + w, '' + w2], [['$' + cash(f.total), '$' + cash(g.total)]]), b: 0.9,
-explain: ['Count ' + w + '’s coins: ' + f.total + '¢.', 'Count ' + w2 + '’s coins: ' + g.total + '¢.', f.total + (f.total > g.total ? ' is more than ' : ' is not more than ') + g.total + ', so the answer is <b>' + (f.total > g.total ? 'Yes' : 'No') + '</b>.'],
+var w2m = w2 === w ? (w === 'Ava' ? 'Ben' : 'Ava') : w2;
+return I_bool('Does ' + w + ' have more money than ' + w2m + '?', f.total > g.total, {
+visual: V.table(['' + w, '' + w2m], [['$' + cash(f.total), '$' + cash(g.total)]]), b: 0.9,
+explain: ['Count ' + w + '’s coins: ' + f.total + '¢.', 'Count ' + w2m + '’s coins: ' + g.total + '¢.', f.total + (f.total > g.total ? ' is more than ' : ' is not more than ') + g.total + ', so the answer is <b>' + (f.total > g.total ? 'Yes' : 'No') + '</b>.'],
 teach: 'Compare money by counting each set first, then comparing the two totals.'
 });
 }
@@ -15783,7 +15794,7 @@ function () {
 var lie = R.chance(rng, 0.5), b1 = lie ? cap(part + 1, 1, m) : part, b2 = lie ? rest : rest;
 var truth = (b1 + b2 === m);
 return I_bool('Can ' + m + ' be broken apart into ' + b1 + ' and ' + b2 + '?', truth, {
-visual: bond2(), b: 0.5,
+b: 0.5,
 explain: ['Add the two parts: ' + b1 + ' + ' + b2 + ' = ' + (b1 + b2) + '.', 'The whole is ' + m + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (truth ? 'Yes' : 'No') + '</b>.'],
 teach: 'A correct decomposition adds back to the whole exactly.'
 });
@@ -15988,11 +15999,11 @@ sen = S(s.a, '+', s.b, tot, ['first', 'second', 'total'], 'How many ' + o + ' ar
 }
 }
 if (!anchorQ) anchorQ = sen.q;
-if (ans == null) ans = sen.res;
+if (ans == null) ans = variant === 'bothAddends' && op !== 'sub' && op !== 'cmp' ? half : sen.res;
 var vis = p.model === 'cubes' ? model(partLabs, w + ' and ' + w2) : null;
 var teach = 'Find the question the story asks first; the operation follows from what changed.';
 var askLine = 'The story asks: ' + anchorQ;
-var solveLine = anchorQ === sen.q ? txt(sen) : (s.a === s.b ? 'Either count works: ' + s.a + ' = ' + s.b + ', so ' + ans + '.' : (function () { var oth = ans === s.a ? s.b : s.a; return pick(rng, ['The greater of ' + s.a + ' and ' + s.b + ' is ' + ans + ': ' + ans + ' > ' + oth + '.', 'Compare ' + s.a + ' and ' + s.b + ': the bigger count is ' + ans + ' > ' + oth + '.', 'The counts are ' + s.a + ' and ' + s.b + '; the ask wants the larger, and ' + ans + ' > ' + oth + '.']); })());
+var solveLine = anchorQ === sen.q ? txt(sen) : (s.a === s.b ? 'Either count works: ' + s.a + ' = ' + s.b + ', so ' + ans + '.' : (function () { var oth = ans === s.a ? s.b : s.a; if (ans < oth) return pick(rng, ['The smaller of ' + s.a + ' and ' + s.b + ' is ' + ans + ': ' + ans + ' < ' + oth + '.', 'Compare ' + s.a + ' and ' + s.b + ': the smaller count is ' + ans + ' < ' + oth + '.', 'The counts are ' + s.a + ' and ' + s.b + '; the ask wants the smaller, and ' + ans + ' < ' + oth + '.']); return pick(rng, ['The greater of ' + s.a + ' and ' + s.b + ' is ' + ans + ': ' + ans + ' > ' + oth + '.', 'Compare ' + s.a + ' and ' + s.b + ': the bigger count is ' + ans + ' > ' + oth + '.', 'The counts are ' + s.a + ' and ' + s.b + '; the ask wants the larger, and ' + ans + ' > ' + oth + '.']); })());
 return build(rng, [
 
 function () {
@@ -16031,7 +16042,7 @@ function () {
 if (op === 'cmp') {
 return I_bool(story + ' Does ' + w + ' have more ' + o + ' than ' + w2 + '?', s.a > s.b, {
 visual: vis, b: 0.4,
-explain: ['The larger count is ' + big + ', so ' + s.a + ' is more than ' + s.b + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (s.a > s.b ? 'Yes' : 'No') + '</b>.'],
+explain: ['The larger count is ' + big + ', so ' + (s.a > s.b ? s.a + ' is more than ' + s.b : s.a === s.b ? s.a + ' is the same as ' + s.b : s.a + ' is less than ' + s.b) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (s.a > s.b ? 'Yes' : 'No') + '</b>.'],
 teach: 'A comparison story has two questions: which one, and by how much.'
 });
 }
@@ -16049,7 +16060,8 @@ explain: ['' + evenTot + ' shared out in two equal shares.', evenTot + ' ÷ 2 = 
 teach: 'Equal shares split the total into two matching counts.'
 });
 }
-return I_num(story + ' How many fewer ' + o + ' did ' + w2 + ' collect than ' + w + '?', diff, {
+if (!diff) return null;
+return I_num(story + ' How many fewer ' + o + ' did ' + less + ' collect than ' + more + '?', diff, {
 visual: vis, b: 0.6,
 explain: ['Compare ' + s.a + ' and ' + s.b + '.', big + ' − ' + small + ' = ' + diff + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + diff + '</b>.'],
 teach: 'Joining stories can also be read as a comparison of the two parts.'
@@ -16379,7 +16391,7 @@ return 'A ' + name + ' has ' + all + ' surface' + (all === 1 ? '' : 's') + ' and
 }
 function sideWork(name, n) {
 if (n >= 3) return 'Count around ' + artOf(name) + ': ' + countSay(n) + ' \u2014 that is ' + n + ' straight sides.';
-return artOf(name) + ' is 1 curved edge and no straight ones: 1 \u2212 1 = 0 straight sides.';
+var an0 = artOf(name); return an0.charAt(0).toUpperCase() + an0.slice(1) + ' has one curved edge and no straight sides, so it has 0 straight sides.';
 }
 
 function shapeCount(nm) {
@@ -16745,7 +16757,7 @@ function () {
 var r = pick(rng, rows);
 return I_num('Look at the graph. How many picked ' + r[0] + '?', r[1], {
 visual: visual, b: lo - 0.2,
-explain: ['Find the row labelled ' + r[0] + '.', 'Count its marks: ' + countSay(r[1]) + ' — the tallest row reaches ' + Math.max.apply(null, rows.map(function (q) { return q[1]; })) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + r[1] + '</b>.'],
+explain: ['Find the row labelled ' + r[0] + '.', 'Count its marks: ' + countSay(r[1]) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + r[1] + '</b>.'],
 teach: 'Each mark on a graph stands for one vote or one item.'
 });
 },
@@ -16981,7 +16993,7 @@ if (f.a > 14) return null;
 for (i = 0; i < cols; i++) row.push(i < keep ? '●' : (i < keep + gone ? '✕' : ''));
 return V.grid({ rows: 1, cols: cols, cells: [row], label: f.a + ' counters, ' + f.b + ' taken away' });
 }
-return V.numline(0, cap(f.a, 5, 20), [{ x: f.a, label: String(f.a), arrow: true }], {});
+return f.a > 20 ? V.numline(Math.max(0, Math.floor((f.a - f.b) / 10) * 10), Math.ceil(f.a / 10) * 10 + (f.a % 10 ? 0 : 10), [{ x: f.a, label: String(f.a), arrow: true }, { x: f.a - f.b, label: String(f.a - f.b) }], {}) : V.numline(0, cap(f.a, 5, 20), [{ x: f.a, label: String(f.a), arrow: true }], {});
 }
 function titleShape(sk) {
 var n = String((sk && sk.name) || '').toLowerCase();
@@ -17221,7 +17233,7 @@ teach: 'Measurements made with the same unit — the same scale — can be compa
 
 function () {
 var same = R.chance(rng, 0.5), u1 = 'cubes', u2 = same ? 'cubes' : pick(rng, ['paper clips', 'centimeters', 'their hands']);
-return I_bool('The ' + o + ' was measured with ' + u1 + ' and then with ' + u2 + '. Can those two answers be compared directly?', u1 === u2, {
+return I_bool((u1 === u2 ? 'The ' + o + ' was measured two times, both times with ' + u1 + '.' : 'The ' + o + ' was measured with ' + u1 + ' and then with ' + u2 + '.') + ' Can those two answers be compared directly?', u1 === u2, {
 b: 0.6,
 explain: ['Different units are different sizes.', u1 === u2 ? 'Both used the same unit.' : 'One used ' + u1 + ', the other ' + u2 + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (u1 === u2 ? 'Yes' : 'No') + '</b>.'],
 teach: 'Only measurements in the same unit or on the same scale can be compared directly.'
@@ -17229,8 +17241,10 @@ teach: 'Only measurements in the same unit or on the same scale can be compared 
 },
 
 function () {
-var subject = size === 'weight' ? pick(rng, ['a cat', 'a watermelon', 'a backpack', 'a feather']) : pick(rng, ['a doorway', 'a pencil', 'a jump rope', 'a garden path']);
 var right = size === 'weight' ? pick(rng, WT) : pick(rng, LEN);
+var SUBJ = { inches: ['a pencil', 'a crayon', 'a book'], centimeters: ['a pencil', 'a crayon', 'a book'], feet: ['a doorway', 'a jump rope', 'a desk'], yards: ['a garden path', 'a football field'], meters: ['a doorway', 'a jump rope', 'a classroom'], miles: ['the road to the next town'], kilometers: ['the road to the next town'],
+ounces: ['a letter', 'a feather', 'an apple'], grams: ['a feather', 'a paper clip', 'an apple'], pounds: ['a cat', 'a watermelon', 'a backpack'], kilograms: ['a cat', 'a watermelon', 'a backpack'], tons: ['a truck', 'an elephant'] };
+var subject = pick(rng, SUBJ[right] || (size === 'weight' ? ['a cat', 'a backpack'] : ['a doorway', 'a jump rope']));
 var wrongs = CAP.concat(size === 'weight' ? LEN : WT).filter(function (u) { return u !== right; });
 return MC(rng, 'Picture the real object first. Which unit would you use to measure ' + subject + '?', right, wrongs, {
 b: 0.5,
@@ -18327,11 +18341,14 @@ explain: ['Evaluate the left side, then the right side with ' + wrong + '.',
 });
 },
 function () {
-return I_cmp('Compare the two sides once the box is filled:  ' + sent.replace(BOX, String(ans)) + '  — left side ○ right side',
-a + b + (kind === 'assoc' ? c : 0), a + b + (kind === 'assoc' ? c : 0), {
+var filled9 = sent.replace(BOX, String(ans)), sides9 = filled9.split('=');
+var lv9 = typeof evalExpr === 'function' ? evalExpr(sides9[0]) : NaN, rv9 = typeof evalExpr === 'function' ? evalExpr(sides9[1] || '') : NaN;
+if (!isFinite(lv9) || !isFinite(rv9) || lv9 !== rv9) return null;
+return I_cmp('Compare the two sides once the box is filled:  ' + filled9 + '  — left side ○ right side',
+lv9, rv9, {
 b: 0.6,
-explain: ['Left side: ' + (a + b + (kind === 'assoc' ? c : 0)) + '.',
-'Right side with ' + ans + ': ' + (a + b + (kind === 'assoc' ? c : 0)) + '.',
+explain: ['Left side: ' + sides9[0].trim() + ' = ' + lv9 + '.',
+'Right side: ' + sides9[1].trim() + ' = ' + rv9 + '.',
 'The two sides are equal, so the symbol is <b>=</b>.'],
 teach: 'An equation is true exactly when both sides have the same value.'
 });
@@ -20736,13 +20753,13 @@ if (!duplicate) opts.push(String(sh[i]));
 if (opts.length < 2) opts.push(val != null ? nfmt(val + 1) : 'not this one');
 var out = R.shuffle(rng, opts), idx = out.indexOf(String(ansText));
 if (idx < 0) { out[0] = String(ansText); idx = 0; }
-return I_choice(c.mcQ || ('Choose the correct answer.  ' + (c.expr || c.q0 || '')), out, idx,
+return I_choice(c.mcQ ? fill(c.mcQ, c.expr || '') : ('Choose the correct answer.  ' + (c.expr || c.q0 || '')), out, idx,
 { sub: base.sub, visual: base.visual, explain: BC.last(steps, ansText), teach: base.teach, hint: base.hint, b: base.b });
 }
 if (f === 'judge') {
 var lie = wrongs.length && R.chance(rng, 0.5) ? String(BC.pick(rng, wrongs)) : String(ansText);
 var truth = lie === String(ansText);
-var q = c.judgeQ ? fill(c.judgeQ, lie) : ('Is it true or false that ' + c.expr + ' = ' + lie + '?');
+var q = c.judgeQ ? (/\{v\}/.test(c.judgeQ) ? fill(String(c.judgeQ).replace(/\{v\}/g, lie), c.expr || '') : fill(c.judgeQ, lie)) : ('Is it true or false that ' + c.expr + ' = ' + lie + '?');
 return I_bool(q, truth, {
 sub: base.sub, visual: base.visual,
 explain: BC.last(steps.concat([c.expr + ' is ' + ansText + ', and the statement says ' + lie + '.']), truth ? 'Yes' : 'No'),
@@ -20751,8 +20768,8 @@ teach: base.teach, hint: base.hint, b: base.b
 }
 if (f === 'nearest') {
 var d = BC.int(rng, 2, 9), near = [val + d, val - d, val + d * 3];
-var opts2 = [String(ansText)];
-R.shuffle(rng, near).forEach(function (v) { if (opts2.length < 4 && v !== val) opts2.push(nfmt(v)); });
+var opts2 = [String(ansText)], unit2 = String(ansText).replace(/^\s*[-−]?[\d.,]+\s*/, '');
+R.shuffle(rng, near).forEach(function (v) { if (opts2.length < 4 && v !== val) opts2.push(nfmt(v) + (unit2 ? ' ' + unit2 : '')); });
 var out2 = R.shuffle(rng, opts2), j = out2.indexOf(String(ansText));
 return I_choice('Which value is closest to ' + (c.expr || 'the answer') + '?', out2, j, {
 sub: base.sub, visual: base.visual,
@@ -21467,7 +21484,7 @@ teach: 'Isolate the absolute value before splitting into two cases.'
 }
 function graphInterpret() {
 var kk = HS.pick(rng, [2, 0, -2]);
-var want = kk > 0 ? 'two solutions' : kk === 0 ? 'exactly one solution' : 'no solution';
+var want = kk > 0 ? 'no solution' : kk === 0 ? 'exactly one solution' : 'two solutions';
 var p = LIM
 ? 'The graph of y = ' + absText(0, kk) + ' is shown. Reading the limit as x approaches the vertex, how many solutions does ' + absText(0, kk) + ' = 0 have?'
 : 'The graph of y = ' + absText(0, kk) + ' is shown. How many solutions does ' + absText(0, kk) + ' = 0 have?';
@@ -21477,7 +21494,7 @@ visual: V.graph([{ expr: absExpr(0, kk), label: 'y = ' + absText(0, kk) }, { exp
 explain: [TRANS ? 'The graph shows the V-shape y = |x| translated ' + Math.abs(kk) + ' units ' + (kk > 0 ? 'up' : 'down') + ' — so the x-axis crossings show the solutions.' : LIM ? 'The limit is where the approach lines up with the axis — count the crossings.' : 'Solutions are where the V-shaped graph meets the x-axis.',
 kk > 0 ? 'The vertex sits ' + kk + ' above the axis, so the graph never reaches it.' :
 kk === 0 ? 'The vertex touches the axis exactly once.' :
-'The whole V sits below the axis, so it never touches it.',
+'The vertex sits ' + Math.abs(kk) + ' below the axis, so both arms of the V cross it.',
 'So the equation has <b>' + want + '</b>.'],
 teach: 'Reading solutions off a graph means counting crossings of the axis.'
 }, null, lvl, 0.2);
@@ -26925,18 +26942,20 @@ teach: PT ? 'Read the center by finding the values that make each squared bracke
 }, null, lvl, 0.1);
 }
 function centerFromGeneral() {
-var A = HS.cap(-2 * h, -12, 12), B = HS.cap(-2 * k, -12, 12), C = HS.int(rng, -20, 10);
-var p = 'Complete the square to find the center of x\u00B2 + y\u00B2 + ' + A + 'x + ' + B + 'y + ' + C + ' = 0.';
+var A = -2 * h, B = -2 * k, C = HS.int(rng, -20, Math.min(10, h * h + k * k - 1));
+function sg(v, t) { return (v < 0 ? ' \u2212 ' + (-v) : ' + ' + v) + t; }
+var p = 'Complete the square to find the center of x\u00B2 + y\u00B2' + sg(A, 'x') + sg(B, 'y') + sg(C, '') + ' = 0.';
 if (HS.leaks(p, [h, k])) return null;
 return HS.point(p, [h, k], {
-explain: ['Group x-terms and y-terms: x\u00B2 + ' + A + 'x and y\u00B2 + ' + B + 'y.',
-'Half of ' + A + ' is ' + h + ', and half of ' + B + ' is ' + k + ' — those are the center coordinates.',
+explain: ['Group x-terms and y-terms: x\u00B2' + sg(A, 'x') + ' and y\u00B2' + sg(B, 'y') + '.',
+'Half of ' + A + ' is ' + (A / 2) + ' and half of ' + B + ' is ' + (B / 2) + '; the center takes the opposite signs: ' + h + ' and ' + k + '.',
 'The center is <b>' + HS.ptStr([h, k]) + '</b>.'],
 teach: PT ? 'In general form the center is (-D/2, -E/2) for x\u00B2 + y\u00B2 + Dx + Ey + F = 0 — the radius to any point is the hypotenuse of a Pythagorean right triangle.' : MU ? 'In general form the center is (-D/2, -E/2) for x\u00B2 + y\u00B2 + Dx + Ey + F = 0 — distances measured in cm on the grid.' : 'In general form the center is (-D/2, -E/2) for x\u00B2 + y\u00B2 + Dx + Ey + F = 0.'
 }, null, lvl, 0.4);
 }
 function ellipseAxes() {
 var a2 = HS.pick(rng, [9, 16, 25, 36]), b2 = HS.pick(rng, [4, 9, 16]);
+if (b2 === a2) b2 = 4;
 var a = Math.sqrt(a2), b = Math.sqrt(b2);
 var p = 'What is the length of the major axis of x\u00B2 ÷ ' + a2 + ' + y\u00B2 ÷ ' + b2 + ' = 1?';
 if (HS.leaks(p, [a])) return null;
@@ -27258,7 +27277,7 @@ function equalMatrices() {
 var x = HS.int(rng, -6, 8);
 var Aeq = [[x + 3, HS.int(rng, -5, 5)], [HS.int(rng, -5, 5), HS.int(rng, -5, 5)]];
 var Beq = [[7, Aeq[0][1]], [Aeq[1][0], Aeq[1][1]]];
-var p = 'The matrices ' + M(Aeq) + ' and ' + M(Beq) + ' are equal. What is x?';
+var p = 'The matrices [[x + 3, ' + Aeq[0][1] + '], [' + Aeq[1][0] + ', ' + Aeq[1][1] + ']] and ' + M(Beq) + ' are equal. What is x?';
 if (HS.leaks(p, [x])) return null;
 return HS.numExact(p, x, {
 explain: ['Equal matrices have equal entries in every position.',
@@ -27818,8 +27837,8 @@ var ok = P.a1 * claim[0] + P.b1 * claim[1] === P.c1 && P.a2 * claim[0] + P.b2 * 
 var p = 'Is ' + HS.ptStr(claim) + ' a solution of ' + eqLine(P.a1, P.b1, P.c1) + ' and ' + eqLine(P.a2, P.b2, P.c2) + '?';
 return HS.judge(p, ok, {
 explain: ['Test the pair in the first equation: ' + P.a1 + '·(' + claim[0] + ') + ' + P.b1 + '·(' + claim[1] + ') = ' + (P.a1 * claim[0] + P.b1 * claim[1]) + '.',
-'And in the second: ' + (P.a2 * claim[0] + P.b2 * claim[1]) + '.',
-'Both must match (' + P.c1 + ' and ' + P.c2 + '), so the answer is <b>' + (ok ? 'Yes' : 'No') + '</b>.'],
+'And in the second: ' + P.a2 + '·(' + claim[0] + ') + ' + P.b2 + '·(' + claim[1] + ') = ' + (P.a2 * claim[0] + P.b2 * claim[1]) + '.',
+'The first must equal ' + P.c1 + ' and the second must equal ' + P.c2 + '; ' + (ok ? 'both do' : 'they do not both match') + ', so the answer is <b>' + (ok ? 'Yes' : 'No') + '</b>.'],
 teach: INQ ? 'A solution of a system satisfies every equation in it — for inequalities, every condition such as greater than or less than.' : 'A solution of a system satisfies every equation in it.'
 }, null, lvl, 0.1);
 }
@@ -27896,7 +27915,7 @@ var na = HS.int(rng, 3, 12), nc = HS.int(rng, 2, 10);
 var totA = adult * na + child * nc, totC = HS.int(rng, 1, 6);
 var na2 = totC, nc2 = HS.int(rng, 1, 6);
 var totA2 = adult * na2 + child * nc2;
-var p = 'Adult tickets cost ' + adult + ' dollars and student tickets cost ' + child + ' dollars. ' + HS.who(rng) + ' pays ' + totA + ' dollars for ' + na + ' adult and ' + nc + ' student tickets. A second order costs ' + totA2 + ' dollars for ' + na2 + ' adult and ' + nc2 + ' student tickets. Find the prices.';
+var p = HS.who(rng) + ' pays ' + totA + ' dollars for ' + na + ' adult and ' + nc + ' student tickets. A second order costs ' + totA2 + ' dollars for ' + na2 + ' adult and ' + nc2 + ' student tickets. What are the adult and student ticket prices, in that order?';
 var ansTxt = adult + ' and ' + child;
 if (HS.leaksText(p, ansTxt)) return null;
 return HS.mc(rng, p, ansTxt, [child + ' and ' + adult, (adult + 1) + ' and ' + child, adult + ' and ' + (child + 2)], {
@@ -27975,11 +27994,10 @@ teach: 'One equation is enough to rule a triple out.'
 function countThree() {
 var kind = HS.pick(rng, ['one', 'none']);
 var ans = kind === 'one' ? 'exactly one solution' : 'no solution';
-var p = 'Three planes in space meet in exactly one point. How many solutions does that system have?';
-if (HS.leaksText(p, ans)) return null;
+var p = kind === 'one' ? 'Three planes in space meet in exactly one point. How many solutions does that system have?' : 'Three planes in space have no point that lies on all three of them. How many solutions does that system have?';
 return HS.mc(rng, p, ans, ['exactly one solution', 'no solution', 'infinitely many solutions'].filter(function (o) { return o !== ans; }), {
 explain: ['A solution is a point common to all three planes.',
-'The statement says they meet in exactly one point.',
+kind === 'one' ? 'The statement says they meet in exactly one point.' : 'The statement says no point is on all three planes.',
 'So the system has <b>' + ans + '</b>.'],
 teach: 'Three planes can meet in a point, a line, a plane, or not at all.'
 }, null, lvl, 0.2);
@@ -28366,7 +28384,7 @@ if (HS.leaks(p, [sv.th])) return null;
 return HS.numExact(p, sv.th, {
 visual: V.coord({ pts: [{ x: 0, y: 0, label: 'O' }, { x: sv.v[0], y: sv.v[1], label: 'v' }], grid: true }),
 explain: ['The direction angle is measured counterclockwise from the positive x-axis.',
-'The components are equal in size, so the reference angle is 45\u00B0.',
+(sv.th % 90 === 0 ? 'The vector lies along an axis, so no reference angle is needed.' : 'The reference angle is ' + Math.min(sv.th % 180, 180 - sv.th % 180) + '\u00B0 for these components.'),
 'Measuring all the way around gives <b>' + sv.th + '</b>\u00B0.'],
 teach: 'Direction angles run from 0\u00B0 to 360\u00B0 counterclockwise.'
 }, null, lvl, 0.2);
@@ -29766,6 +29784,7 @@ function () {
 var d = lvlDigits(rng, lvl, 3, 6);
 var n = UP.distinct(rng, d), s = String(n);
 var digit = +s.charAt(BC.int(rng, 0, s.length - 1));
+if (s.split(String(digit)).length !== 2) { var uq = s.split('').filter(function (ch) { return s.split(ch).length === 2; }); if (!uq.length) return null; digit = +BC.pick(rng, uq); }
 var place = 0, i;
 for (i = 0; i < s.length; i++) if (+s.charAt(i) === digit) place = s.length - 1 - i;
 var wrongs = [];
@@ -32226,7 +32245,7 @@ ks.forEach(function (k) { eqs.push((f.n * k) + '/' + (f.d * k)); });
 var odd = { n: f.n * BC.int(rng, 2, 6) + BC.int(rng, 1, 2), d: f.d * BC.int(rng, 2, 6) };
 if (odd.n / odd.d === f.v) odd.n += 1;
 var opts = R.shuffle(rng, eqs.concat([odd.n + '/' + odd.d]));
-return choose(rng, 'Three of these fractions are equal. Which one is NOT ' + f.n + '/' + f.d + '?',
+return choose(rng, 'Which fraction is NOT equal to ' + f.n + '/' + f.d + '?',
 odd.n + '/' + odd.d, opts.filter(function (o) { return o !== odd.n + '/' + odd.d; }), {
 steps: ['Compare each one with ' + f.n + '/' + f.d + ' by cross-multiplying.', 'The one whose products disagree is the odd one out.'],
 teach: 'Fractions that look different can still be equal; the one whose cross-products disagree is not.',
@@ -32884,8 +32903,8 @@ var wrongs = groups.filter(function (g, i) { return i !== which; });
 if (wrongs.length < 2) return null;
 return choose(rng, 'Sort this ' + opWord + ' into the right group:  ' + f.expr, right, wrongs, {
 visual: models ? barsOf(f.d, f.terms) : undefined,
-steps: ['Work it out first: ' + f.expr + ' = ' + f.rn + '/' + f.rd + '.',
-'Compare ' + (isSub ? f.total + '/' + f.d + ' with ' + f.nb + '/' + f.d : f.rn + '/' + f.rd + ' with 1 whole') + '.'],
+steps: ['Work it out first: ' + f.expr + ' = ' + (f.rd === 1 ? f.rn : f.rn + '/' + f.rd) + '.',
+'Compare ' + (isSub ? f.total + '/' + f.d + ' with ' + f.nb + '/' + f.d : (f.rd === 1 ? f.rn : f.rn + '/' + f.rd) + ' with 1 whole') + '.'],
 teach: 'Solve the card before sorting it — the group follows from the value.',
 b: 0.5
 });
@@ -34377,7 +34396,7 @@ var res = isSub ? q.a - q.b : q.a + q.b;
 if (res <= 0) return null;
 var near100 = Math.round(res / 100) * 100;
 var ans = (near100 / 100).toFixed(1);
-var wrongs = [((near100 + 100) / 100).toFixed(1), ((near100 - 100) / 100).toFixed(1), (res / 100).toFixed(2)];
+var wrongs = [((near100 + 100) / 100).toFixed(1), ((near100 - 100) / 100).toFixed(1), ((near100 + 200) / 100).toFixed(1)].filter(function (w0) { return +w0 >= 0; });
 return choose(rng, 'Which is the closest estimate for ' + fmt(q.a) + (isSub ? ' − ' : ' + ') + fmt(q.b) + '?', ans, wrongs, {
 steps: ['Round each decimal to the nearest tenth.', fmt(Math.round(q.a / 10) * 10) + (isSub ? ' − ' : ' + ') + fmt(Math.round(q.b / 10) * 10) + ' ≈ ' + ans + '.'],
 teach: 'Rounding both decimals to the same place gives an estimate you can check against.',
@@ -35624,7 +35643,7 @@ if (!pureCompare) return null;
 var shared = BC.int(rng, 3, 9), b = BC.int(rng, 2, 9), d = BC.int(rng, 2, 9);
 if (b === d) return null;
 return judge(lead(rng, ['Without multiplying: is ' + shared + ' × ' + b + ' greater than ' + shared + ' × ' + d + '?',
-'Do not compute. Which is greater: ' + shared + ' × ' + b + ' or ' + shared + ' × ' + d + '?',
+'Do not compute. Is ' + shared + ' × ' + b + ' the greater of ' + shared + ' × ' + b + ' and ' + shared + ' × ' + d + '?',
 'True or false: ' + shared + ' × ' + b + ' is greater than ' + shared + ' × ' + d + '.']), b > d, {
 explain: ['Both facts take ' + shared + ' groups: ' + shared + ' × ' + b + ' and ' + shared + ' × ' + d + '.',
 'The shared factor is the same, so the larger other factor wins: ' + Math.max(b, d) + ' > ' + Math.min(b, d) + '.',
@@ -37299,6 +37318,7 @@ var q = draw();
 var cm = BC.colMul(q.a, q.b);
 var est = Math.round(q.a / 10) * 10 * q.b;
 var ans = String(est);
+if (q.a < 10) return null;
 var wrongs = [String(est + q.a), String(est * 10), String(est - q.b * 10)];
 return choose(rng, 'Which is the best estimate for ' + UP.comma(q.a) + ' × ' + q.b + '?', ans, wrongs, {
 steps: ['Round ' + q.a + ' to ' + (Math.round(q.a / 10) * 10) + '.', (Math.round(q.a / 10) * 10) + ' × ' + q.b + ' = ' + est + '.'],
@@ -37769,8 +37789,8 @@ if (!remainders) return null;
 var w = qWin();
 var d = BC.int(rng, 3, 9), qq = BC.int(rng, w[0], w[1]), rem = BC.int(rng, 1, d - 1);
 var tot = d * qq + rem;
-return I_NUM(lead(rng, ['How many more would make one more full group of ' + d + '?',
-'The last group of ' + d + ' is not full. How many more would fill it?',
+return I_NUM(lead(rng, ['There are ' + tot + ' in groups of ' + d + '. How many more would make one more full group?',
+tot + ' things are put in groups of ' + d + '. The last group is not full. How many more would fill it?',
 'Add how many to ' + tot + ' to reach the next multiple of ' + d + '?']), d - rem, {
 explain: [tot + ' ÷ ' + d + ' leaves ' + rem + ' over.', d + ' − ' + rem + ' = ' + (d - rem) + ' more would complete the group.'],
 hint: 'A full group is ' + d + '; subtract the leftover ' + rem + ' from it.',
@@ -39211,7 +39231,7 @@ var k = kind || BC.pick(rng, ['length', 'mass', 'capacity']);
 var c = convDraw(rng, sys, k, lvl);
 return UP.cmp(rng, {
 prompt: 'Choose >, < or =.   ' + c.n + ' ' + unitLabel(c.from) + '  ○  ' + c.ans + ' ' + unitLabel(c.to),
-left: c.n, right: c.ans / BC.UNIT[c.from].f * BC.UNIT[c.from].f,
+left: c.ans, right: c.ans,
 steps: ['Convert ' + c.n + ' ' + unitLabel(c.from) + ' into ' + unitLabel(c.to) + ': ' + c.n + ' × ' + c.rate + ' = ' + c.ans + '.',
 'The two amounts are the same measurement written in different units.'],
 teach: 'A measurement can be rewritten in another unit without changing how much it is.',
@@ -40380,6 +40400,7 @@ visual: o.visual, b: o.b || 0
 });
 },
 function () {
+if (pairs.filter(function (p0) { return p0.c === mn.c; }).length > 1) return null;
 return UP.mc(rng, lead(rng, ['Which one is the least common?',
 'Which was chosen fewest times?', 'Which amount has the smallest count?']),
 String(mn.v), wrongFor(mn), {
@@ -40666,7 +40687,7 @@ var pool = rises.concat(falls);
 var right = BC.pick(rng, rises);
 var wrongs = falls.filter(function (l) { return l !== right; }).slice(0, 3);
 if (wrongs.length < 2) return null;
-return UP.mc(rng, 'Between which two points did ' + set[0] + ' rise?', right, wrongs, {
+return UP.mc(rng, 'On which day did ' + set[0] + ' go up from the day before?', right, wrongs, {
 steps: ['Follow the line from left to right.', 'It rises when the next point is higher than the point before it.'],
 teach: 'Reading a line graph means following the direction of the line, not only the values.',
 visual: barChart(labels, v, set[0] + (set[1] ? ' (' + set[1] + ')' : '')),
@@ -40676,8 +40697,9 @@ b: 0.3
 function () {                       
 var v = values();
 var trend = v[v.length - 1] > v[0];
+if (v[v.length - 1] === v[0]) return null;
 var claim = R.chance(rng, 0.5) ? trend : !trend;
-return I_BOOL('From the first point to the last, did ' + set[0] + ' increase?', claim, {
+return I_BOOL('From the first point to the last, did ' + set[0] + ' ' + (claim ? 'increase' : 'decrease') + '?', claim === trend, {
 explain: ['First point: ' + v[0] + set[1] + '.', 'Last point: ' + v[v.length - 1] + set[1] + '.',
 (trend ? 'The last point is higher, so it increased.' : 'The last point is lower, so it decreased.')],
 teach: 'Compare the endpoints to describe the whole trend.',
@@ -42553,7 +42575,7 @@ if (!quad && !poly) return null;
 var name = BC.pick(rng, ['quadrilateral', 'parallelogram', 'trapezoid', 'rectangle', 'rhombus', 'square']);
 var wrongs = ['3', '5', '6'].filter(function (v) { return v !== '4'; });
 return UP.mc(rng, lead(rng, ['How many sides and angles does a ' + name + ' have?',
-'A ' + name + ' has how many vertices?']), '4 sides and 4 angles', wrongs.map(function (v) { return v + ' sides and ' + v + ' angles'; }), {
+'A ' + name + ' has how many sides and how many angles?']), '4 sides and 4 angles', wrongs.map(function (v) { return v + ' sides and ' + v + ' angles'; }), {
 steps: ['Quad means four: a ' + name + ' has 4 sides.', 'Each side meets another at an angle, so there are 4 angles.'],
 visual: shapeVis(name),
 teach: 'Every quadrilateral has exactly four sides, four angles and four vertices.',
@@ -42581,6 +42603,8 @@ function () {
 if (poly || naming) return null;
 var kind = BC.pick(rng, tri ? ['scalene', 'isosceles', 'equilateral'] : ['parallelogram', 'trapezoid', 'rectangle', 'rhombus']);
 var claim = BC.pick(rng, tri ? ['scalene', 'isosceles', 'equilateral'] : ['parallelogram', 'trapezoid', 'rectangle', 'rhombus']);
+if (claim === 'parallelogram' && (kind === 'rectangle' || kind === 'rhombus')) claim = 'trapezoid';
+if (claim === 'isosceles' && kind === 'equilateral') claim = 'scalene';
 var truth = kind === claim;
 var sidesTxt = kind === 'equilateral' ? '5, 5, 5' : kind === 'isosceles' ? '5, 5, 8' : '4, 7, 9';
 var HAVE = { scalene: '3 different sides', isosceles: '2 equal sides', equilateral: '3 equal sides',
@@ -43681,8 +43705,9 @@ function () {
 if (!reasonable && !generic) return null;
 var s = addStory(rng);
 if (!s) return null;
-var rounded = Math.round(s.ans / 10) * 10;
-return choose(rng, 'Without an exact calculation: about how many ' + s.th + ' does ' + s.w + ' have now?',
+var rounded = Math.round(s.start / 10) * 10 + Math.round(s.add / 10) * 10 - Math.round(s.sub / 10) * 10;
+if (rounded < 10) return null;
+return choose(rng, s.text + ' Without an exact calculation: about how many ' + s.th + ' does ' + s.w + ' have now?',
 rounded, [rounded + 120, Math.max(10, rounded - 110), rounded + 1], {
 steps: ['Round the story: ' + Math.round(s.start / 10) * 10 + ' + ' + Math.round(s.add / 10) * 10 + ' − ' + Math.round(s.sub / 10) * 10 + ' ≈ ' + rounded + '.', 'Options far from that are not reasonable.'],
 teach: 'A reasonable answer lands near the rounded story; check its size, not its digits.',
@@ -46215,7 +46240,7 @@ if (wrongs.length < 2) return null;
 return choose(rng, lead(rng, ['Work out ' + dstr(c.dividend) + ' ÷ ' + c.dv + '.', 'Divide ' + dstr(c.dividend) + ' by ' + c.dv + '.']),
 ans, wrongs, {
 visual: V.bar((function () { var p = [], i; for (i = 0; i < c.dv; i++) p.push({ v: dval(c.q), label: '' }); return p; })(), { label: c.dv + ' equal parts' }),
-steps: [dval(c.dividend) * 1000 + ' thousandths ÷ ' + c.dv + ' = ' + (c.dividend.n * (c.q.p === 0 ? 10 : 1) / 1) + '.',
+steps: [c.q.p === 0 ? dstr(c.dividend) + ' ÷ ' + c.dv + ' = ' + c.q.n + '.' : c.dividend.n + ' ' + ['ones', 'tenths', 'hundredths', 'thousandths'][c.q.p] + ' ÷ ' + c.dv + ' = ' + c.q.n + ' ' + ['ones', 'tenths', 'hundredths', 'thousandths'][c.q.p] + '.',
 'Each share is ' + ans + '.'],
 teach: 'Divide the count of tenths or hundredths — the point stays in the same column.',
 b: 0.3
@@ -46236,15 +46261,18 @@ b: 0.4
 });
 },
 function () {                       
-var near = BC.pick(rng, [[24, 5, 4.8], [48, 6, 8], [36, 4, 9], [72, 8, 9], [56, 7, 8], [64, 8, 8]]);
+var near = BC.pick(rng, [[0, 4], [0, 5], [0, 6], [0, 7], [0, 8], [0, 9]]);
 var div = BC.int(rng, 11, 89);
-var ans = Math.round((div / 10) / near[1] * 10) / 10;
+near[0] = Math.max(near[1], Math.round(div / near[1]) * near[1]);
+if (near[0] === div) return null;
+near[2] = near[0] / near[1] / 10;
+var ans = near[2];
 if (ans <= 0) return null;
 var wrongs = [dstr(D(Math.round(ans * 10) * 10, 1)), dstr(D(Math.round(ans * 10) + 10, 2)), dstr(D(Math.round(ans * 10) - 10, 1))];
 return choose(rng, lead(rng, ['Estimate ' + dstr(D(div, 1)) + ' ÷ ' + near[1] + '.', 'About how many ' + near[1] + 's are in ' + dstr(D(div, 1)) + '?']),
 String(ans), wrongs.filter(function (s, i, a) { return s !== String(ans) && a.indexOf(s) === i; }), {
-steps: ['Round ' + dstr(D(div, 1)) + ' to ' + near[0] + '.' + (near[0] % 10 ? '' : ''),
-near[0] + ' ÷ ' + near[1] + ' = ' + near[2] + '.',
+steps: ['Round ' + dstr(D(div, 1)) + ' to ' + dstr(D(near[0], 1)) + ', which ' + near[1] + ' divides evenly.',
+dstr(D(near[0], 1)) + ' ÷ ' + near[1] + ' = ' + near[2] + '.',
 'So the quotient is about ' + ans + '.'],
 teach: 'Estimate by replacing the dividend with a number the divisor divides neatly.',
 b: 0.6
@@ -46275,8 +46303,8 @@ var shown = (Math.round(exact) / 100).toFixed(2);
 var wrongs = [(Math.floor(exact) / 100).toFixed(2), (Math.round(exact) * 10 / 100).toFixed(2), (Math.round(exact) + 1) / 100 + ''];
 return choose(rng, 'Divide ' + dstr(div) + ' by ' + dv + ' and round the quotient to hundredths.',
 shown, wrongs.filter(function (s, i, a) { return s !== shown && a.indexOf(s) === i; }), {
-steps: [div.n + ' ÷ ' + dv + ' = ' + (div.n / dv).toFixed(4) + '…',
-'The next digit decides: ' + shown + '.'],
+steps: [dstr(div) + ' ÷ ' + dv + ' = ' + (div.n / dv / 100).toFixed(4) + '…',
+'Round to hundredths: ' + shown + '.'],
 teach: 'Divide a little further than you need, then round the quotient.',
 b: 0.8
 });
@@ -46285,7 +46313,7 @@ function () {
 var c = exactDiv();
 var truth = R.chance(rng, 0.5);
 var shown = truth ? dstr(c.q) : dstr(D(c.q.n + 10, c.q.p));
-return UP.judge(lead(rng, [dstr(c.dividend) + ' ÷ ' + c.dv + ' = ' + shown + '. Is that right?', 'Someone says the quotient is ' + shown + '. Agree?']), truth, {
+return UP.judge(lead(rng, [dstr(c.dividend) + ' ÷ ' + c.dv + ' = ' + shown + '. Is that right?', 'Someone says ' + dstr(c.dividend) + ' ÷ ' + c.dv + ' = ' + shown + '. Agree?']), truth, {
 steps: [c.dv + ' × ' + shown + ' = ' + (c.dv * Number(shown)).toFixed(3) + '.',
 'The dividend is ' + dstr(c.dividend) + ', so the claim is <b>' + (truth ? 'true' : 'false') + '</b>.'],
 teach: 'Check division by multiplying back.',
@@ -46655,13 +46683,13 @@ var wrongs = R.shuffle(rng, pairs.filter(function (q) { return q[0] !== right; }
 return q[0] + ' = ' + q[1];
 })).slice(0, 2);
 
-var truthy = { 4: true, 9: true, 15: true, 19: true, 24: true, 49: false };
+var truthy = { 4: false, 9: false, 15: true, 19: false, 24: true, 49: false };
 var rightText = right + ' = ' + pr[1];
 if (!truthy[pr[0]]) return null;
 var falseWrongs = pairs.filter(function (q) { return q[0] !== right && !truthy[q[0]]; })
 .map(function (q) { return q[0] + ' = ' + q[1]; });
 if (!falseWrongs.length) return null;
-return choose(rng, 'Which pairing is correct?', rightText, falseWrongs.concat(wrongs), {
+return choose(rng, 'Which pairing is correct?', rightText, falseWrongs, {
 steps: ['Check each pairing by writing the Roman symbol values.',
 'A symbol may repeat at most three times, and only I, X, C, M may repeat.'],
 teach: 'Standard Roman numerals repeat a symbol no more than three times in a row.',
@@ -48761,7 +48789,7 @@ var big = Math.max(L.val, Rr.val);
 var kid = who(rng);
 return choose(rng, lead(rng, ['Which expression has the greater value?', kid + ' needs the bigger score. Which one?']),
 (L.val === big ? L.text : Rr.text),
-[L.val === big ? Rr.text : L.text, '(' + BC.int(rng, 2, 6) + ' × ' + BC.int(rng, 2, 6) + ')'], {
+[L.val === big ? Rr.text : L.text].concat((function () { var x = BC.int(rng, 2, 6), y = BC.int(rng, 2, 6); return x * y < big ? ['(' + x + ' × ' + y + ')'] : []; })()), {
 steps: ['Work both out: ' + L.text + ' = ' + L.val + ' and ' + Rr.text + ' = ' + Rr.val + '.',
 'The larger value is ' + big + '.'],
 teach: 'Comparing expressions means comparing the values they evaluate to.', b: 0.5
@@ -76054,13 +76082,13 @@ if (ds.indexOf(d0) < 0 && d0 <= lim) ds[0] = d0;
 var hole = R.int(rng, 0, 3), ans = ds[hole] * q;
 for (j = 0; j < ds.length; j++) { head.push('÷ ' + ds[j]); shown.push(ds[j] * q); }
 shown[hole] = '?';
-return I_num('A division table is missing one quotient. What goes in the ? cell?', ans, {
+return I_num('Each number in the row divided by its column divisor gives ' + q + '. One number is missing. What goes in the ? cell?', ans, {
 visual: V.table(head, [shown]), b: 0.9,
 teach: 'Each column of the table divides by the same number, so the missing entry is that divisor times the row value.',
 hint: 'Find the column headed ÷ ' + ds[hole] + ' — the row value ' + q + ' is the same for every column.',
 explain: ['The ? cell sits in the column headed ÷ ' + ds[hole] + ', and the row value is ' + q + '.',
-'That column asks ' + ds[hole] * q + ' ÷ ' + ds[hole] + ', and ' + ds[hole] + ' × ' + q + ' = ' + ans + '.',
-'So the missing quotient is <b>' + ans + '</b>.']
+'The missing number divided by ' + ds[hole] + ' must give ' + q + ', and ' + ds[hole] + ' × ' + q + ' = ' + ans + '.',
+'So the missing number is <b>' + ans + '</b>.']
 });
 },
 
@@ -77096,10 +77124,11 @@ function sNumerals(rng, lvl, p, sk, wantBig) {
 var lim = ceil(p, sk), c = threeCounts(rng, lim, false);
 var hi = Math.max(c[0], c[1], c[2]), lo = Math.min(c[0], c[1], c[2]);
 var ans = wantBig ? hi : lo;
-return mc(rng, sk, say(rng, sk, wantBig ? 'Pick the greatest number.' : 'Pick the smallest number.',
-wantBig ? 'Which is greatest?' : 'Which is smallest?'),
+if (c[0] === c[1] || c[1] === c[2] || c[0] === c[2]) return null;
+var listN = c[0] + ', ' + c[1] + ', ' + c[2];
+return mc(rng, sk, say(rng, sk, (wantBig ? 'Pick the greatest number: ' : 'Pick the smallest number: ') + listN + '.',
+(wantBig ? 'Which is greatest: ' : 'Which is smallest: ') + listN + '?'),
 ans, [c[0], c[1], c[2]].filter(function (v) { return String(v) !== String(ans); }), {
-visual: V.grid({ rows: 1, cols: ans, cells: [row(ans)], noun: pick(rng, NOUNS), label: 'count to check' }),
 explain: ['Say each number in order.', 'The ' + (wantBig ? 'last one when you count is ' : 'first one when you count is ') + ans + '.',
 'So the answer is <b>' + ans + '</b>.'],
 teach: 'The greatest number is the one you say last when you count.', b: 0.1
@@ -77494,8 +77523,8 @@ while (b === a && g++ < 30) b = int(rng, 1, Math.max(1, fr));
 var ans = a > b ? 'the top frame' : 'the bottom frame';
 return mc(rng, sk, say(rng, sk, 'Which frame has more counters?', 'Which frame has more?'), ans,
 ['the top frame', 'the bottom frame', 'they are the same'].filter(function (v) { return v !== ans; }), {
-visual: V.tenframe(a, { frames: 2, label: 'count both frames' }),
-explain: ['Count the top frame: ' + a + '.', 'Count the bottom frame: ' + b + ' (the second frame shows both counts).',
+visual: V.grid({ rows: 2, cols: Math.max(a, b, 5), cells: [Array.apply(null, Array(a)).map(function () { return '●'; }), Array.apply(null, Array(b)).map(function () { return '●'; })], rowLabels: ['top', 'bottom'], noun: 'counters', label: 'count both frames' }),
+explain: ['Count the top frame: ' + a + '.', 'Count the bottom frame: ' + b + '.',
 'So the answer is <b>' + ans + '</b>.'],
 teach: 'Count both frames before you say which has more.', b: 0.1
 });
@@ -77634,8 +77663,8 @@ function sCountOn(rng, lvl, p, sk) {
 var lim = cap((p && p.limit) || 10, 5, 100), s = stepOf(p);
 var from = int(rng, 0, Math.max(1, lim - 3 * s)), jumps = int(rng, 1, Math.min(3, Math.max(1, Math.floor((lim - from) / s))));
 var at = from + jumps * s;
-return mc(rng, sk, say(rng, sk, 'Count on ' + jumps + ' from ' + from + '. Where?',
-'Count on ' + jumps + ' from ' + from + '.'), at, near(at, [s, -s, jumps, -1], lim), {
+return mc(rng, sk, say(rng, sk, s > 1 ? 'Count on by ' + s + 's from ' + from + ', ' + jumps + ' time' + (jumps > 1 ? 's' : '') + '. Where do you land?' : 'Count on ' + jumps + ' from ' + from + '. Where?',
+s > 1 ? 'Count on by ' + s + 's from ' + from + ', ' + jumps + ' time' + (jumps > 1 ? 's' : '') + '.' : 'Count on ' + jumps + ' from ' + from + '.'), at, near(at, [s, -s, jumps, -1], lim), {
 visual: line(Math.max(0, from - s), Math.min(100, at + s), at, 'hop ' + jumps + ' time' + (jumps > 1 ? 's' : '') + ' from ' + from),
 explain: ['Start at ' + from + '.', 'Jump forward ' + jumps + ' time' + (jumps > 1 ? 's' : '') + ' by ' + s + 's.',
 'You land on <b>' + at + '</b>.'],
@@ -77647,8 +77676,8 @@ function sCountBack(rng, lvl, p, sk) {
 var lim = cap((p && p.limit) || 10, 5, 100), s = stepOf(p);
 var from = int(rng, 2 * s, Math.max(2 * s, lim)), jumps = int(rng, 1, Math.max(1, Math.floor(from / s) - 1));
 var at = from - jumps * s;
-return mc(rng, sk, say(rng, sk, 'Count back ' + jumps + ' from ' + from + '. Where?',
-'Count back ' + jumps + ' from ' + from + '.'), at, near(at, [s, -s, jumps, 1], lim), {
+return mc(rng, sk, say(rng, sk, s > 1 ? 'Count back by ' + s + 's from ' + from + ', ' + jumps + ' time' + (jumps > 1 ? 's' : '') + '. Where do you land?' : 'Count back ' + jumps + ' from ' + from + '. Where?',
+s > 1 ? 'Count back by ' + s + 's from ' + from + ', ' + jumps + ' time' + (jumps > 1 ? 's' : '') + '.' : 'Count back ' + jumps + ' from ' + from + '.'), at, near(at, [s, -s, jumps, 1], lim), {
 visual: line(Math.max(0, at - s), Math.min(100, from + s), at, 'hop back ' + jumps + ' time' + (jumps > 1 ? 's' : '')),
 explain: ['Start at ' + from + '.', 'Jump back ' + jumps + ' time' + (jumps > 1 ? 's' : '') + ' by ' + s + 's.',
 'You land on <b>' + at + '</b>.'],
@@ -77904,7 +77933,7 @@ for (i = 0; i < set.length; i++) opts.push(String(set[i]));
 return mc(rng, sk, say(rng, sk, 'Which number is ' + mode + '?', 'Which number is ' + mode + '?'),
 ans, opts.filter(function (v) { return v !== String(ans); }), {
 visual: rowOf(Math.min(lim, Math.max(3, ans)), pick(rng, NOUNS)),
-explain: ['Say each number out loud.', many ? 'The biggest of them is ' + ans + '.' : 'The smallest of them is ' + ans + '.',
+explain: ['Say each number out loud.', ans === hi ? 'The biggest of them is ' + ans + '.' : 'The smallest of them is ' + ans + '.',
 'So the answer is <b>' + ans + '</b>.'],
 teach: 'The bigger number is the one that comes later when you count.', b: 0.1
 });
@@ -78089,7 +78118,7 @@ a + ' + ' + b + ' = ' + shown + '?'), !lie, {
 visual: twoRows(a, b, t, ['first', 'second'], 'count them all'),
 mis: [],
 explain: ['Count the first row: ' + a + '.', 'Count the second row: ' + b + '.',
-'Together they are ' + tot + ', not ' + shown + '.'.replace(', not ' + shown + '.', shown === tot ? '.' : ', not ' + shown + '.'),
+'Together they are ' + tot + (shown === tot ? '.' : ', not ' + shown + '.'),
 'So the answer is <b>' + (!lie ? 'yes' : 'no') + '</b>.'],
 teach: 'The picture and the sentence have to say the same thing.', b: 0
 });
@@ -78140,11 +78169,11 @@ var BC = GLOB.BC;
 var FLAT = ['circle', 'square', 'triangle', 'rectangle', 'oval', 'diamond', 'star', 'heart', 'hexagon'];
 var SOLID = ['sphere', 'cylinder', 'cone', 'cube', 'cuboid'];
 
-var REAL = { circle: ['coin', 'doughnut', 'orange', 'sun'], square: ['dice', 'gift', 'window'],
-triangle: ['ruler'], rectangle: ['door', 'book', 'window'], oval: ['egg'], star: ['star'],
-heart: ['heart'], sphere: ['ball'], cube: ['dice', 'gift', 'box'], cylinder: ['drum'] };
+var REAL = { circle: ['coin', 'doughnut'], rectangle: ['door', 'book'], oval: ['egg'], star: ['star'],
+sphere: ['ball', 'orange'], cube: ['dice', 'gift', 'box'], cylinder: ['drum'] };
+var REAL_SOLID = { sphere: 1, cube: 1, cylinder: 1 };
 var SIDES = { circle: 0, square: 4, triangle: 3, rectangle: 4, diamond: 4, hexagon: 6, star: 10, heart: 0, oval: 0 };
-var ROLLERS = { sphere: 1, cylinder: 2, cone: 3 };
+var ROLLERS = { sphere: 1, cylinder: 2, cone: 3, circle: 4, oval: 5 };
 function pick(rng, a) { return a[Math.floor(rng() * a.length)]; }
 function int(rng, a, b) { return a + Math.floor(rng() * (b - a + 1)); }
 function chance(rng, p) { return rng() < p; }
@@ -78241,16 +78270,16 @@ teach: 'Every shape belongs in the group it matches.', b: 0.1
 }
 
 function sRollStack(rng, lvl, p, sk) {
-var pool = (p && p.dim === '2d') ? FLAT : SOLID;
-var s = pick(rng, pool), rolls = ROLLERS[s] != null;
+var pool = (p && p.dim === '2d') ? ['circle', 'oval', 'square', 'rectangle', 'triangle'] : SOLID;
+var s = pick(rng, pool), rolls = ROLLERS[s] != null, stacks = !rolls || s === 'cylinder';
 var qRoll = chance(rng, 0.5);
-var ans = qRoll ? rolls : !rolls;
+var ans = qRoll ? rolls : stacks;
 return I_bool(say(rng, sk, 'Can the ' + s + ' ' + (qRoll ? 'roll' : 'stack up straight') + '?',
 'Can it ' + (qRoll ? 'roll' : 'stack') + '?'), ans, {
 visual: oneShape(rng, s),
 mis: [],
-explain: ['Look at what the ' + s + ' has: ' + (rolls ? 'a round side.' : 'only flat sides.'),
-rolls ? 'A round side rolls.' : 'Flat sides stack up straight.',
+explain: ['Look at what the ' + s + ' has: ' + (s === 'cylinder' ? 'a round side and two flat faces.' : rolls ? 'a round side.' : 'only flat sides.'),
+s === 'cylinder' ? 'The round side rolls, and the flat faces stack up straight.' : rolls ? 'A round side rolls.' : 'Flat sides stack up straight.',
 'So the answer is <b>' + (ans ? 'yes' : 'no') + '</b>.'],
 teach: 'Round things roll; things with flat sides stack.', b: 0.1
 });
@@ -78270,11 +78299,10 @@ teach: 'Sides are the straight lines around the outside of a shape.', b: 0
 }
 
 function sCompose(rng, lvl, p, sk) {
-var pair = [[ 'triangle', 'triangle', 'rectangle' ], [ 'square', 'square', 'rectangle' ],
-[ 'triangle', 'triangle', 'hexagon' ], [ 'square', 'triangle', 'trapezoid' ]];
+var pair = [[ 'triangle', 'triangle', 'square' ], [ 'square', 'square', 'rectangle' ]];
 var q = pick(rng, pair);
 return mcStr(rng, sk, say(rng, sk, 'Two ' + q[0] + 's put together make a \u2026', 'Two ' + q[0] + 's make a \u2026'),
-q[2], [q[0], 'circle', 'hexagon', 'triangle', 'square'].filter(function (v) { return v !== q[2]; }), {
+q[2], ['circle', 'hexagon', 'oval'], {
 visual: V.grid({ rows: 1, cols: 2, cells: [['●', '●']], noun: q[0], label: 'put them together' }),
 explain: ['Put the two ' + q[0] + 's together along a side.', 'The shape you get is a ' + q[2] + '.',
 'So the answer is <b>' + q[2] + '</b>.'],
@@ -78285,7 +78313,7 @@ teach: 'Two shapes put together make a new, larger shape.', b: 0.2
 function sRealWorld(rng, lvl, p, sk) {
 var keys = Object.keys(REAL), k = pick(rng, keys), list = REAL[k];
 var other = [];
-Object.keys(REAL).forEach(function (kk) { if (kk !== k) other.push(REAL[kk][0]); });
+Object.keys(REAL).forEach(function (kk) { if (kk !== k && !REAL_SOLID[kk] === !REAL_SOLID[k]) other.push(REAL[kk][0]); });
 other = shuffle(rng, other).slice(0, 2);
 var all = shuffle(rng, [list[0]].concat(other));
 return mc(rng, sk, say(rng, sk, 'Which one is a ' + k + '?', 'Which one is a ' + k + '?'),
@@ -78382,7 +78410,7 @@ for (i = 0; i < labels.length; i++) cells.push([w + ' x ' + labels[i]]);
 return mc(rng, sk, say(rng, sk, 'Pick the group with ' + n + ' ' + w + '.', 'Which group has ' + n + '?'),
 w + ' x ' + n, labels.filter(function (v2) { return v2 !== n; }).map(function (v2) { return w + ' x ' + v2; }), {
 visual: V.grid({ rows: 3, cols: 1, cells: cells, rowLabels: ['top', 'middle', 'bottom'], label: 'count each group' }),
-explain: ['Count the top group.', 'Count the middle group.', 'Count the bottom group — the one with ' + n + ' is the answer:',
+explain: ['Count the top group.', 'Count the middle group.', 'Count the bottom group. The group with ' + n + ' is the answer:',
 '<b>' + w + ' x ' + n + '</b>.'],
 teach: 'Count each group before you choose it.', b: 0
 });
@@ -78507,8 +78535,11 @@ return out;
 
 function sOddOut(rng, lvl, p, sk) {
 var g = pick(rng, GROUPS), o = otherGroup(rng, g);
-var at = int(rng, 0, 2), cells = [pick(rng, g.any), pick(rng, g.any), pick(rng, g.any)];
-cells[at] = pick(rng, o.any);
+var at = int(rng, 0, 2), same2 = g.any.length >= 2 ? R.sample(rng, g.any, 2) : null;
+if (!same2) return null;
+var cells = [], k9;
+for (k9 = 0; k9 < 3; k9++) cells.push(k9 === at ? pick(rng, o.any) : same2.shift());
+if (cells[0] === cells[1] || cells[1] === cells[2] || cells[0] === cells[2]) return null;
 return mc(rng, sk, say(rng, sk, 'Which one does not belong?', 'Which one does not belong?'),
 cells[at], cells.filter(function (v) { return v !== cells[at]; }), {
 visual: V.grid({ rows: 1, cols: 3, cells: [cells], label: 'look at all three' }),
@@ -78710,7 +78741,8 @@ var kind = chance(rng, 0.4) ? 'weight' : (chance(rng, 0.5) ? 'capacity' : 'lengt
 var obj = { weight: 'rocks', capacity: 'buckets', length: 'pencil' }[kind];
 var answers = { weight: 'scales', capacity: 'cup', length: 'ruler' };
 var pool = ['scales', 'cup', 'ruler'];
-return mc(rng, sk, say(rng, sk, 'What do you use to measure the ' + obj + '?', 'What do you use?'), answers[kind],
+var askT = 'What do you use to measure ' + { weight: 'how heavy the rocks are', capacity: 'how much the buckets hold', length: 'how long the pencil is' }[kind] + '?';
+return mc(rng, sk, say(rng, sk, askT, askT), answers[kind],
 pool.filter(function (v) { return v !== answers[kind]; }), {
 visual: V.grid({ rows: 1, cols: 1, cells: [[obj]], noun: obj, label: 'look at it' }),
 explain: ['You want to know its ' + kind + '.', 'The tool for that is the ' + answers[kind] + '.',
@@ -78773,7 +78805,7 @@ function sEqualParts(rng, lvl, p, sk) {
 var parts = (p && p.parts) || 2;
 var fair = chance(rng, 0.5);
 
-var shown = fair ? parts : (chance(rng, 0.5) ? parts + 1 : Math.max(2, parts - 1));
+var shown = fair ? parts : parts + 1;
 return I_bool(say(rng, sk, 'Are these ' + (parts === 2 ? 'halves' : 'parts') + ' equal shares?', 'Are they equal shares?'),
 fair, {
 visual: V.grid({ rows: 1, cols: shown, cells: [row(shown)], noun: 'cubes', label: 'count the shares' }),
@@ -82497,6 +82529,7 @@ SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.len
 teach: 'Count the parts — do not guess from the label.' });
 }
 if (k === 4) {   
+if (n * 2 === d) return null;
 return MC(rng, 'Is the fraction at the arrow closer to 0 or to 1?', n / d < 0.5 ? 'closer to 0' : 'closer to 1',
 [n / d < 0.5 ? 'closer to 1' : 'closer to 0', 'exactly halfway'], {
 visual: fracLine(d, n), b: t + 0.5,
@@ -86008,7 +86041,7 @@ teach: 'Redo the swap to verify.' });
 }
 if (k === 4) {   
 var over = (bmk8(f8) / 2) * wh > (f8 / 8) * wh;
-return I_bool('The benchmark estimate ' + estStr + ' is larger than the exact product.', over, {
+return I_bool('For ' + f8 + '/8 × ' + wh + ', the benchmark estimate ' + estStr + ' is larger than the exact product.', over, {
 b: t + 0.45,
 explain: ['Rounding ' + f8 + '/8 to ' + hw(b1) + ' ' + (over ? 'grew' : 'shrank or held') + ' the amount.',
 SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (over ? 'Yes' : 'No') + '</b>.'],
@@ -87630,8 +87663,8 @@ teach: 'Equal sectors split the centre angle equally.' });
 }
 if (k === 4) {   
 var a4 = R.pick(rng, [90, 120, 180, 72]), right4 = R.chance(rng, 0.5) ? a4 : a4 + 30;
-var true4 = a4 === 90 ? right4 === 90 : a4 === 180 ? right4 === 180 : right4 === a4;
-return I_bool('A central angle of ' + a4 + '° cuts out a ' + (a4 === 90 ? 'quarter' : a4 === 180 ? 'half' : (a4 / 3.6) + '%') + ' sector.', true4, {
+var true4 = right4 === a4;
+return I_bool('A central angle of ' + a4 + '° cuts out a ' + (right4 === 90 ? 'quarter' : right4 === 180 ? 'half' : r2(right4 / 3.6) + '%') + ' sector.', true4, {
 b: t + 0.55,
 hint: 'Check: ' + a4 + '° is ' + r2(a4 / 3.6) + '% of 360°.',
 explain: ['Percent of the circle = central angle ÷ 360 × 100, so ' + a4 + '° is ' + r2(a4 / 3.6) + '%.',
@@ -94292,6 +94325,8 @@ var syncOk = /^(the )?([a-z]+ )?one$|^(first|second|third|fourth|fifth|sixth|sev
 if (syncOk) { for (var ezi = 0; ezi < it.explain.length; ezi++) {
 it.explain[ezi] = String(it.explain[ezi]).replace(/(answer is\s+)(<b>)?([a-z][a-z ]{0,58})(<\/b>)?/gi, function (m0, g1, g2, mid, g4) {
 var mt = String(mid).trim().toLowerCase();
+var sAll = arguments[arguments.length - 1], sAt = arguments[arguments.length - 2];
+if (!g2 && typeof sAll === 'string' && /^\s*<b>/.test(sAll.slice(sAt + m0.length))) return m0;
 if (mt === wantSync) return m0;
 if (!/^(the )?([a-z]+ )?one$|^(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)( one)?$|^[a-z]{2,20}$/.test(mt)) return m0;
 return g1 + (g2 || '') + wantSync + (g4 || '');
@@ -94546,7 +94581,7 @@ out = rank(sk) <= 3
 : ['What is the value of ' + e + '?', 'Evaluate ' + e + '.', e + ' = ___', 'Calculate the value of ' + e + '.']);
 return out;
 }
-if (/\bshaded\b/i.test(t)) {
+if (/\bshaded\b/i.test(t) && !/\b(?:first|second) line\b|\bthe figure shows\b/i.test(t)) {
 
 var nm = modelName(item.visual) || 'the figure';
 var optsT = (item.opts || []).map(function (o) { return String(o == null ? '' : o); });
@@ -94666,7 +94701,7 @@ if (new RegExp('\\b(' + WHO.join('|') + '|Coach|Mr\\.|Mrs\\.)\\b').test(body)) r
 if (WP_VERB.test(body)) return t;
 var who = voice(sk, 'who', WHO);
 
-var frames = /^(solve|find|calculate|compute|evaluate|determine|which|what|how|choose|select|write|complete|compare|estimate|round|is the)/i.test(t)
+var frames = /^(solve|find|calculate|compute|evaluate|determine|which|what|how|choose|select|write|complete|compare|estimate|round|is the)\b/i.test(t)
 ? WP_FRAME.slice(1) : WP_FRAME;
 var frame = voice(sk, 'wrapee', frames, t)(who);
 var head = t.charAt(0).toUpperCase() + t.slice(1);
@@ -94759,7 +94794,7 @@ if (op3 === '÷' || op3 === '/') {
 out = [m3[3] + ' ÷ ' + m3[1], m3[1] + ' × ' + m3[3], m3[1] + ' − ' + m3[3]];
 if (/[a-z]/.test(m3[1]) && /^[0-9]+$/.test(m3[3])) out.push(m3[1] + ' ÷ ' + (+m3[3] + 1));
 } else {
-out = [m3[1] + ' ' + (op3 === '+' ? '−' : '+') + ' ' + m3[3], m3[3] + ' ' + op3 + ' ' + m3[1], '(' + m3[1] + ' ' + op3 + ' ' + m3[3] + ') × 2'];
+out = /[a-z]/.test(m3[1] + m3[3]) ? [m3[1] + ' ' + (op3 === '+' ? '−' : '+') + ' ' + m3[3], m3[3] + ' ' + op3 + ' ' + m3[1], '(' + m3[1] + ' ' + op3 + ' ' + m3[3] + ') × 2'] : [m3[1] + ' ' + (op3 === '+' ? '−' : '+') + ' ' + m3[3], m3[1] + ' ' + op3 + ' ' + (+m3[3] + 1)];
 }
 }
 var m5 = t.match(/^([a-z])²$/);                                  
@@ -95126,6 +95161,8 @@ if (!syncShape.test(wantSync)) return;
 for (var zi = 0; zi < item.explain.length; zi++) {
 item.explain[zi] = String(item.explain[zi]).replace(/(answer is\s+)(<b>)?([a-z][a-z ]{0,58})(<\/b>)?/gi, function (m0, g1, g2, mid, g4) {
 var mt = String(mid).trim().toLowerCase();
+var sAll = arguments[arguments.length - 1], sAt = arguments[arguments.length - 2];
+if (!g2 && typeof sAll === 'string' && /^\s*<b>/.test(sAll.slice(sAt + m0.length))) return m0;
 if (mt === wantSync || !syncShape.test(mt)) return m0;
 return g1 + (g2 || '') + item.answerText + (g4 || '');
 });
@@ -95715,7 +95752,7 @@ if (new Set ? false : byVal.length !== 3) return null;
 var txt = byVal.join(' < ');
 var bad = [byVal.slice().reverse().join(' < '), [byVal[1], byVal[0], byVal[2]].join(' < ')];
 return askStr(rng, sk, askTxt, [txt], bad, { teach: 'Evaluate each expression, then compare the three values.',
-explain: explainOk(['The three values are ' + vs.map(fmt).join(', ') + '.', 'From least to greatest that is <b>' + esc(txt) + '</b>.'], txt) });
+explain: explainOk(['The values are ' + labels.map(function (l9, i9) { return l9 + ' = ' + fmt(vs[i9]); }).join(', ') + '.', 'From least to greatest that is <b>' + esc(txt) + '</b>.'], txt) });
 },
 
 function () {
@@ -95786,7 +95823,7 @@ var e1 = a + ' ' + op + ' ' + b, e2 = cd[0] + ' ' + otherOp + ' ' + cd[1];
 var answer = (wantGreater ? v > vcd : v < vcd) ? e1 : e2;
 return askStr(rng, sk, 'Which expression has the ' + (wantGreater ? 'greater' : 'lesser') + ' value?',
 [answer],
-[answer === e1 ? e2 : e1, a + ' ' + other + ' ' + b],
+[answer === e1 ? e2 : e1].concat((function () { var vo = calc(a, other, b), av = wantGreater ? Math.max(v, vcd) : Math.min(v, vcd); if (isFinite(vo) && (wantGreater ? vo < av : vo > av)) return [a + ' ' + other + ' ' + b]; return [wantGreater ? fmt(Math.max(0, Math.min(v, vcd) - 1)) + ' + 1' : fmt(Math.max(v, vcd)) + ' + 1']; })()),
 { teach: 'Value each expression first; the words only choose which one to report.',
 explain: explainOk([fmt(a) + ' ' + op + ' ' + fmt(b) + ' = ' + fmt(v) + '.',
 cd[0] + ' ' + otherOp + ' ' + cd[1] + ' = ' + fmt(vcd) + '.',
@@ -96065,21 +96102,21 @@ explain: explainOk(['Multiply top and bottom of ' + fracStr(fn, fd) + ' by ' + k
 function () {
 var a1 = nn, b1 = dn, a2 = nm2, b2 = dn;
 if (a1 === a2) return null;
-return I_cmp('Compare ' + fracStr(a1, b1) + ' and ' + fracStr(a2, b2) + ' using >, <, or =: ' + fracStr(a1, b1) + ' ○ ' + fracStr(a2, b2), a1 / b1, a2 / b2, {
+return I_cmp('Compare ' + a1 + '/' + b1 + ' and ' + a2 + '/' + b2 + ' using >, <, or =: ' + a1 + '/' + b1 + ' ○ ' + a2 + '/' + b2, a1 / b1, a2 / b2, {
 teach: 'With the same denominator, the larger numerator is the larger fraction.',
 
 explain: explainOk(['Both fractions are out of ' + b1 + ' equal parts, so the parts are the same size.',
 'Compare the numerators: ' + a1 + ' ' + (a1 > a2 ? '&gt;' : '&lt;') + ' ' + a2 + '.',
-'So ' + fracStr(a1, b1) + ' <b>' + (a1 > a2 ? '&gt;' : '&lt;') + '</b> ' + fracStr(a2, b2) + '.'],
+'So ' + a1 + '/' + b1 + ' <b>' + (a1 > a2 ? '&gt;' : '&lt;') + '</b> ' + a2 + '/' + b2 + '.'],
 (a1 > a2 ? '&gt;' : '&lt;'))
 });
 },
 function () {
 var a1 = nn, a2 = nm2, dd = dn;
 var s = reduce(a1 + a2, dd);
-return ask(rng, sk, 'What is ' + a1 + '/' + dd + ' + ' + a2 + '/' + dd + '?', (a1 + a2) / dd, [a1 + a2, dd, a1 + a2 + 1], {
-tol: 0.0001, teach: 'Add the numerators and keep the denominator.',
-explain: explainOk(['The parts are the same size, so add ' + a1 + ' + ' + a2 + ' numerators.', 'That gives ' + (a1 + a2) + '/' + dd + ' = <b>' + fracStr(s.n, s.d) + '</b>.'], fracStr(s.n, s.d))
+return I_frac('What is ' + a1 + '/' + dd + ' + ' + a2 + '/' + dd + '?', s.n, s.d, {
+answerText: fracStr(s.n, s.d), teach: 'Add the numerators and keep the denominator.',
+explain: explainOk(['The parts are the same size, so add ' + a1 + ' + ' + a2 + ' numerators.', 'That gives ' + (a1 + a2) + '/' + dd + (s.n === a1 + a2 ? '' : ', which simplifies to ' + fracStr(s.n, s.d)) + '. The sum is <b>' + fracStr(s.n, s.d) + '</b>.'], fracStr(s.n, s.d))
 });
 },
 function () {
@@ -96109,6 +96146,7 @@ explain: explainOk(['Multiply ' + w + ' by the numerator ' + fn + ': ' + w * fn 
 function () {
 if (!/number line|benchmark|order|compare|locate|graph/.test(ttl)) return null;
 var ans = fn / fd, right = 'between 0 and 1/2', bad = ['between 1/2 and 1', 'equal to 1', 'greater than 1'];
+if (fn * 2 === fd) return null;
 if (fn / fd > 0.5) { right = 'between 1/2 and 1'; bad[0] = 'between 0 and 1/2'; }
 return askStr(rng, sk, 'On a number line from 0 to 1, where does ' + fracStr(fn, fd) + ' lie?', [right], bad.slice(0, 2), {
 teach: 'Compare the fraction with the benchmark 1/2 first.',
@@ -96868,8 +96906,8 @@ explain: explainOk(['Each right turn is 90°.', turns + ' × 90 = <b>' + (90 * t
 },
 function () {
 var truth = R.chance(rng, 0.5);
-var claim = truth ? kind[1] : kind[1] + 5;
-return I_bool('Is it true that a ' + kind[0] + ' angle measures ' + claim + '°?', truth, {
+var claim = truth ? kind[1] : ({ acute: 120, obtuse: 60, right: 95, straight: 170, reflex: 150 })[kind[0]] || kind[1] + 5;
+return I_bool('Is it true that a' + (/^[aeiou]/.test(kind[0]) ? 'n ' : ' ') + kind[0] + ' angle can measure ' + claim + '°?', truth, {
 teach: 'Check the claim against the range for that type of angle.',
 explain: explainOk(['A ' + kind[0] + ' angle measures ' + (kind[0] === 'right' ? 'exactly 90°' : kind[0] === 'straight' ? 'exactly 180°' : kind[0] === 'acute' ? 'less than 90°' : 'between 90° and 180°') + '.', 'The claim of ' + claim + '° is <b>' + (truth ? 'true' : 'false') + '</b>.'], truth ? 'true' : 'false') });
 }
@@ -96934,7 +96972,7 @@ if (!/midpoint|segment|distance|coordinate|between|point/.test(ttl)) return null
 var mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
 return I_point('Find the midpoint of the segment from (' + p1[0] + ', ' + p1[1] + ') to (' + p2[0] + ', ' + p2[1] + ').', mid, {
 teach: 'The midpoint is the average of the coordinates.',
-explain: explainOk(['Average the x-coordinates: (' + p1[0] + ' + ' + p2[0] + ') ÷ 2 = ' + nfmt(mid[0]) + '.', 'Average the y-coordinates: <b>(' + nfmt(mid[0]) + ', ' + nfmt(mid[1]) + ')</b>.'], '(' + nfmt(mid[0]) + ', ' + nfmt(mid[1]) + ')') });
+explain: explainOk(['Average the x-coordinates: (' + p1[0] + ' + ' + p2[0] + ') ÷ 2 = ' + nfmt(mid[0]) + '.', 'Average the y-coordinates: (' + p1[1] + ' + ' + p2[1] + ') ÷ 2 = ' + nfmt(mid[1]) + '.', 'The midpoint is <b>(' + nfmt(mid[0]) + ', ' + nfmt(mid[1]) + ')</b>.'], '(' + nfmt(mid[0]) + ', ' + nfmt(mid[1]) + ')') });
 },
 function () {
 if (!/slope|line|steep|rate|graph|function/.test(ttl)) return null;
@@ -97148,6 +97186,7 @@ visual: V.bars(chart.map(function (c) { return { label: c[0], v: c[1] }; })) });
 function () {
 if (!/graph|plot|chart|histogram|data|survey|compare|difference|frequency|calculate/.test(ttl)) return null;
 var a1 = chart[0], a2 = chart[1];
+if (a1[1] < a2[1]) { var aSw = a1; a1 = a2; a2 = aSw; }
 return ask(rng, sk, 'The graph shows ' + a1[0] + ': ' + a1[1] + ' and ' + a2[0] + ': ' + a2[1] + '. How many more responses were ' + a1[0] + ' than ' + a2[0] + '?', Math.abs(a1[1] - a2[1]),
 [a1[1] + a2[1], Math.max(a1[1], a2[1]), a1[1] - a2[1] + 1], { lim: 100,
 teach: 'Compare two bars by subtracting the smaller frequency.',
@@ -97712,10 +97751,10 @@ lim: 200, teach: 'Rate of change is the change in output divided by the change i
 explain: explainOk(['The output changes by ' + rise + ' while the input changes by 1.', 'The rate of change is <b>' + rise + '</b>.'], rise) });
 },
 function () {
-var truth = R.chance(rng, 0.5);
-return I_bool('Is it true that the rule “multiply by 2” gives an output of ' + (inp * 2) + ' when the input is ' + inp + '?', truth, {
+var truth = R.chance(rng, 0.5), said = truth ? inp * 2 : inp * 2 + R.pick(rng, [1, 2, -1]);
+return I_bool('Is it true that the rule “multiply by 2” gives an output of ' + said + ' when the input is ' + inp + '?', truth, {
 teach: 'Apply the rule to check the claim.',
-explain: explainOk(['The rule gives ' + inp + ' × 2 = ' + (inp * 2) + '.', 'The statement is <b>' + (truth ? 'true' : 'false') + '</b>.'], truth ? 'true' : 'false') });
+explain: explainOk(['The rule gives ' + inp + ' × 2 = ' + (inp * 2) + '.', truth ? 'That matches the claim, so the answer is <b>Yes</b>.' : 'The claim says ' + said + ', so the answer is <b>No</b>.'], truth ? 'Yes' : 'No') });
 },
 function () {
 if (!/graph|plot|coordinate|ordered pair|line|picture/.test(ttl)) return null;
@@ -97992,10 +98031,10 @@ teach: 'Similar figures have equal ratios of corresponding sides.',
 explain: explainOk(['The scale factor is ' + s2 + ' ÷ ' + s1 + ' = ' + (s2 / s1) + '.', side + ' × ' + (s2 / s1) + ' = <b>' + nfmt(ans) + '</b> cm.'], nfmt(ans)) });
 },
 function () {
-var truth = R.chance(rng, 0.5);
-return I_bool('Is the ratio ' + a + ':' + b + ' equivalent to ' + (a * k) + ':' + (b * k) + '?', truth, {
+var truth = R.chance(rng, 0.5), bk = truth ? b * k : b * k + 1;
+return I_bool('Is the ratio ' + a + ':' + b + ' equivalent to ' + (a * k) + ':' + bk + '?', truth, {
 teach: 'Multiply both parts by the same number to test equivalence.',
-explain: explainOk([a + ':' + b + ' scaled by ' + k + ' is ' + (a * k) + ':' + (b * k) + '.', 'The statement is <b>' + (truth ? 'true' : 'false') + '</b>.'], truth ? 'true' : 'false') });
+explain: explainOk([a + ':' + b + ' scaled by ' + k + ' is ' + (a * k) + ':' + (b * k) + '.', truth ? 'That is exactly the second ratio, so the answer is <b>Yes</b>.' : 'The second ratio is ' + (a * k) + ':' + bk + ', not ' + (a * k) + ':' + (b * k) + ', so the answer is <b>No</b>.'], truth ? 'Yes' : 'No') });
 }
 ];
 }
@@ -98076,7 +98115,7 @@ visual: V.clock(after % 12, 0, { label: 'end time' }) });
 function () {
 if (!/celsius|fahrenheit|temperature|degree|convert|°/.test(ttl)) return null;
 var deg = pick(rng, [[0, 32], [100, 212], [20, 68], [40, 104]]);
-return ask(rng, sk, 'Water boils at ' + deg[0] + ' °C. Using F = ' + deg[0] + ' × 9/5 + 32, what is the temperature in °F?', deg[1], [deg[0] + 32, deg[0] * 2, deg[1] - 32], {
+return ask(rng, sk, (deg[0] === 100 ? 'Water boils at 100 °C.' : deg[0] === 0 ? 'Water freezes at 0 °C.' : 'A thermometer reads ' + deg[0] + ' °C.') + ' Using F = ' + deg[0] + ' × 9/5 + 32, what is the temperature in °F?', deg[1], [deg[0] + 32, deg[0] * 2, deg[1] - 32], {
 lim: 500, teach: 'Substitute the Celsius value into the formula and follow the order of operations.',
 explain: explainOk([deg[0] + ' × 9/5 = ' + (deg[0] * 9 / 5) + '.', 'Add 32: <b>' + deg[1] + ' °F</b>.'], deg[1] + ' °F') });
 }
@@ -98228,7 +98267,7 @@ var opts = R.shuffle(rng, uniq(['two real zeros', 'exactly one real zero', 'no r
 return I_choice('How many real zeros does the quadratic function f(x) = ' + (a === 1 ? '' : a) + 'x² ' + (b < 0 ? '− ' + (-b) : b === 0 ? '' : '+ ' + b) + 'x ' + (c < 0 ? '− ' + (-c) : c === 0 ? '' : '+ ' + c) + ' have?',
 opts, opts.indexOf(right), {
 teach: 'The discriminant b² − 4ac counts the real zeros: positive gives two, zero gives one, negative gives none.',
-explain: explainOk(['b² − 4ac = ' + b + '² − 4 · ' + a + ' · ' + c + ' = ' + disc + '.', disc > 0 ? 'The discriminant is positive, so the parabola crosses the x-axis twice.' : disc === 0 ? 'The discriminant is zero, so the vertex lies on the x-axis.' : 'The discriminant is negative, so the graph never reaches the x-axis.', 'The function has <b>' + right + '</b>.'], right) });
+explain: explainOk(['b² − 4ac = ' + (b < 0 ? '(' + b + ')' : b) + '² − 4 · ' + a + ' · ' + (c < 0 ? '(' + c + ')' : c) + ' = ' + disc + '.', disc > 0 ? 'The discriminant is positive, so the parabola crosses the x-axis twice.' : disc === 0 ? 'The discriminant is zero, so the vertex lies on the x-axis.' : 'The discriminant is negative, so the graph never reaches the x-axis.', 'The function has <b>' + right + '</b>.'], right) });
 },
 function () {
 if (!FAM.test(ttl)) return null;
@@ -98280,7 +98319,7 @@ var opts = R.shuffle(rng, uniq([how, 'two real solutions', 'exactly one real sol
 return I_choice('Without solving, how many real solutions does ' + tri() + ' = 0 have?',
 opts, opts.indexOf(how), {
 teach: 'The discriminant b² − 4ac tells how many real solutions a quadratic has.',
-explain: explainOk(['b² − 4ac = ' + b + '² − 4 × ' + a + ' × ' + c + ' = ' + d + '.', d + ' is ' + (d > 0 ? 'positive, so the square root gives two different values.' : d === 0 ? 'zero, so the square root adds nothing and the two roots coincide.' : 'negative, so no real number squares to it.'), 'The equation has <b>' + how + '</b>.'], how) });
+explain: explainOk(['b² − 4ac = ' + (b < 0 ? '(' + b + ')' : b) + '² − 4 × ' + a + ' × ' + (c < 0 ? '(' + c + ')' : c) + ' = ' + d + '.', d + ' is ' + (d > 0 ? 'positive, so the square root gives two different values.' : d === 0 ? 'zero, so the square root adds nothing and the two roots coincide.' : 'negative, so no real number squares to it.'), 'The equation has <b>' + how + '</b>.'], how) });
 },
 function () {
 var h = int(rng, -5, 5), k = int(rng, -6, 6);
@@ -98463,7 +98502,7 @@ explain: explainOk(['Test a large x: ' + (neg ? '−' : '') + k + ' × 100 to an
 function () {
 if (!FAM.test(ttl)) return null;
 var y1 = int(rng, 1, 7), y2 = int(rng, 1, 7);
-var want = Math.max(y1, y2);
+var want = y1;
 return ask(rng, sk, 'The equation (x − ' + y1 + ')(x + ' + y2 + ') = 0 has two solutions. What is the greater solution?', want,
 [-want, y1 + y2, -y2], { lim: 40,
 teach: 'A product is zero only when one of its factors is zero.',
@@ -99960,6 +99999,8 @@ explain: explainOk(['The signs of the coefficients run ' + row[1] + ', which is 
 function () {
 if (!FAM.test(ttl)) return null;
 var a = int(rng, 2, 4), b = int(rng, 2, 5), g = pick(rng, [2, 3, 4]);
+var gc6 = function (u, v) { while (v) { var t6 = v; v = u % v; u = t6; } return u; };
+if (gc6(a, g * b) > 1) return null;
 var right6 = '(x + ' + b + ')(' + a + 'x + ' + g * b + ')';
 var expanded = a + 'x² + ' + (g * b + a * b) + 'x + ' + (g * b * b);
 var opts6 = R.shuffle(rng, uniq([right6, '(' + a + 'x + ' + b + ')(x + ' + (g * b) + ')', '(x + ' + b + ')(' + a + 'x + ' + b + ')', '(x + ' + g + ')(' + a + 'x + ' + b + ')']));
@@ -101497,7 +101538,8 @@ if ((which === 4 || which === 5) && rank(sk) < 14) return null;
 if ((which === 0 || which === 1 || which === 3) && rank(sk) < 9) return null;
 if ((which === 2 || which === 6 || which === 7) && rank(sk) < 8) return null;
 var x0 = pick(rng, [-3, -2, -1, 1, 2, 3]), m1 = pick(rng, [2, 3, -2, -3]), m2 = pick(rng, [1, -1, 2]);
-var b1 = pick(rng, [-4, -1, 2, 3]), b2 = b1 + (m2 - m1) * x0;        
+if (m2 === m1) m2 = 1;
+var b1 = pick(rng, [-4, -1, 2, 3]), b2 = b1 + (m1 - m2) * x0;        
 var line1 = 'y = ' + m1 + 'x ' + (b1 < 0 ? '− ' + (-b1) : '+ ' + b1);
 var line2 = 'y = ' + m2 + 'x ' + (b2 < 0 ? '− ' + (-b2) : '+ ' + b2);
 var frame = { xmin: -6, xmax: 6, ymin: -8, ymax: 8 };
@@ -101535,7 +101577,7 @@ teach: 'Perpendicular lines have slopes whose product is −1, so one slope is t
 explain: explainOk(['The drawn line has slope ' + m1 + '.', 'The number whose product with ' + m1 + ' is −1 is ' + shown + '.', 'The perpendicular slope is <b>' + shown + '</b>.'], perp) });
 }
 if (which === 4) {
-var a = pick(rng, [-3, -2, 2, 3]), q = pick(rng, [1, 2, 4]);
+var a = pick(rng, [-3, -2, 2, 3]), q = pick(rng, [2, 4]);
 var qq = q === 1 ? 0 : (q === 2 ? -4 : -9);                          
 var expr = 'x^2 ' + (qq < 0 ? '- ' + (-qq) : '+ ' + qq);
 var roots = [];
@@ -108762,13 +108804,14 @@ var line = a + ' ' + sym + ' ' + b + '.';
 return line.length <= 40 ? line : null;
 }
 function countOnLine(all, ok) {
+if (!/count(?:ing)? on|count(?:ing)? back|\bmore\b|\bfewer\b|\bleft\b|in all|altogether|\btotal\b|together|take away|taken away|gave|\badd|\bplus\b|\bminus\b|subtract/i.test(all)) return null;
 var ns = numList(all), i, a, b, c;
 for (i = 0; i + 2 < ns.length; i++) {
 a = ns[i]; b = ns[i + 1]; c = ns[i + 2];
 
 if (a === 0 || c === 0) continue;
-if (a + c === b && (ok(a) || ok(b) || ok(c))) return a + ' + ' + c + ' = ' + b + '.';
-if (a - c === b && (ok(a) || ok(b) || ok(c))) return a + ' − ' + c + ' = ' + b + '.';
+if (a + c === b && ok(b)) return a + ' + ' + c + ' = ' + b + '.';
+if (a - c === b && ok(b)) return a + ' − ' + c + ' = ' + b + '.';
 }
 return null;
 }
@@ -108910,7 +108953,7 @@ if (a && ok(b / a)) cands.push(b + ' ÷ ' + a);
 var ambig = cands.length !== 1;
 var asked = /minus|difference|fewer|less|how many more|left over|remain|change|owes?|gap|spent/i.test(text) ? ' − '
 : /times|product|rows? of|groups? of|each|arrang|multiplied/i.test(text) ? ' × '
-: /divid|share|quotient|equal parts|per/i.test(text) ? ' ÷ '
+: /divid|share|quotient|equal parts|per\b/i.test(text) ? ' ÷ '
 : /add|plus|total|in all|sum|together|join|both|how many now|gives?|gave|gets?|is given/i.test(text) ? ' + ' : null;
 var chosen = cands[0];
 if (asked && (ambig || chosen.indexOf(asked.trim()) < 0)) {
@@ -109992,8 +110035,8 @@ if (n == null || a == null || b == null) return null;
 var ga = Math.abs(n - a), gb = Math.abs(n - b);
 var holds = ga < gb;
 if (holds !== said) return null;
-var line = fmt(n) + ' − ' + fmt(a) + ' = ' + fmt(ga) + ' and ' + fmt(b) + ' − ' + fmt(n) + ' = ' + fmt(gb) +
-', so it is nearer ' + fmt(a) + '.';
+var line = 'The gap to ' + fmt(a) + ' is ' + fmt(ga) + ' and the gap to ' + fmt(b) + ' is ' + fmt(gb) +
+(ga === gb ? ', so it is equally far from both.' : ', so it is nearer ' + fmt(ga < gb ? a : b) + '.');
 return line.length <= 88 ? line : null;
 }
 
@@ -110305,7 +110348,13 @@ var v = item && item.visual;
 
 if (!v || (v.k !== 'array' && v.k !== 'area' && v.k !== 'grid')) return null;
 var r = numOf(String(v.rows)), c = numOf(String(v.cols));
-if (!r || !c) return null;
+if (!r || !c || r < 2 || c < 2) return null;
+if (v.k === 'grid') {
+var gc = v.opts && v.opts.cells, filled = 0;
+if (!gc || gc.length !== r) return null;
+for (var gi = 0; gi < gc.length; gi++) { if (!gc[gi] || gc[gi].length !== c) return null; for (var gj = 0; gj < gc[gi].length; gj++) if (gc[gi][gj] && String(gc[gi][gj]).trim()) filled++; }
+if (filled !== r * c) return null;
+}
 var mark = numOf(String(shown == null ? '' : shown).replace(/[^0-9.\-]/g, ''));
 if (mark == null) return null;
 if (mark === r * c && /(how many|total|in all|what multiplication|which (?:number )?sentence|express)/i.test(text)) {
@@ -110961,6 +111010,7 @@ var w = UNIT_WORTH[String(m[2]).toLowerCase()];
 var n = numOf(m[1]);
 return w && n != null ? w * n : null;
 }
+if (/\d\s+\d+\s*\/\s*\d/.test(t) || /÷\s*\d+\s*\/\s*\d/.test(t)) return null;
 var flat = evalSide(t.replace(/[²³]/g, ''));
 return flat;
 }
@@ -111379,13 +111429,13 @@ var said = String(shown == null ? '' : shown).trim().toLowerCase();
 if (!/^(no solution|one solution|infinitely many|all real numbers)$/.test(said)) return null;
 var m = new RegExp('(-?\\d+)\\s*x\\s*([+\\-−])\\s*(\\d+)\\s*=\\s*(-?\\d+)\\s*x\\s*([+\\-−])\\s*(\\d+)', 'i').exec(text);
 if (!m) return null;
-var lhs = applyOp(m[2] === '-' ? '−' : m[2], numOf(m[1]) * 1, numOf(m[3]));
-var rhs = applyOp(m[5] === '-' ? '−' : m[5], numOf(m[4]) * 1, numOf(m[6]));
-if (lhs == null || rhs == null) return null;
-var want = lhs === rhs ? 'infinitely many' : 'one solution';
-if (said !== want && !(said === 'no solution' && lhs !== rhs && numOf(m[1]) === numOf(m[4]))) return null;
-var line = fmt(numOf(m[1])) + ' × 1 + ' + fmt(numOf(m[3])) + ' = ' + fmt(lhs) + ' and ' + fmt(numOf(m[4])) + ' × 1 + ' + fmt(numOf(m[6])) + ' = ' + fmt(rhs) +
-', so ' + (want === 'one solution' ? 'one x makes both sides equal.' : 'no single x can make both sides equal.');
+var a1 = numOf(m[1]), c1 = (m[2] === '+' ? 1 : -1) * numOf(m[3]), a2 = numOf(m[4]), c2 = (m[5] === '+' ? 1 : -1) * numOf(m[6]);
+if (a1 == null || c1 == null || a2 == null || c2 == null) return null;
+var want = a1 !== a2 ? 'one solution' : c1 === c2 ? 'infinitely many' : 'no solution';
+if (said.replace('all real numbers', 'infinitely many') !== want) return null;
+var line = want === 'one solution' ? 'The x-coefficients ' + fmt(a1) + ' and ' + fmt(a2) + ' differ, so exactly one x works: x = ' + fmt((c2 - c1) / (a1 - a2)) + '.'
+: want === 'no solution' ? 'Both sides have ' + fmt(a1) + 'x but the constants ' + fmt(c1) + ' and ' + fmt(c2) + ' differ, so no x works.'
+: 'Both sides are the same expression, so every x works.';
 return line.length <= 88 ? line : null;
 }
 
@@ -111718,10 +111768,10 @@ return line.length <= 88 ? line : null;
 }
 var mark = numOf(String(shown == null ? '' : shown).replace(/[^0-9.\-]/g, ''));
 if (mark === d) {
-return fmt(n) + ' + ' + fmt(un) + ' = ' + fmt(d) + ' parts, so each part is ' + an + unit + '.';
+return n === 0 ? 'There are ' + fmt(d) + ' equal parts, so each part is ' + an + unit + '.' : fmt(n) + ' shaded + ' + fmt(un) + ' unshaded = ' + fmt(d) + ' parts, so each part is ' + an + unit + '.';
 }
 if (mark === n) {
-line = fmt(d) + ' − ' + fmt(un) + ' = ' + fmt(n) + ' shaded, so each part is ' + an + unit + '.';
+line = fmt(d) + ' parts in all − ' + fmt(un) + ' unshaded = ' + fmt(n) + ' shaded.';
 return line.length <= 88 ? line : null;
 }
 return null;
@@ -112073,6 +112123,7 @@ return line.length <= 88 ? line : null;
 function determinant2x2Line(item, text, shown) {
 var said = boolMark(shown);
 if (said === null) return null;
+if (!/determinant|invertible|inverse|singular/i.test(String(text == null ? '' : text))) return null;
 var m = /\[\s*\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\s*,\s*\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\s*\]/.exec(String(text == null ? '' : text));
 if (!m) return null;
 var a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
@@ -114548,6 +114599,7 @@ return line.length <= 88 ? line : null;
 
 function measureEchoLine(item, text, shown) {
 var p = String((item && item.prompt) || '');
+if (/[×÷○²³]|\d\s*[+−-]\s*\d/.test(p)) return null;
 var m = /(-?[0-9]+(?:\.[0-9]+)?)\s*(centimeters?|centimetres?|cm|millimeters?|millimetres?|mm|kilometers?|kilometres?|km|grams?|g|kilograms?|kg|liters?|litres?|ml|milliliters?|millilitres?|inches?|feet|ft|yards?|miles?|pounds?|ounces?|cups?|pints?|quarts?|gallons?)\b/i.exec(p);
 if (!m) return null;
 var UN = { centimeter: 'cm', centimetre: 'cm', millimeter: 'mm', millimetre: 'mm', kilometer: 'km', kilometre: 'km', kilogram: 'kg', milliliter: 'ml', millilitre: 'ml', ounce: 'oz' };
@@ -115869,7 +115921,7 @@ var line = alts.length === 1 ? alts[0] : wline(item, alts);
 return line.length <= 88 ? line : null;
 }
 function staleSteps(item, steps) {
-var card = (String(item.prompt || '') + ' ' + String(item.sub || '') + ' ' +
+var card = (String(item.prompt || '') + ' ' + String(item.sub || '') + ' ' + String(item.answerText == null ? '' : item.answerText) + ' ' +
 ((item.choices || []).join(' ')) + ' ' + JSON.stringify(item.visual || {}))
 .replace(/<[^>]+>/g, ' ');
 var cardNums = card.match(/\d[\d.,]*/g) || [];
@@ -115881,6 +115933,7 @@ seen[cardNums[i].replace(/[.,].*$/, '')] = 1;
 }
 var out = [];
 for (i = 0; i < steps.length; i++) {
+if (/<b>/i.test(String(steps[i]))) continue;
 var nums = String(steps[i]).replace(/<[^>]+>/g, ' ').match(/\d[\d.,]*/g) || [];
 if (!nums.length) continue;
 var fresh = false;
@@ -115909,7 +115962,7 @@ var carriesNumbers = /[-\d.)]\s*[=≈]\s*[-−+]?\s*[\d.]/.test(txt) || /\b\d/.t
 
 var flat = String(txt).replace(/\s+/g, ' ').trim().toLowerCase();
 if (flat && flat === said) continue;
-if (saysAnswer || carriesNumbers || pruned.length === 0) {
+if (saysAnswer || carriesNumbers || pruned.length === 0 || /<b>/i.test(String(steps[pi]))) {
 pruned.push(steps[pi]);
 said = flat;
 }
@@ -115955,7 +116008,7 @@ if (any) {
 var printedCalc = false;
 for (i = 0; i < steps.length; i++) {
 var sRaw = String(steps[i]).replace(/<[^>]*>/g, '');
-if (sRaw.indexOf('=') >= 0 || sRaw.indexOf('×') >= 0 || sRaw.indexOf('÷') >= 0 || /\d[^.?!]{0,14}\d/.test(sRaw) && /\b(is|are|gives|makes|equals)/i.test(sRaw)) { printedCalc = true; break; }
+if (sRaw.indexOf('=') >= 0 || sRaw.indexOf('×') >= 0 || sRaw.indexOf('÷') >= 0 || /\d[^.?!]{0,14}\d/.test(sRaw) && /\b(is|are|gives|makes|equals)\b/i.test(sRaw)) { printedCalc = true; break; }
 }
 if (printedCalc) return exit(item, 'alreadyWorks');
 }
@@ -116063,7 +116116,8 @@ if (!item || item.visual) return item;
 var V = GLOB.V;
 if (!V || typeof V.array !== 'function') return item;
 var text = plain(item.prompt) + ' ' + plain(item.sub);
-if (!/array|counters|dots?|ten[\s-]?frame|five[\s-]?frame|model|picture/i.test(text)) return item;
+if (!/array|counters|\bdots?\b|ten[\s-]?frame|five[\s-]?frame|\bmodel\b|\bpicture\b/i.test(text)) return item;
+if (/\beach\b|\bper\b|\brows?\b|\bcolumns?\b|\bgroups?\b|\bleft\b|\bmore\b|\bfewer\b|\bless\b|missing|\bdivide|÷|\bshare|\bsplit|\bremain|\btake|\baway\b|\bgave\b|−|-\s*\d|\+|×/i.test(text)) return item;
 var want = graded(item);
 if (want == null || !isFinite(want) || Math.abs(want - Math.round(want)) > 1e-9) return item;
 var n = Math.round(want);
@@ -117375,10 +117429,10 @@ return card(rng, sk, 'What is ' + fA + '/' + fB + ' ÷ ' + fS + '?', redFrac(fA,
 function twoVar(rng, sk, title, lvl) {
 if (/independent|dependent/.test(title)) {
 var dep = rng() < 0.5;
-return card(rng, sk, 'Buses carry students to a field trip; each bus holds 30 students. Which quantity is the dependent variable?',
+return card(rng, sk, 'Buses carry students to a field trip; each bus holds 30 students. Which quantity is the ' + (dep ? 'dependent' : 'independent') + ' variable?',
 dep ? 'the total number of students' : 'the number of buses',
 [dep ? 'the number of buses' : 'the total number of students', 'the distance travelled', 'the bus colour'],
-'The total students depends on how many buses there are, so it is the dependent variable.',
+'The total students depends on how many buses there are, so the total is the dependent variable and the number of buses is the independent variable.',
 'The dependent variable changes because of the independent one.', bFor(lvl));
 }
 if (/identify the rule|rule from a table|table of values/.test(title)) {
