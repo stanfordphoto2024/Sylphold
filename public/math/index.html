@@ -78,9 +78,10 @@ display: grid; place-items: center; font-size: 14px; font-weight: 800;
 }
 nav.tabs { display: flex; gap: 2px; margin-left: auto; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px; flex: 0 0 auto; }
 nav.tabs button {
-border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600;
-padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600;
+  padding: 6px 12px; border-radius: 999px; cursor: pointer; transition: background-color .15s ease;
 }
+@media (hover: hover) { nav.tabs button:not([aria-current="page"]):not(:disabled):hover { background: var(--accent-soft); color: var(--ink); } }
 nav.tabs button[aria-current="page"] { background: var(--accent); color: #fff; }
 nav.tabs button:disabled { opacity: .4; cursor: default; }
 .meter { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
@@ -215,6 +216,8 @@ font-size: 12px; font-weight: 700; display: grid; place-items: center;
 .band-h .t { font-weight: 700; font-size: 14px; }
 .diagbar { height: 7px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 10px 0; }
 .diagbar i { display: block; height: 100%; background: var(--accent); transition: width .3s ease; }
+.sessline { font-size: 13.5px; color: var(--ink-2); padding: 2px 2px 10px; }
+.fb .bonus { border-left: 3px solid var(--accent); padding-left: 10px; margin-top: 8px; }
 
 .lvline { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin: 7px 0 2px; }
 .lvline .dots { display: inline-flex; gap: 4px; }
@@ -484,10 +487,18 @@ letter-spacing: 0.01em;
 .progress .track { height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 9px; }
 .progress .fill { height: 100%; border-radius: 99px; background: var(--accent);
 
-animation: growbar 900ms cubic-bezier(.22, .61, .36, 1);
+
 
 transition: width 450ms ease-out; }
 @keyframes growbar { from { width: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+.progress .fill { animation: growbar 900ms cubic-bezier(.22, .61, .36, 1); }
+.sessline { animation: sessrise .5s ease-out; }
+.fb .bonus { animation: bonusrise .45s ease-out; }
+@keyframes sessrise { from { opacity: 0; transform: translateY(4px); } }
+@keyframes bonusrise { from { opacity: 0; transform: translateY(3px); } }
+}
 .progress .pct { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 
 .opt:has(.picon) { position: relative; justify-content: center; }
@@ -6924,7 +6935,7 @@ sk: {},
 diag: null,                      
 climb: null,                     
 sess: { asked: 0, correct: 0, skipped: 0, streak: 0, best: 0, started: 0, mode: 'study' },
-bestEver: 0,
+bestDay: 0, dayRun: 0, dayMark: '',
 log: [],
 settings: { autoNext: true, hints: true, reviewShare: 0.22 },
 
@@ -6978,6 +6989,7 @@ st.sess.asked++; st.sess.correct += ok ? 1 : 0;
 st.sess.streak = ok ? st.sess.streak + 1 : 0;
 st.sess.best = Math.max(st.sess.best, st.sess.streak);
 st.bestEver = Math.max(st.bestEver || 0, st.sess.streak);
+if (ok) noteDay(st);
 st.log.push({ t: now(), id: item.skill, ok: ok ? 1 : 0, b: +item.b.toFixed(1), p: +p.toFixed(2), lvl: s.lvl });
 if (st.log.length > 4000) st.log = st.log.slice(-3000);
 return { p: p, status: statusOf(s), mastery: s.m };
@@ -7613,10 +7625,20 @@ localStorage.setItem(KEY, JSON.stringify(serialize(st)));
 return st;
 }
 function serialize(st) {
-return { v: 1, theta: st.theta, thetaSeen: st.thetaSeen, sk: st.sk, sess: st.sess, bestEver: st.bestEver || 0, log: st.log.slice(-1200), diag: st.diag, climb: st.climb, settings: st.settings, created: st.created, lastSkill: st.lastSkill || null, lastOk: st.lastOk == null ? null : !!st.lastOk, recent: st.recent || [] };
+return { v: 1, theta: st.theta, thetaSeen: st.thetaSeen, sk: st.sk, sess: st.sess, bestEver: st.bestEver || 0, bestDay: st.bestDay || 0, dayRun: st.dayRun || 0, dayMark: st.dayMark || '', log: st.log.slice(-1200), diag: st.diag, climb: st.climb, settings: st.settings, created: st.created, lastSkill: st.lastSkill || null, lastOk: st.lastOk == null ? null : !!st.lastOk, recent: st.recent || [] };
+}
+function dayStamp(t) { var d = new Date(t); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function noteDay(st) {
+var today = dayStamp(now()), y = new Date(now());
+y.setDate(y.getDate() - 1);
+var yk = dayStamp(y.getTime());
+if (st.dayMark === today) return;
+st.dayRun = (st.dayMark === yk ? (st.dayRun || 0) : 0) + 1;
+st.dayMark = today;
+st.bestDay = Math.max(st.bestDay || 0, st.dayRun);
 }
 function load() {
-var base = { v: 1, theta: 0, thetaSeen: 0, sk: {}, climb: null, bestEver: 0, sess: { asked: 0, correct: 0, skipped: 0, streak: 0, best: 0, started: 0 }, log: [], diag: null, created: Date.now(), settings: { reviewShare: 0.22, autoNext: true, showVisual: true }, lastSkill: null, lastOk: null, recent: [] };
+var base = { v: 1, theta: 0, thetaSeen: 0, sk: {}, climb: null, bestEver: 0, bestDay: 0, dayRun: 0, dayMark: '', sess: { asked: 0, correct: 0, skipped: 0, streak: 0, best: 0, started: 0 }, log: [], diag: null, created: Date.now(), settings: { reviewShare: 0.22, autoNext: true, showVisual: true }, lastSkill: null, lastOk: null, recent: [] };
 var raw = null;
 try {
 raw = localStorage.getItem(KEY); if (!raw) return base;
@@ -7735,7 +7757,7 @@ importJSON: function (txt, force) {
 var o = JSON.parse(txt);
 
 if (!force && !allowBlank && !hasRecord(o) && hasRecord(st)) return 'confirm';
-['theta', 'thetaSeen', 'sk', 'sess', 'bestEver', 'log', 'diag', 'climb', 'settings', 'created', 'lastSkill', 'lastOk'].forEach(function (k) { if (o[k] !== undefined) st[k] = o[k]; });
+['theta', 'thetaSeen', 'sk', 'sess', 'bestEver', 'bestDay', 'dayRun', 'dayMark', 'log', 'diag', 'climb', 'settings', 'created', 'lastSkill', 'lastOk'].forEach(function (k) { if (o[k] !== undefined) st[k] = o[k]; });
 return true;
 }
 };
@@ -128153,7 +128175,7 @@ function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
 var E = null;
 var S = {
 view: 'practice', item: null, queue: [], attempts: 0, answered: false, revealed: false,
-picked: null, notes: [], manual: null, lastRec: null, reteachDone: false, diagReport: null,
+picked: null, notes: [], manual: null, lastRec: null, reteachDone: false, diagReport: null, bonusOn: false,
 strandPick: null                                      
 };
 
@@ -129376,7 +129398,7 @@ var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill a
 : item.why === 'ahead' ? h('span', { class: 'pill accent', title: 'the next skills have no items yet', text: 'a head start' })
 : item.why === 'consolidate' ? h('span', { class: 'pill', title: 'newer skills have no items yet', text: 'keeping it sharp' }) : null;
 
-var lvLine = null;
+var lvLine = item.climb ? runLine(item) : null;
 var card = h('div', { class: 'card', id: 'card' }, [
 h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
@@ -129512,15 +129534,87 @@ $$('#view input.fld').forEach(function (i) { i.classList.add('no'); });
 
 finish(false);
 }
+function runLine(item) {
+var served = (item.climb && item.climb.streak) || 0;
+var need = (item.climb && item.climb.need) || 10;
+var row = h('div', { class: 'probedots' }, []);
+for (var i = 0; i < need; i++) {
+var cls = i < served ? 'good' : '';
+if (i === served && S.answered && S.lastRec && !S.lastRec.skipped) cls = S.lastRec.ok ? 'good' : 'bad';
+row.appendChild(h('i', { class: cls }));
+}
+var shown = served;
+if (S.answered && S.lastRec && !S.lastRec.skipped && S.lastRec.ok) shown = served + 1;
+return h('div', { class: 'lvline', id: 'vrunline' }, [row, h('span', { class: 'tiny', text: 'run of ' + shown + ' of ' + need })]);
+}
+function refreshRunLine() {
+var old = $('#view #vrunline'); if (!old || !old.parentNode) return;
+try { old.parentNode.replaceChild(runLine(S.item), old); } catch (e) { }
+}
+function landMark(item, ok) {
+markWidget(item, ok);
+try {
+var panel = $('#view #feedback .fb'); if (!panel || panel.querySelector('.head')) return;
+panel.insertBefore(h('div', { class: 'head' }, [ok ? '✓ Correct' : 'Not quite — here is the full solution']), panel.firstChild);
+} catch (e) { }
+}
+function praiseClass(skip) {
+var r = Math.random(), acc = 0;
+for (var i = 0; i < PRAISE_W.length; i++) { acc += PRAISE_W[i]; if (r < acc && i !== skip) return i; }
+for (var j = 0; j < PRAISE_W.length; j++) if (j !== skip) return j;
+return 0;
+}
+function pickPraise() {
+var cls = praiseClass(-1);
+if (cls === PRAISE_LAST) cls = praiseClass(PRAISE_LAST);
+PRAISE_LAST = cls;
+var pool = [];
+for (var i = 0; i < PRAISE.length; i++) if (PRAISE_LEN[i] === cls) pool.push(PRAISE[i]);
+return pool[Math.floor(Math.random() * pool.length)];
+}
+function sittingLine() {
+if (SIT.shown || !E) return;
+var sess = (E.st && E.st.sess) || {};
+if (!(sess.asked > 0)) return;
+var host = $('#view'); if (!host || !host.parentNode || host.parentNode.querySelector('.sessline')) return;
+var lv = E.level();
+var moved = SIT.level0 && lv.label !== SIT.level0;
+var line = h('div', { class: 'sessline' }, [h('div', { text: 'This sitting: ' + sess.asked + ' cards answered, ' + sess.correct + ' right. Level: ' + (SIT.level0 || lv.label) + (moved ? ' → ' + lv.label : '') + '.' })]);
+host.parentNode.insertBefore(line, host);
+SIT.shown = true;
+}
+function sitTouch() {
+if (SIT.timer) clearTimeout(SIT.timer);
+if (!E || SIT.shown) return;
+SIT.timer = setTimeout(sittingLine, SIT_IDLE_MS);
+}
+var SIT = { shown: false, level0: null, timer: 0 };
+var SIT_IDLE_MS = 5 * 60 * 1000;
+var BONUS_RATE = 0.125;
+var BONUS_MIN_P = 0.4;
+var BONUS_MAX_P = 0.9;
+var PRAISE_LEN = [1, 1, 0, 2, 0];
+var PRAISE_W = [0.5, 0.35, 0.15];
+var PRAISE_LAST = -1;
+var PRAISE_MAX_P = 0.9;
+var COMMIT_BEAT_MS = 300;
+var COMMIT_BAND_LO = 0.4;
+var COMMIT_BAND_HI = 0.85;
+
 function finish(ok, skipped) {
 if (S.answered || !S.item) return;
 S.answered = true;
 S.revealed = true;
 
 var rec = { ok: !!ok, skipped: !!skipped, p: 0 };
+var pNow = 0; try { pNow = E.prob(S.item.b); } catch (e) { }
+var beatOn = !skipped && !S.item.diag && pNow >= COMMIT_BAND_LO && pNow <= COMMIT_BAND_HI;
+var beatIt = S.item;
+var bonusOn = ok && !skipped && !S.item.diag && pNow >= BONUS_MIN_P && pNow <= BONUS_MAX_P && Math.random() < BONUS_RATE;
+S.bonusOn = bonusOn;
 S.lastRec = rec;
 
-revealAnswer();
+revealAnswer(beatOn);
 renderActions();
 showSolution();
 var more = null;
@@ -129543,6 +129637,7 @@ if (more) for (var rk in more) if (Object.prototype.hasOwnProperty.call(more, rk
 if (rec.moved === 'up') toast('Level up — ' + rec.label);
 else if (rec.moved === 'down') toast('Stepping back to ' + rec.label);
 else if (rec.moved === 'top') toast('You cleared the whole ladder — Calculus.');
+if (S.item.climb) refreshRunLine();
 
 if (!ok && !skipped && !S.item.diag && !S.item.climb && !S.item.retry && !S.queue.length) {
 var pair = [];
@@ -129561,11 +129656,16 @@ if (S.item.diag) renderProbeProgress();
 refreshProgress();
 
 if (S.item.diag) return;
-if (ok) speak(PRAISE[Math.floor(Math.random() * PRAISE.length)], 'praise');
+if (ok) { if (rec.p <= PRAISE_MAX_P && !beatOn) speak(pickPraise(), 'praise'); }
 else {
 var sit = S.item;
 setTimeout(function () { if (S.item === sit) speak(solutionText(sit), 'comfort'); }, 350);
 }
+if (beatOn) setTimeout(function () {
+if (S.item !== beatIt) return;
+landMark(beatIt, ok);
+if (ok && rec.p <= PRAISE_MAX_P) speak(pickPraise(), 'praise');
+}, COMMIT_BEAT_MS);
 }
 
 function shownAnswer(item) {
@@ -129603,11 +129703,11 @@ i.value = shownAnswer(item);
 if (win.console && console.warn) console.warn('MathPath: could not mark the answer box', e);
 }
 }
-function revealAnswer() {
+function revealAnswer(holdMark) {
 var fb = $('#view #feedback'); if (!fb || !S.item) return;
 var item = S.item, ok = S.lastRec && S.lastRec.ok;
 var kind = widgetKind(item);
-markWidget(item, ok);
+if (!holdMark) markWidget(item, ok);
 var notes = (!ok && S.notes && S.notes.length) ? S.notes : [];
 
 var mine = '';
@@ -129620,12 +129720,12 @@ mine = os[S.picked] != null ? String(os[S.picked]) : '';
 var steps = (item.explain || []).filter(function (st) { return String(st || '').trim() !== ''; });
 var at = shownAnswer(item);
 clear(fb).appendChild(h('div', { class: 'fb ' + (ok ? 'ok' : 'no') }, [
-h('div', { class: 'head' }, [ok ? '✓ Correct' : (S.lastRec && S.lastRec.skipped ? 'Skipped — here is the solution' : 'Not quite — here is the full solution')]),
+(holdMark ? null : h('div', { class: 'head' }, [ok ? '✓ Correct' : (S.lastRec && S.lastRec.skipped ? 'Skipped — here is the solution' : 'Not quite — here is the full solution')])),
 mine ? h('div', { class: 'ans-line muted', html: 'You wrote: <b>' + TEX.plain(mine) + '</b>' }) : null,
 h('div', { class: 'ans-line', html: 'Answer: <b>' + TEX.html(at) + '</b>' + (item.unit ? ' ' + esc(item.unit) : '') }),
 notes.map(function (n) { return h('div', { class: 'note', html: TEX.html(n) }); }),
 steps.length ? h('ol', { class: 'steps', id: 'steps' }, steps.map(function (st) { return h('li', { html: TEX.html(st) }); })) : null,
-item.teach ? h('div', { class: 'teach', html: TEX.html(item.teach) }) : (item.hint ? h('div', { class: 'teach', html: TEX.html(item.hint) }) : null)
+(S.bonusOn || !ok || item.diag) ? h('div', { class: 'teach' + (S.bonusOn ? ' bonus' : ''), html: TEX.html(item.teach || item.hint) }) : null
 ]));
 }
 
@@ -129682,7 +129782,7 @@ return true;
 }
 function next() {
 stopSpeech();
-S.attempts = 0; S.answered = false; S.revealed = false; S.picked = null;
+S.attempts = 0; S.answered = false; S.revealed = false; S.picked = null; S.bonusOn = false;
 S.notes = []; S.lastRec = null; S.reteachDone = false; S.wrongRaw = null;
 
 if (S.view === 'diag' && !E.diagActive()) { showReport(); return; }
@@ -129990,6 +130090,7 @@ total ? doughnutSVG(rows, total, pick) : h('div', { class: 'dring' }, [s('circle
 h('div', { class: 'tiny', text: total
 ? 'Every answer on the record · no grade split · clockwise from twelve o\'clock, weakest strand first'
 : 'Nothing answered yet — the ring fills from the first answer, weakest strand first.' }),
+(E.st.bestDay || 0) >= 2 ? h('div', { class: 'tiny', text: 'Best run: ' + E.st.bestDay + ' days in a row with at least one right answer.' }) : null,
 pick ? strandPanel(pick) : null,
 rows.length ? strandLegend(rows, total, pick) : null
 ]),
@@ -130267,7 +130368,7 @@ comfort: { gain: 0.88, gap: 240 },
 hint: { gain: 0.96, gap: 170 }
 };
 
-var PRAISE = ['That is right.', 'Yes — exactly right.', 'Well done.', 'That is it. Nice work.'];
+var PRAISE = ['That is right.', 'Yes — exactly right.', 'Well done.', 'That is it. Nice work.', 'Yes.'];
 var NEURAL = { st: 'off', why: '', pct: 0, errs: 0, tts: null, dev: '', dtype: '' };  
 
 var STATS = {
@@ -130821,7 +130922,7 @@ levelPicker(lv),
 ]),
 h('nav', { class: 'tabs' }, [
 tab('practice', 'Practice'), tab('report', 'Report'),
-h('button', { type: 'button', class: S.view === 'diag' ? 'on' : '', on: { click: function () { location.hash = '#diag'; } }, text: E.diagActive() ? 'Probe ●' : 'Probe' })
+tab('diag', E.diagActive() ? 'Probe ●' : 'Probe')
 ])
 ]));
 }
@@ -130954,6 +131055,13 @@ try { state = M.load ? M.load() : null; } catch (e) { state = null; }
 if (!state) { try { state = M.blankState(); } catch (e) { state = null; } }
 E = M.createEngine({ state: state, rng: Math.random });
 if (!E.st.settings) E.st.settings = { autoNext: true, speech: true, reviewShare: 0.22 };
+try { SIT.level0 = E.level().label; } catch (e) { }
+sitTouch();
+try {
+doc.addEventListener('visibilitychange', function () { if (doc.hidden) sittingLine(); else sitTouch(); });
+win.addEventListener('pagehide', sittingLine);
+['pointerdown', 'keydown'].forEach(function (ev) { doc.addEventListener(ev, sitTouch, { passive: true }); });
+} catch (e) { }
 if (E.st.settings.speech === undefined) E.st.settings.speech = true;   
 
 if (speechOn()) loadNeural();
@@ -130984,7 +131092,7 @@ DRAW: DRAW, state: S, engine: function () { return E; }, toast: toast,
 
 speechText: speechText, speechGroups: breathGroups, spokenWords: humanWords,
 pcmResample: pcmResample, __neuralTries: NEURAL_TRIES, __neuralTriesPhone: NEURAL_TRIES_PHONE,
-speak: speak, stopSpeech: stopSpeech,
+speak: speak, stopSpeech: stopSpeech, pickPraise: pickPraise, sittingLine: sittingLine,
 
 solutionText: solutionText, speechEngine: speechEngine, neuralState: neuralState,
 speechStats: speechStats, pcmStats: pcmStats,
