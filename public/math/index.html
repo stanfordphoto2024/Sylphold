@@ -732,8 +732,8 @@ button.btn.danger { color: var(--bad-ink); }
     device, and they leave the device only if the learner exports them.</p>
     <h3>Third-party content</h3>
     <p>Nothing a learner types or answers is sent anywhere. When the spoken voice is switched on, the browser
-    downloads the open-source speech model it runs from a public content-delivery network; that download is the only
-    network request this app makes, and it carries nothing the learner has entered.</p>
+downloads the open-source speech model it runs and the code that runs it from a public content-delivery network;
+those downloads are the only network requests this app makes, and they carry nothing the learner has entered.</p>
     <h3>Disclaimer</h3>
     <p>This app is provided &ldquo;as is&rdquo;, for supplemental practice only, without warranties of any kind,
     express or implied, including any warranty of merchantability, fitness for a particular purpose, or
@@ -130350,14 +130350,17 @@ render();
 }
 
 
-var KOKORO = {
+var PHONON = {
 
 pkgs: [
-'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm',
-'https://esm.sh/kokoro-js@1.2.1'
+'https://cdn.jsdelivr.net/npm/phonon-tts@0.8.1/+esm',
+'https://esm.sh/phonon-tts@0.8.1'
 ],
-repo: 'onnx-community/Kokoro-82M-v1.0-ONNX',
-voice: 'af_heart'                     
+files: 'https://cdn.jsdelivr.net/npm/phonon-tts@0.8.1',
+model: 'hf://gradium/phonon-31m-en@8f7a37c94a4c58b04c8287300c53f11d2e208eae',
+voice: 'Hadley',
+voiceUrl: 'https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/4SZHfMpw-p46Ywgs.safetensors',
+temperature: 0.3, seed: 4242424242424242, rate: 24000
 };
 
 var EMOTION = {
@@ -130425,7 +130428,7 @@ if (!g) return;
 PWARMING = true; STATS.warm.made++;
 var clock = (win.performance && win.performance.now) ? win.performance : Date, t0 = clock.now();
 var p = null;
-try { p = NEURAL.tts.generate(g, { voice: KOKORO.voice, speed: 1 }); } catch (e) { PWARMING = false; return; }
+try { p = neuralSynth(g); } catch (e) { PWARMING = false; return; }
 if (!p || !p.then) { PWARMING = false; return; }
 p.then(function (raw) {
 PWARMING = false;
@@ -130476,7 +130479,7 @@ function speechOn() { return !(E && E.st && E.st.settings && E.st.settings.speec
 
 function speechEngine() {
 if (!speechOn()) return 'off';
-if (NEURAL.st === 'ready' && NEURAL.tts) return 'kokoro';
+if (NEURAL.st === 'ready' && NEURAL.tts) return 'phonon';
 return 'none';                       
 }
 function neuralState() { return NEURAL.st; }
@@ -130499,7 +130502,7 @@ audio: (AC && AC.state) || 'none'
 function voiceStatus() {
 if (!speechOn()) return 'Reading aloud is off';
 if (NEURAL.st === 'ready') {
-return 'Neural voice ready — Kokoro-82M (' + NEURAL.dev + '/' + NEURAL.dtype + '), on this device';
+return 'Neural voice ready — phonon-31m-en (' + NEURAL.dev + '/' + NEURAL.dtype + '), on this device';
 }
 if (NEURAL.st === 'loading') return 'Downloading the neural voice… ' + NEURAL.pct + '%';
 if (NEURAL.st === 'failed') return 'Neural voice unavailable (' + (NEURAL.why || 'unsupported') + ') — nothing is read aloud here';
@@ -130523,10 +130526,10 @@ try { AC = new C(); } catch (e) { AC = null; }
 return AC;
 }
 
-var NEURAL_TRIES = [['webgpu', 'fp32'], ['wasm', 'fp32'], ['webgpu', 'q8'], ['wasm', 'q8']];
+var NEURAL_TRIES = ['phonon'];
 
 
-var NEURAL_TRIES_PHONE = [['webgpu', 'fp32'], ['wasm', 'fp32']];
+var NEURAL_TRIES_PHONE = ['phonon'];
 function isPhone() {
 try {
 if (TOUCH) return true;                                  
@@ -130540,16 +130543,8 @@ function groupsEvery(groups) {
 for (var i = 0; i < groups.length; i++) if (!pcmGet(groups[i])) return false;
 return true;
 }
-function isIOSVoice() {
-try {
-var p = String(navigator.platform || '');
-if (/iPhone|iPad|iPod/.test(p)) return true;
-return p === 'MacIntel' && navigator.maxTouchPoints > 1;      
-} catch (e) { return false; }
-}
 
 function loadNeural(force) {
-if (isIOSVoice()) { NEURAL.st = 'off'; NEURAL.why = 'iOS speaks with the system voice, so no model is held in the page'; return; }
 if (!IMPORTER || NEURAL.st === 'loading' || NEURAL.st === 'ready' || NEURAL.st === 'failed') return;
 if (!speechOn()) return;                       
 NEURAL.st = 'loading'; NEURAL.pct = 0; NEURAL.why = '';
@@ -130562,9 +130557,6 @@ var tries = isPhone() ? NEURAL_TRIES_PHONE : NEURAL_TRIES;
 try {
 var q = String((win.location && win.location.search) || '');
 if (/tts=(off|none)/i.test(q)) { NEURAL.st = 'off'; NEURAL.why = 'declined with ?tts=off'; return; }
-if (/tts=wasm/i.test(q)) tries = [['wasm', 'q8'], ['wasm', 'fp32']];
-if (/tts=fp32/i.test(q)) tries = [['webgpu', 'fp32'], ['wasm', 'fp32']];
-if (/tts=q8/i.test(q)) tries = [['webgpu', 'q8'], ['wasm', 'q8']];
 } catch (e) { }
 var attempts = [];
 function one(i) {
@@ -130576,20 +130568,29 @@ return;
 }
 var dev = tries[i][0], dtype = tries[i][1], pkg = 0;
 function pick() {
-if (pkg >= KOKORO.pkgs.length) { i++; one(i); return; }
-var url = KOKORO.pkgs[pkg++];
+if (pkg >= PHONON.pkgs.length) { i++; one(i); return; }
+var url = PHONON.pkgs[pkg++];
 IMPORTER(url).then(function (mod) {
-if (!mod || !mod.KokoroTTS) throw new Error('kokoro-js has no KokoroTTS export');
-return mod.KokoroTTS.from_pretrained(KOKORO.repo, {
-device: dev, dtype: dtype,
-progress_callback: function (p) {
+if (!mod || !mod.PhononTTS) throw new Error('phonon-tts has no PhononTTS export');
+return fetch(PHONON.files + '/worker.js').then(function (r) {
+if (!r.ok) throw new Error('the worker did not arrive');
+return r.text();
+}).then(function (wt) {
+var w = wt.split("from './").join("from '" + PHONON.files + '/').split("import('./").join("import('" + PHONON.files + '/').split("new URL('./").join("new URL('" + PHONON.files + '/');
+return 'data:text/javascript;charset=utf-8,' + encodeURIComponent(w);
+}).then(function (workerUrl) {
+return mod.PhononTTS.load({ model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl: workerUrl, cache: false, wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm', threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
+onProgress: function (p) {
 if (p && p.status === 'progress' && p.total) NEURAL.pct = Math.max(NEURAL.pct, Math.min(99, Math.round(p.loaded / p.total * 100)));
 }
 });
 }).then(function (tts) {
-if (!tts || !tts.generate) throw new Error('the voice never initialised');
+if (!tts || !tts.synth || !tts.addVoice) throw new Error('the voice never initialised');
+return tts.addVoice(PHONON.voice, PHONON.voiceUrl).then(function () { return tts; });
+});
+}).then(function (tts) {
 NEURAL.tts = tts; NEURAL.st = 'ready'; NEURAL.pct = 100; NEURAL.why = ''; NEURAL.errs = 0;
-NEURAL.dev = dev; NEURAL.dtype = dtype; STATS.build = dev + '/' + dtype;
+NEURAL.dev = 'phonon'; NEURAL.dtype = 'q8'; STATS.build = 'phonon/q8';
 
 if (S && S.view === 'report') render();
 }).catch(function (e) {
@@ -130654,13 +130655,17 @@ STATS.resampled++; STATS.outRate = to;
 return out;
 }
 
+function neuralSynth(g) {
+return Promise.resolve(NEURAL.tts.synth(g, { voice: PHONON.voice, temperature: PHONON.temperature, seed: PHONON.seed }))
+.then(function (pcm) { return { audio: pcm, sampling_rate: PHONON.rate }; });
+}
 function playNeural(raw, emo, genMs) {
 var data = raw && (raw.audio || raw.data || raw.waveform);
 var ac = audioCtx();
 if (!data || !data.length || !ac) return false;
 
 var sr = (raw && (raw.sampleRate || raw.sampling_rate || raw.sample_rate)) || 24000;
-STATS.last = 'kokoro';
+STATS.last = 'phonon';
 if (genMs != null) {
 STATS.genMs = Math.round(genMs); STATS.audioSec = +(data.length / sr).toFixed(2);
 if (STATS.audioSec > 0.2) STATS.rtf = +(STATS.genMs / 1000 / STATS.audioSec).toFixed(2);
@@ -130786,9 +130791,6 @@ if (!words) return;
 STATS.asked++;                                  
 STATS.mood = emotion || 'read'; STATS.words = words;
 if (LEGAL_UP) { LEGAL_HELD = [words, emotion || 'read']; return; }
-if (isIOSVoice() && win.speechSynthesis && win.SpeechSynthesisUtterance) {
-hush(); speakSystem(words, ++SAY_TOKEN); return;               
-}
 if (NEURAL.st !== 'ready' || !NEURAL.tts) {
 if (NEURAL.st === 'off') loadNeural();        
 return;                                       
@@ -130800,13 +130802,6 @@ speakNeural(words, emo, token);
 }
 
 
-function speakSystem(words, token) {
-try {
-var u = new win.SpeechSynthesisUtterance(words);
-u.rate = 1.0;
-win.speechSynthesis.speak(u);
-} catch (e) { }
-}
 function speakNeural(words, emo, token) {
 var groups = breathGroups(words);
 if (!groups.length) return;
@@ -130822,7 +130817,7 @@ var p = null;
 var clock = (win.performance && win.performance.now) ? win.performance : Date;
 var t0 = clock.now();
 
-try { p = NEURAL.tts.generate(g, { voice: KOKORO.voice, speed: 1 }); }
+try { p = neuralSynth(g); }
 catch (e) { return Promise.reject(e); }
 if (!p || typeof p.then !== 'function') return Promise.reject(new Error('the voice never answered'));
 return p.then(function (raw) { STATS.ms = Math.max(0, Math.round(clock.now() - t0)); raw.__ms = STATS.ms;
