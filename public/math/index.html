@@ -130950,10 +130950,38 @@ s = s.replace(/\bvs\.?\b/gi, ' versus');
 s = s.replace(/\bapprox\.?\b/gi, ' about');
 s = s.replace(/\betc\.?\b/gi, ' and so on');
 s = s.replace(/&/g, ' and ');
+s = s.replace(/(\d+)\s+(\d+)\s*\/\s*(\d+)/g, '$1 and $2 over $3');   
 s = s.replace(/(\d+(?:\.\d+)?)\s*\/\s*(\d+)/g, '$1 over $2');   
 s = s.replace(/≤/g, ' less than or equal to ').replace(/≥/g, ' greater than or equal to ')
 .replace(/≠/g, ' not equal to ').replace(/×/g, ' times ').replace(/÷/g, ' divided by ')
 .replace(/√/g, ' the square root of ').replace(/</g, ' less than ').replace(/>/g, ' greater than ');
+/* symbols and formats that a voice mangles if they are left as glyphs */
+s = s.replace(/\b(\d{1,2}):(\d{2})\b/g, function (m0, h0, mi) {
+if (mi === '00') return h0 + " o'clock";
+if (mi.charAt(0) === '0') return h0 + ' oh ' + mi.charAt(1);
+return h0 + ' ' + mi;
+});
+s = s.replace(/\$\s*(\d[\d,]*)(?:\.(\d{1,2}))?/g, function (m0, d0, c0) {
+var dollars = parseInt(String(d0).replace(/,/g, ''), 10) || 0;
+var cents = c0 ? parseInt(c0.length === 1 ? c0 + '0' : c0, 10) : 0;
+var parts = [];
+if (dollars) parts.push(dollars + (dollars === 1 ? ' dollar' : ' dollars'));
+if (cents) parts.push(cents + (cents === 1 ? ' cent' : ' cents'));
+return parts.length ? parts.join(' and ') : 'zero dollars';
+});
+s = s.replace(/(\d[\d,]*)\s*¢/g, function (m0, c0) {
+var c = parseInt(String(c0).replace(/,/g, ''), 10) || 0;
+return c + (c === 1 ? ' cent' : ' cents');
+});
+s = s.replace(/(\d[\d,.]*)\s*°/g, function (m0, d0) { return d0 + (/^1$/.test(d0) ? ' degree' : ' degrees'); });
+s = s.replace(/%/g, ' percent');
+/* A bare digit is a coin flip for a neural voice: "1" has been heard as
+   "one thousand". Say single digits as words, but leave a digit that is
+   part of a number (10, 3.5, 1,000), a unit (5cm) or an amount ($5). */
+var DIGIT_WORD = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+s = s.replace(/(^|[^\d.,$A-Za-z])(\d)(?![\d,A-Za-z])(?!\.\d)/g, function (m0, pre, d0) {
+return pre + DIGIT_WORD[+d0];
+});
 return s.replace(/\s{2,}/g, ' ').trim();
 }
 
