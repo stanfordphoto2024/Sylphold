@@ -1490,7 +1490,10 @@ bars: function (data, opts) { return { k: 'barchart', data: data, opts: opts || 
 boxplot: function (st, opts) { return { k: 'boxplot', st: st, opts: opts || {} }; },
 scatter: function (pts, opts) { return { k: 'scatter', pts: pts, opts: opts || {} }; },
 tree: function (levels, opts) { return { k: 'tree', levels: levels, opts: opts || {} }; },
-table: function (head, rows) { return { k: 'table', head: head, rows: rows }; },
+table: function (head, rows) {
+if (head && !Array.isArray(head) && typeof head === 'object') { var t = head; head = t.header || t.head || []; rows = t.rows || rows; }
+return { k: 'table', head: head || [], rows: rows || [] };
+},
 
 grid: function (opts) { opts = opts || {}; return { k: 'grid', rows: opts.rows || 0, cols: opts.cols || 0, opts: opts }; },
 
@@ -6443,6 +6446,7 @@ var RW = [["pk-count_pictures_up_to_3","PK","B","B.2","Count pictures - up to 3"
 ["a2-graph_sine_and_cosine_functions","A2","LL","LL.14","Graph sine and cosine functions",100.5,"A2"],
 ["a2-graph_translations_of_sine_and_cosine_functions","A2","LL","LL.15","Graph translations of sine and cosine functions",100.51,"A2"],
 ["a2-complementary_angle_identities","A2","MM","MM.1","Complementary angle identities",100.53,"A2"],
+["a2-double_angle_identities","A2","MM","MM.2","Double-angle identities",104.56,"A2"],
 ["a2-trigonometric_sum_and_difference_identities","A2","MM","MM.5","Trigonometric sum and difference identities",100.54,"A2"],
 ["a2-find_terms_of_an_arithmetic_sequence","A1","NN","NN.1","Find terms of an arithmetic sequence",100.56,"A2"],
 ["a2-find_terms_of_a_geometric_sequence","A2","NN","NN.2","Find terms of a geometric sequence",100.58,"A2"],
@@ -6692,6 +6696,7 @@ var RW = [["pk-count_pictures_up_to_3","PK","B","B.2","Count pictures - up to 3"
 ["pc-find_the_vertices_of_a_solution_set","PC","O","O.3","Find the vertices of a solution set",107.16,"PC"],
 ["pc-graph_solutions_to_higher_degree_inequalities","PC","P","P.3","Graph solutions to higher-degree inequalities",107.2,"PC"],
 ["pc-matrix_vocabulary","PC","Q","Q.1","Matrix vocabulary",107.25,"PC"],
+["pc-multiply_a_matrix_by_a_vector","PC","Q","Q.2","Multiply a matrix by a vector",107.26,"PC"],
 ["pc-determinant_of_a_matrix","PC","Q","Q.11","Determinant of a matrix",107.29,"PC"],
 ["pc-identify_inverse_matrices","PC","Q","Q.15","Identify inverse matrices",107.34,"PC"],
 ["pc-identify_transformation_matrices","PC","Q","Q.17","Identify transformation matrices",107.38,"PC"],
@@ -95080,7 +95085,7 @@ var rr; try { rr = G.checkSpec(item.spec, o); } catch (e) { rr = null; }
 if (rr && rr.ok) ok++; else bad.push(o);
 }
 if (ok !== 1 || !bad.length) return '';
-return 'Check the other choices: ' + bad.slice(0, 3).join(', ') + (bad.length === 1 ? ' does' : ' do') + ' not satisfy it; only <b>' + key + '</b> does.';
+return 'Check the other choices: ' + bad.map(escSol).join(', ') + (bad.length === 1 ? ' does' : ' do') + ' not satisfy it; only <b>' + escSol(key) + '</b> does.';
 }
 function pictureLine(item) {
 var G = (typeof window !== 'undefined') ? window : globalThis;
@@ -95120,7 +95125,9 @@ if (!shown) closing = ['So the answer is ', 'Therefore the answer is ', 'Hence t
 var chk = checkLine(ex);
 if (chk) ex.push(chk);
 var cc = choiceCheck(item);
-if (cc && !alreadySaid(ex, cc) && !/check the other choices/i.test(ex.join(' '))) ex.push(cc);
+/* a later pass may have trimmed the options, so the last choice check wins */
+ex = ex.filter(function (st) { return !/^Check the other choices:/i.test(String(st).trim()); });
+if (cc) ex.push(cc);
 if (closing && !alreadySaid(ex, closing)) ex.push(closing);
 var seenStep = {}, clean = [];
 ex.forEach(function (st) { var k = String(st).trim().toLowerCase(); if (!k || seenStep[k]) return; seenStep[k] = 1; clean.push(st); });
@@ -130342,14 +130349,462 @@ function wrongSkills() {
 var agg = {};
 (E.st.log || []).forEach(function (r) {
 if (!r || !r.id || r.skip || r.ok) return;
-var a = agg[r.id] || (agg[r.id] = { id: r.id, n: 0, last: 0 });
+var a = agg[r.id] || (agg[r.id] = { id: r.id, n: 0, last: 0, lvl: 1 });
 a.n++;
-if (r.t > a.last) a.last = r.t;
+if (r.t > a.last) { a.last = r.t; a.lvl = r.lvl || 1; }
 });
 var out = [];
 Object.keys(agg).forEach(function (k) { out.push(agg[k]); });
 out.sort(function (a, b) { return b.n - a.n || b.last - a.last; });
-return out.slice(0, 12);
+return out;
+}
+/* ---- a printable practice sheet ------------------------------------------
+   For every skill answered wrong, one fresh question is generated from the
+   same skill, then all of them are laid out as a two-part PDF: questions
+   first, worked solutions after. The PDF is written by hand (Courier text,
+   WinAnsi) so the button works offline and downloads a real .pdf file. */
+function reviewItems(list) {
+var out = [];
+(list || []).forEach(function (r, idx) {
+if (!root.SKILL_GEN[r.id]) return;
+var sk = root.SKILL_BY_ID[r.id] || { name: r.id, code: '' };
+var item = null, guard = 0;
+while (!item && guard < 8) {
+var seed = Math.floor((r.last || 1) / 1000) + idx * 104729 + guard * 7919;
+try { item = root.genFor(r.id, root.seedRng(seed), r.lvl || 1); } catch (e) { item = null; }
+guard++;
+}
+if (item) out.push({ skill: sk, item: item, lvl: r.lvl || 1, wrong: r.n });
+});
+return out;
+}
+function pdfWinAnsi(s) {
+s = String(s == null ? '' : s)
+.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+.replace(/<[^>]*>/g, '')
+.replace(/[\u2212\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+.replace(/\u2026/g, '...').replace(/\u2264/g, '<=').replace(/\u2265/g, '>=').replace(/\u2260/g, '!=')
+.replace(/\u2248/g, '~').replace(/\u221E/g, 'infinity').replace(/\u03B8/g, 'theta').replace(/\u03C0/g, 'pi')
+.replace(/\u221A/g, 'sqrt').replace(/[\u25CB\u25EF\u20DD]/g, '___')
+.replace(/[\u2070\u00B9\u00B2\u00B3\u2074\u2075\u2076\u2077\u2078\u2079]/g, function (c) {
+return '^' + ({ '\u2070': 0, '\u00B9': 1, '\u00B2': 2, '\u00B3': 3, '\u2074': 4, '\u2075': 5, '\u2076': 6, '\u2077': 7, '\u2078': 8, '\u2079': 9 })[c];
+})
+.replace(/\u00BD/g, '1/2').replace(/\u00BC/g, '1/4').replace(/\u00BE/g, '3/4');
+var out = '', i, c;
+for (i = 0; i < s.length; i++) { c = s.charCodeAt(i); out += (c <= 255 ? s.charAt(i) : '?'); }
+return out;
+}
+function pdfEsc(s) { return String(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
+function pdfWrap(text, width) {
+var words = String(text).split(/\s+/).filter(Boolean), lines = [], cur = '', i, w;
+for (i = 0; i < words.length; i++) {
+w = words[i];
+if (cur && (cur + ' ' + w).length > width) { lines.push(cur); cur = w; }
+else cur = cur ? cur + ' ' + w : w;
+while (cur.length > width) { lines.push(cur.slice(0, width)); cur = cur.slice(width); }
+}
+if (cur) lines.push(cur);
+return lines.length ? lines : [''];
+}
+function pdfPad(n) { n = String(n); while (n.length < 10) n = '0' + n; return n; }
+function pdfMake(lines) {
+var W = 612, H = 792, M = 54, yStart = H - M;
+var pages = [], cur = [], y = yStart;
+var images = [];
+function flush() { if (cur.length) { pages.push(cur); cur = []; y = yStart; } }
+lines.forEach(function (ln) {
+if (ln.pageBreak) { flush(); return; }
+if (ln.image) {
+var dh = ln.drawH || 120, dw = ln.drawW || (dh * ln.image.w / ln.image.h);
+if (y - dh < M) flush();
+y -= dh;
+images.push(ln.image);
+cur.push('q ' + dw + ' 0 0 ' + dh + ' ' + M + ' ' + y + ' cm /Im' + images.length + ' Do Q');
+y -= 8;
+return;
+}
+var size = ln.size || 10, lead = ln.lead || Math.round(size * 1.35);
+if (y - lead < M) flush();
+y -= lead;
+cur.push('BT /' + (ln.font || 'F1') + ' ' + size + ' Tf ' + M + ' ' + y + ' Td (' + pdfEsc(pdfWinAnsi(ln.text)) + ') Tj ET');
+});
+flush();
+if (!pages.length) pages.push([]);
+var objs = [];
+objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>';
+objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>';
+var kids = [];
+var imgBase = 5 + 2 * pages.length;
+var xobj = images.map(function (im, k) { return '/Im' + (k + 1) + ' ' + (imgBase + k) + ' 0 R'; }).join(' ');
+pages.forEach(function (commands, p) {
+var po = 5 + 2 * p, co = po + 1, content = commands.join('\n');
+kids.push(po + ' 0 R');
+objs[po] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>'
++ (xobj ? ' /XObject << ' + xobj + ' >>' : '') + ' >> /Contents ' + co + ' 0 R >>';
+objs[co] = '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream';
+});
+images.forEach(function (im, k) {
+objs[imgBase + k] = '<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.data.length + ' >>\nstream\n' + im.data + '\nendstream';
+});
+objs[2] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + pages.length + ' >>';
+var out = '%PDF-1.4\n%\u00E2\u00E3\u00CF\u00D3\n', offs = [], i, j;
+for (i = 1; i < objs.length; i++) {
+if (objs[i] == null) { offs[i] = null; continue; }
+offs[i] = out.length;
+out += i + ' 0 obj\n' + objs[i] + '\nendobj\n';
+}
+var xref = out.length, maxObj = objs.length - 1;
+out += 'xref\n0 ' + (maxObj + 1) + '\n0000000000 65535 f \n';
+for (j = 1; j <= maxObj; j++) out += (offs[j] == null ? '0000000000 65535 f ' : pdfPad(offs[j]) + ' 00000 n ') + '\n';
+out += 'trailer\n<< /Size ' + (maxObj + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+return out;
+}
+function pdfPush(lines, text, font, size) {
+var width = Math.floor((612 - 108) / (size * 0.6));
+pdfWrap(pdfWinAnsi(text), width).forEach(function (l) {
+lines.push({ text: l, font: font, size: size, lead: Math.round(size * 1.35) });
+});
+}
+/* A small canvas painter for the figures the cards use. The PDF is text, so a
+   figure is drawn once into a canvas and embedded as a JPEG image object. */
+function pdfCanvas(w, h) {
+var c = doc.createElement('canvas'); c.width = w; c.height = h;
+var x = c.getContext('2d');
+x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+x.textAlign = 'center'; x.textBaseline = 'middle';
+return { c: c, x: x, w: w, h: h };
+}
+function pdfTxt(g, text, x, y, size, color, align) {
+g.x.fillStyle = color || '#222';
+g.x.font = (size || 14) + 'px -apple-system, Helvetica, Arial, sans-serif';
+g.x.textAlign = align || 'center';
+g.x.fillText(String(text == null ? '' : text), x, y);
+}
+function pdfBox(g, x, y, w, h, fill, stroke) {
+if (fill) { g.x.fillStyle = fill; g.x.fillRect(x, y, w, h); }
+if (stroke) { g.x.strokeStyle = stroke; g.x.lineWidth = 1; g.x.strokeRect(x + .5, y + .5, w - 1, h - 1); }
+}
+function pdfFit(text, maxW, size) {
+var t = String(text == null ? '' : text), fs = size || 14;
+while (fs > 8 && t.length * fs * .55 > maxW) fs -= 1;
+if (t.length * fs * .55 > maxW) t = t.slice(0, Math.max(3, Math.floor(maxW / (fs * .55)) - 2)) + '..';
+return [t, fs];
+}
+function pdfRows(g, cells, x0, y0, cw, ch, size, color) {
+(cells || []).forEach(function (row, r) {
+(row || []).forEach(function (val, c) {
+if (val == null || val === '') return;
+pdfTxt(g, val, x0 + c * cw + cw / 2, y0 + r * ch + ch / 2, size || 22, color || '#222');
+});
+});
+}
+function pdfVisualCanvas(v) {
+if (!v) return null;
+var kind = String(v.k || v.type || ''), o = v.opts || {}, W = 620, H = 200, g = null, i, r, c;
+function make(h) { var gg = pdfCanvas(W, h); return gg; }
+try {
+switch (kind) {
+case 'grid': {
+var cells = o.cells || v.cells || [], rows = v.rows || cells.length || 1, cols = v.cols || (cells[0] ? cells[0].length : 1);
+var labs = o.rowLabels || v.rowLabels || [], cw = Math.min(58, 500 / Math.max(1, cols)), ch = 50;
+H = 30 + rows * ch + 34; g = make(H);
+for (r = 0; r < rows; r++) {
+if (labs[r] != null) pdfTxt(g, labs[r], 62, 30 + r * ch + ch / 2, 14, '#555', 'right');
+for (c = 0; c < cols; c++) {
+var val = cells[r] && cells[r][c];
+if (val == null || val === '') continue;
+pdfBox(g, 72 + c * cw + 2, 30 + r * ch + 2, cw - 4, ch - 4, null, '#d8dbe2');
+pdfTxt(g, val, 72 + c * cw + cw / 2, 30 + r * ch + ch / 2, Math.min(24, cw * .55), '#222');
+}
+}
+if (o.label || v.label) pdfTxt(g, o.label || v.label, W / 2, H - 14, 13, '#666');
+break;
+}
+case 'array': case 'area': {
+var ar = v.rows || o.rows || 1, ac = v.cols || o.cols || 1, s = Math.min(34, 470 / Math.max(ar, ac));
+H = ar * s + 62; g = make(H);
+var ax = (W - ac * s) / 2, ay = 16;
+for (r = 0; r < ar; r++) for (c = 0; c < ac; c++) {
+var cell = o.cells && o.cells[r] && o.cells[r][c];
+pdfBox(g, ax + c * s, ay + r * s, s, s, cell ? '#e8eefc' : '#f4f5f8', '#9aa0aa');
+if (cell) pdfTxt(g, cell, ax + c * s + s / 2, ay + r * s + s / 2, Math.min(18, s * .6), '#222');
+}
+if (o.label || v.label) pdfTxt(g, o.label || v.label, W / 2, H - 14, 13, '#666');
+break;
+}
+case 'tenframe': {
+var tn = Math.max(0, Math.min(10, v.n || 0)); H = 160; g = make(H);
+var tx = (W - 5 * 52) / 2;
+for (i = 0; i < 10; i++) {
+var rr = Math.floor(i / 5), cc = i % 5;
+pdfBox(g, tx + cc * 52, 16 + rr * 52, 52, 52, null, '#c9ccd4');
+if (i < tn) { g.x.beginPath(); g.x.arc(tx + cc * 52 + 26, 16 + rr * 52 + 26, 16, 0, Math.PI * 2); g.x.fillStyle = '#d9a066'; g.x.fill(); g.x.strokeStyle = '#a9743c'; g.x.stroke(); }
+}
+pdfTxt(g, o.label || v.label || 'the counters', W / 2, H - 12, 13, '#666');
+break;
+}
+case 'blocks': {
+g = make(170);
+if (v.stacks) {
+var sx = 30;
+v.stacks.forEach(function (st) {
+var cnt = st.count || 0, pl = st.place || 0, bw = 16;
+pdfBox(g, sx, 70 - Math.min(5, cnt) * 10, bw * 3, 50, '#e8eefc', '#8b93a7');
+pdfTxt(g, cnt + ' × ' + (pl === 0 ? '1' : pl === 1 ? '10' : pl === 2 ? '100' : '1000'), sx + bw * 1.5, 138, 13, '#555');
+sx += 110;
+});
+} else {
+var hh = v.hundreds || 0, tt = v.tens || 0, oo = v.ones || 0, bx = 40;
+for (i = 0; i < Math.min(hh, 5); i++) { pdfBox(g, bx + i * 20, 36, 18, 60, '#e8eefc', '#8b93a7'); }
+pdfTxt(g, hh + ' hundreds', bx + 42, 130, 13, '#555');
+bx += 160;
+for (i = 0; i < Math.min(tt, 9); i++) { pdfBox(g, bx + i * 12, 36, 10, 60, '#eef7e8', '#7f9a6a'); }
+pdfTxt(g, tt + ' tens', bx + 46, 130, 13, '#555');
+bx += 160;
+for (i = 0; i < Math.min(oo, 10); i++) { pdfBox(g, bx + (i % 5) * 14, 36 + Math.floor(i / 5) * 14, 12, 12, '#fdf0e8', '#b58a6a'); }
+pdfTxt(g, oo + ' ones', bx + 30, 130, 13, '#555');
+}
+break;
+}
+case 'coins': {
+var defs = [['q', 25, v.q || 0, '#b8b8c4'], ['d', 10, v.d || 0, '#c9ccd2'], ['n', 5, v.n || 0, '#c08a5a'], ['p', 1, v.p || 0, '#d9a066']];
+var rowsN = 0; defs.forEach(function (d) { if (d[2] > 0) rowsN++; });
+H = Math.max(80, rowsN * 46 + 30); g = make(H);
+var cy = 24;
+defs.forEach(function (d) {
+if (!d[2]) return;
+pdfTxt(g, d[2] + ' × ' + d[1] + '¢', 40, cy + 14, 14, '#555', 'left');
+for (i = 0; i < Math.min(d[2], 12); i++) {
+var cx = 130 + i * 34;
+g.x.beginPath(); g.x.arc(cx, cy + 14, 14, 0, Math.PI * 2); g.x.fillStyle = d[3]; g.x.fill(); g.x.strokeStyle = 'rgba(0,0,0,.35)'; g.x.stroke();
+pdfTxt(g, d[1] + '¢', cx, cy + 14, 9, '#222');
+}
+cy += 46;
+});
+break;
+}
+case 'money': {
+g = make(150);
+var amt = +v.amt || 0;
+pdfBox(g, 190, 35, 240, 80, '#eef7e8', '#7f9a6a');
+pdfTxt(g, '$' + amt.toFixed(2), 310, 75, 34, '#2f5d2f');
+break;
+}
+case 'numberbond': {
+g = make(190); var wh = v.whole, pts = v.parts || [];
+pdfBox(g, 250, 12, 120, 46, '#eef3ff', '#8b93a7');
+pdfTxt(g, v.hideWhole ? '?' : wh, 310, 36, 22, '#222');
+var px = 160, py = 128;
+pts.forEach(function (pt, k) {
+var pp = v.hideParts && v.hideParts.indexOf(k) >= 0 ? '?' : pt;
+pdfBox(g, px + k * 150, py, 110, 44, '#f7f7fa', '#8b93a7');
+pdfTxt(g, pp, px + k * 150 + 55, py + 22, 20, '#222');
+g.x.strokeStyle = '#9aa0aa'; g.x.beginPath(); g.x.moveTo(310, 58); g.x.lineTo(px + k * 150 + 55, py); g.x.stroke();
+});
+break;
+}
+case 'frac': case 'bar': {
+var bars = v.bars || (v.parts ? [{ n: 0, d: v.parts.length }] : []);
+if (!bars.length && v.parts) bars = [{ n: 0, d: v.parts.length }];
+H = Math.max(100, bars.length * 70 + 36); g = make(H);
+bars.forEach(function (b, k) {
+var dd = b.d || (v.parts ? v.parts.length : 4), nn = b.n || 0, bw = 480, bx = 70, by = 24 + k * 70;
+for (i = 0; i < dd; i++) pdfBox(g, bx + i * bw / dd, by, bw / dd, 34, i < nn ? '#cfe0ff' : '#f7f7fa', '#8b93a7');
+pdfTxt(g, b.label || (nn + '/' + dd), W / 2, by + 50, 13, '#555');
+});
+break;
+}
+case 'numline': {
+g = make(150);
+var mn = v.min != null ? v.min : 0, mx = v.max != null ? v.max : 10;
+var X = function (q) { return 50 + (q - mn) / ((mx - mn) || 1) * (W - 100); };
+g.x.strokeStyle = '#333'; g.x.lineWidth = 1.5; g.x.beginPath(); g.x.moveTo(40, 80); g.x.lineTo(W - 30, 80); g.x.stroke();
+(v.marks || []).forEach(function (mk, k) {
+if (!mk) return;
+var xx = X(+mk.x);
+g.x.beginPath(); g.x.moveTo(xx, 72); g.x.lineTo(xx, 88); g.x.stroke();
+pdfTxt(g, mk.label || String(mk.x), xx, k % 2 ? 110 : 56, 13, '#444');
+if (mk.arrow) { g.x.beginPath(); g.x.moveTo(xx - 5, 66); g.x.lineTo(xx + 5, 66); g.x.lineTo(xx, 74); g.x.closePath(); g.x.fillStyle = '#333'; g.x.fill(); }
+});
+break;
+}
+case 'clock': {
+g = make(220); var cx2 = 310, cy2 = 110, rad = 78;
+g.x.beginPath(); g.x.arc(cx2, cy2, rad, 0, Math.PI * 2); g.x.strokeStyle = '#333'; g.x.lineWidth = 2; g.x.stroke();
+for (i = 0; i < 12; i++) {
+var aa = i * Math.PI / 6;
+g.x.beginPath(); g.x.moveTo(cx2 + Math.sin(aa) * (rad - 8), cy2 - Math.cos(aa) * (rad - 8)); g.x.lineTo(cx2 + Math.sin(aa) * (rad - 2), cy2 - Math.cos(aa) * (rad - 2)); g.x.strokeStyle = '#666'; g.x.lineWidth = 1; g.x.stroke();
+}
+var hh2 = ((v.h || 0) % 12) + (v.m || 0) / 60, ha = hh2 * Math.PI / 6, ma = (v.m || 0) * Math.PI / 30;
+g.x.beginPath(); g.x.moveTo(cx2, cy2); g.x.lineTo(cx2 + Math.sin(ha) * 40, cy2 - Math.cos(ha) * 40); g.x.strokeStyle = '#222'; g.x.lineWidth = 5; g.x.stroke();
+g.x.beginPath(); g.x.moveTo(cx2, cy2); g.x.lineTo(cx2 + Math.sin(ma) * 60, cy2 - Math.cos(ma) * 60); g.x.strokeStyle = '#2f6fed'; g.x.lineWidth = 3; g.x.stroke();
+g.x.beginPath(); g.x.arc(cx2, cy2, 5, 0, Math.PI * 2); g.x.fillStyle = '#222'; g.x.fill();
+break;
+}
+case 'angle': {
+g = make(200); var vx = 300, vy = 160, aa2 = (v.a || 60) * Math.PI / 180, L = 200;
+g.x.strokeStyle = '#333'; g.x.lineWidth = 2;
+g.x.beginPath(); g.x.moveTo(vx, vy); g.x.lineTo(vx + L, vy); g.x.stroke();
+g.x.beginPath(); g.x.moveTo(vx, vy); g.x.lineTo(vx + Math.cos(aa2) * L, vy - Math.sin(aa2) * L); g.x.stroke();
+g.x.beginPath(); g.x.arc(vx, vy, 60, -aa2, 0); g.x.strokeStyle = '#2f6fed'; g.x.stroke();
+break;
+}
+case 'table': {
+var head = v.head || [], trows = v.rows || [];
+if (!head.length && !trows.length) return null;
+H = 30 + (trows.length + 1) * 26 + 20; g = make(H);
+var colsN = Math.max(head.length, trows[0] ? trows[0].length : 0);
+var colW = (W - 60) / Math.max(1, colsN);
+for (c = 0; c < colsN; c++) { var hf = pdfFit(head[c], colW - 10, 14); pdfTxt(g, hf[0], 30 + c * colW + 4, 24, hf[1], '#555', 'left'); }
+g.x.strokeStyle = '#c9ccd4'; g.x.beginPath(); g.x.moveTo(20, 38); g.x.lineTo(W - 20, 38); g.x.stroke();
+trows.forEach(function (row, k) {
+(row || []).forEach(function (val, c2) { var cf = pdfFit(val, colW - 10, 14); pdfTxt(g, cf[0], 30 + c2 * colW + 4, 54 + k * 26, cf[1], '#222', 'left'); });
+});
+break;
+}
+case 'boxplot': {
+var st = v.st || {};
+var vals = [st.min, st.q1, st.med, st.q3, st.max].map(Number);
+if (vals.filter(isFinite).length < 5) return null;
+var bmn = Math.min.apply(null, vals), bmx = Math.max.apply(null, vals);
+var BX = function (q) { return 80 + (q - bmn) / ((bmx - bmn) || 1) * (W - 160); };
+H = 150; g = make(H);
+g.x.strokeStyle = '#333'; g.x.beginPath(); g.x.moveTo(BX(bmn), 80); g.x.lineTo(BX(bmx), 80); g.x.stroke();
+pdfBox(g, BX(st.q1), 54, Math.max(2, BX(st.q3) - BX(st.q1)), 52, '#e8eefc', '#5b7fd1');
+g.x.strokeStyle = '#2f6fed'; g.x.beginPath(); g.x.moveTo(BX(st.med), 54); g.x.lineTo(BX(st.med), 106); g.x.stroke();
+[['min', st.min], ['Q1', st.q1], ['median', st.med], ['Q3', st.q3], ['max', st.max]].forEach(function (q) {
+g.x.strokeStyle = '#333'; g.x.beginPath(); g.x.moveTo(BX(q[1]), 72); g.x.lineTo(BX(q[1]), 88); g.x.stroke();
+pdfTxt(g, q[0] + ' ' + q[1], BX(q[1]), 122, 11, '#555');
+});
+break;
+}
+case 'barchart': {
+var data = o.data || v.data || [];
+var maxv = Math.max.apply(null, [1].concat(data.map(function (d) { return +d.v || 0; })));
+H = 200; g = make(H);
+var bw = Math.min(70, 420 / Math.max(1, data.length)), bx2 = 80;
+data.forEach(function (d, k) {
+var bh = (150 * (+d.v || 0)) / maxv;
+pdfBox(g, bx2 + k * bw + 8, 160 - bh, bw - 16, bh, '#cfe0ff', '#8b93a7');
+pdfTxt(g, d.v, bx2 + k * bw + bw / 2, 152 - bh, 12, '#444');
+pdfTxt(g, d.label, bx2 + k * bw + bw / 2, 178, 12, '#555');
+});
+break;
+}
+case 'lineplot': {
+var labs = v.labels || [], cnts = v.counts || [];
+H = 180; g = make(H); var lx = 70, lw = (W - 120) / Math.max(1, labs.length);
+g.x.strokeStyle = '#333'; g.x.beginPath(); g.x.moveTo(50, 140); g.x.lineTo(W - 30, 140); g.x.stroke();
+labs.forEach(function (lb, k) {
+var xx = lx + k * lw + lw / 2;
+pdfTxt(g, lb, xx, 158, 12, '#555');
+for (i = 0; i < (cnts[k] || 0); i++) pdfTxt(g, '×', xx, 132 - i * 14, 12, '#2f6fed');
+});
+break;
+}
+case 'tallychart': case 'tally': {
+var trs = v.rows || [];
+H = 40 + trs.length * 32; g = make(H);
+trs.forEach(function (row, k) {
+pdfTxt(g, row.label, 80, 28 + k * 32, 14, '#444', 'right');
+var marks = '', m = row.v || 0;
+while (m >= 5) { marks += '卌 '; m -= 5; }
+for (i = 0; i < m; i++) marks += '| ';
+pdfTxt(g, marks, 100, 28 + k * 32, 16, '#222', 'left');
+});
+break;
+}
+case 'coord': case 'graph': case 'scatter': {
+H = 210; g = make(H);
+var xmin = o.xmin != null ? o.xmin : -10, xmax = o.xmax != null ? o.xmax : 10, ymin = o.ymin != null ? o.ymin : -10, ymax = o.ymax != null ? o.ymax : 10;
+var PX = function (q) { return 70 + (q - xmin) / ((xmax - xmin) || 1) * (W - 140); };
+var PY = function (q) { return 170 - (q - ymin) / ((ymax - ymin) || 1) * 140; };
+g.x.strokeStyle = '#e3e5ea';
+for (i = Math.ceil(xmin); i <= xmax; i++) { g.x.beginPath(); g.x.moveTo(PX(i), PY(ymin)); g.x.lineTo(PX(i), PY(ymax)); g.x.stroke(); }
+for (i = Math.ceil(ymin); i <= ymax; i++) { g.x.beginPath(); g.x.moveTo(PX(xmin), PY(i)); g.x.lineTo(PX(xmax), PY(i)); g.x.stroke(); }
+g.x.strokeStyle = '#333'; g.x.lineWidth = 1.4;
+if (ymin <= 0 && ymax >= 0) { g.x.beginPath(); g.x.moveTo(PX(xmin), PY(0)); g.x.lineTo(PX(xmax), PY(0)); g.x.stroke(); }
+if (xmin <= 0 && xmax >= 0) { g.x.beginPath(); g.x.moveTo(PX(0), PY(ymin)); g.x.lineTo(PX(0), PY(ymax)); g.x.stroke(); }
+(o.lines || []).forEach(function (ln) {
+if (!ln) return;
+g.x.strokeStyle = '#2f6fed'; g.x.beginPath();
+for (i = 0; i <= 40; i++) { var xx2 = xmin + (xmax - xmin) * i / 40, yy2 = (+ln.m || 0) * xx2 + (+ln.b || 0); if (i) g.x.lineTo(PX(xx2), PY(yy2)); else g.x.moveTo(PX(xx2), PY(yy2)); }
+g.x.stroke();
+});
+((o.pts || v.pts || [])).forEach(function (pt) {
+if (!pt) return;
+g.x.beginPath(); g.x.arc(PX(+pt.x), PY(+pt.y), 4, 0, Math.PI * 2); g.x.fillStyle = '#d1495b'; g.x.fill();
+if (pt.label) pdfTxt(g, pt.label, PX(+pt.x) + 24, PY(+pt.y) - 10, 11, '#444');
+});
+if (o.label) pdfTxt(g, o.label, W / 2, H - 10, 12, '#666');
+break;
+}
+default: return null;
+}
+} catch (e) { return null; }
+return g ? g.c : null;
+}
+function pdfVisualImage(v) {
+var c = pdfVisualCanvas(v);
+if (!c) return null;
+var url = c.toDataURL('image/jpeg', 0.9), b64 = url.slice(url.indexOf(',') + 1), bin = atob(b64);
+return { data: bin, w: c.width, h: c.height };
+}
+function pdfPicture(item) {
+var v = item.visual;
+if (!v) return '';
+try {
+if (root.visualLeaks && root.visualLeaks(v, item)) return 'shown in the app';
+var t = root.visualText ? root.visualText(v).filter(Boolean).join('; ') : '';
+return t || 'shown in the app';
+} catch (e) { return 'shown in the app'; }
+}
+function practiceLines(items) {
+var lines = [], day = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+lines.push({ text: 'MathPath - Practice Again', font: 'F2', size: 16, lead: 24 });
+lines.push({ text: day + '  -  ' + items.length + ' question' + (items.length === 1 ? '' : 's'), size: 10, lead: 18 });
+lines.push({ text: '', lead: 8 });
+lines.push({ text: 'Part 1: Questions', font: 'F2', size: 14, lead: 22 });
+items.forEach(function (x, i) {
+var q = x.item, opts = q.choices || (q.spec && q.spec.opts) || [];
+pdfPush(lines, 'Q' + (i + 1) + '.  ' + x.skill.name, 'F2', 10);
+pdfPush(lines, q.prompt, 'F1', 10);
+if (q.sub) pdfPush(lines, q.sub, 'F1', 10);
+opts.forEach(function (c, j) { pdfPush(lines, '   ' + String.fromCharCode(65 + j) + ') ' + c, 'F1', 10); });
+if (q.visual) {
+var im = pdfVisualImage(q.visual);
+if (im) lines.push({ image: im, drawW: 360, drawH: Math.round(360 * im.h / im.w) });
+else pdfPush(lines, '   Picture: ' + pdfPicture(q), 'F1', 10);
+}
+lines.push({ text: '', lead: 8 });
+});
+lines.push({ pageBreak: true });
+lines.push({ text: 'Part 2: Solutions', font: 'F2', size: 14, lead: 22 });
+items.forEach(function (x, i) {
+var q = x.item;
+pdfPush(lines, 'S' + (i + 1) + '.  Answer: ' + (q.answerText == null ? '' : q.answerText) + (q.unit ? ' ' + q.unit : ''), 'F2', 10);
+(q.explain || []).forEach(function (st, k) { pdfPush(lines, '   ' + (k + 1) + '. ' + st, 'F1', 10); });
+if (q.teach) pdfPush(lines, '   Why: ' + q.teach, 'F1', 10);
+lines.push({ text: '', lead: 8 });
+});
+return lines;
+}
+function practicePdf(list) {
+var items = reviewItems(list);
+if (!items.length) return '';
+return pdfMake(practiceLines(items));
+}
+function downloadPracticePdf() {
+var pdf = practicePdf(wrongSkills());
+if (!pdf) { toast('Nothing to review yet.'); return; }
+var bytes = new Uint8Array(pdf.length), i;
+for (i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 255;
+var blob = new Blob([bytes], { type: 'application/pdf' });
+var url = URL.createObjectURL(blob), a = doc.createElement('a');
+a.href = url; a.download = 'mathpath-practice-again.pdf';
+doc.body.appendChild(a); a.click(); a.remove();
+setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
 }
 function viewReport() {
 var st = E.st, view = $('#view');
@@ -130363,6 +130818,7 @@ if (!pick && S.strandPick) S.strandPick = null;
 var nAns = 0, nRight = 0;
 (st.log || []).forEach(function (x) { if (!x || x.skip) return; nAns++; if (x.ok) nRight++; });
 var acc = nAns ? Math.round(nRight / nAns * 100) : 0;
+var review = wrongSkills();
 var tile = function (v, k) { return h('div', { class: 'stat' }, [h('b', { text: String(v) }), h('span', { text: k })]); };
 clear(view).appendChild(h('div', {}, [
 h('div', { class: 'card' }, [
@@ -130381,10 +130837,13 @@ pick ? strandPanel(pick) : null,
 rows.length ? strandLegend(rows, total, pick) : null
 ]),
 h('div', { class: 'card' }, [
+h('div', { class: 'row between' }, [
 h('h2', { text: 'Skills to practice again' }),
-h('div', { class: 'tiny', text: 'Every skill you answered wrong so far — click a skill to jump straight to it.' }),
+h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: downloadPracticePdf } }, 'Download PDF')
+]),
+h('div', { class: 'tiny', text: 'Every skill you answered wrong so far. The PDF has one fresh question for each, then the worked solutions on separate pages.' }),
 h('div', { class: 'stack', style: { marginTop: '8px' } }, (function () {
-var list = wrongSkills();
+var list = review;
 if (!list.length) return [h('div', { class: 'muted', text: 'Nothing to review yet — skills you answer wrong will show up here.' })];
 return list.map(function (r) {
 var sk = root.SKILL_BY_ID[r.id] || { name: r.id, code: '' };
@@ -131404,7 +131863,7 @@ route();
 legalInit();
 }
 root.MathPathUI = {
-boot: boot, render: render, renderVisual: renderVisual, buildAnswer: buildAnswer, padCanSpell: padCanSpell,
+boot: boot, render: render, renderVisual: renderVisual, practicePdf: practicePdf, buildAnswer: buildAnswer, padCanSpell: padCanSpell,
 DRAW: DRAW, state: S, engine: function () { return E; }, toast: toast,
 
 speechText: speechText, speechGroups: breathGroups, spokenWords: humanWords,
@@ -131622,6 +132081,50 @@ explain: ['First find ' + w2 + "'s amount: " + k + ' × ' + n + ' = ' + prod2 + 
 teach: 'Times as many gives the larger amount; the difference is one subtraction more.'
 });
 });
+
+/* California standards that had no dedicated skill: F-TF.10 double-angle
+   identities and N-VM.11 multiplying a matrix by a vector. */
+G('a2-double_angle_identities', function (rng, lvl) {
+var t = R.int(rng, 0, 2);
+if (t === 0) {
+var o = R.shuffle(rng, ['2 sin θ cos θ', 'cos² θ − sin² θ', '1 − 2 sin² θ', '2 tan θ ÷ (1 − tan² θ)']);
+return I_choice('Which expression equals sin 2θ?', o, o.indexOf('2 sin θ cos θ'), {
+explain: ['sin(θ + θ) = sin θ cos θ + cos θ sin θ by the sum formula.', 'The two terms are equal, so sin 2θ = 2 sin θ cos θ.', 'The other expressions are the different forms of cos 2θ or tan 2θ.'],
+teach: 'Double-angle formulas come from the sum formula with both angles equal.'
+});
+}
+if (t === 1) {
+var o2 = R.shuffle(rng, ['24/25', '7/25', '24/7', '1/25']);
+return I_choice('If sin θ = 3/5 and cos θ = 4/5, what is sin 2θ?', o2, o2.indexOf('24/25'), {
+explain: ['sin 2θ = 2 sin θ cos θ.', '2 × 3/5 × 4/5 = 24/25.'],
+teach: 'Use the double-angle formula with the two given ratios.'
+});
+}
+var o3 = R.shuffle(rng, ['24/7', '7/24', '7/25', '24/25']);
+return I_choice('If tan θ = 3/4, what is tan 2θ?', o3, o3.indexOf('24/7'), {
+explain: ['tan 2θ = 2 tan θ ÷ (1 − tan² θ).', '2 × 3/4 = 3/2 and 1 − 9/16 = 7/16.', '(3/2) ÷ (7/16) = 24/7.'],
+teach: 'Square the tangent in the denominator: 1 − tan² θ.'
+});
+});
+
+G('pc-multiply_a_matrix_by_a_vector', function (rng, lvl) {
+var a = R.int(rng, -4, 4), b = R.int(rng, -4, 4), c = R.int(rng, -4, 4), d = R.int(rng, -4, 4);
+var x = R.int(rng, -4, 4), y = R.int(rng, -4, 4);
+if (a === 0 && b === 0) a = 1;
+if (c === 0 && d === 0) d = 1;
+var p = a * x + b * y, q = c * x + d * y;
+var right = '(' + p + ', ' + q + ')';
+var wrongs = ['(' + (p + x) + ', ' + (q + y) + ')', '(' + (a + x) + ', ' + (d + y) + ')', '(' + (b * x + a * y) + ', ' + (d * x + c * y) + ')']
+.filter(function (s, i, all) { return s !== right && all.indexOf(s) === i; });
+var opts = R.shuffle(rng, [right].concat(wrongs.slice(0, 3)));
+return I_choice('Multiply the matrix by the vector: [[' + a + ', ' + b + '], [' + c + ', ' + d + ']] · (' + x + ', ' + y + ') = ?', opts, opts.indexOf(right), {
+explain: ['Each row of the matrix meets the vector as a dot product.',
+'First component: ' + a + ' × ' + x + ' + ' + b + ' × ' + y + ' = ' + p + '.',
+'Second component: ' + c + ' × ' + x + ' + ' + d + ' × ' + y + ' = ' + q + '.'],
+teach: 'A matrix times a vector takes each row of the matrix as a dot product with the vector.'
+});
+});
+
 </script>
 </body>
 </html>
