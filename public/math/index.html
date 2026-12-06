@@ -678,7 +678,7 @@ width: min(100% - 24px, 460px); margin: auto;
 border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
 padding: 10px 14px calc(8px + env(safe-area-inset-bottom));
 }
-#legal h1 { font-size: 11px; margin: 0 0 2px; }
+#legal h1 { font-size: 10.5px; margin: 0 0 2px; }
 #legal h3 { font-size: 8px; margin: 4px 0 0; letter-spacing: .05em; }
 #legal p { font-size: 7.5px; line-height: 1.22; margin: 0; }
 #legal .agree { position: sticky; bottom: 42px; background: var(--card); margin: 5px 0 0; gap: 6px; align-items: center; font-size: 7.5px; line-height: 1.24; }
@@ -131085,21 +131085,26 @@ if (!hb) add($('#view #feedback') || $('#view'), h('div', { class: 'hintbox', ht
 }
 
 var LEGAL_KEY = 'mathpath.legal.v1';
-var LEGAL_UP = false, LEGAL_HELD = null, LEGAL_SHOWN = false;
+var LEGAL_UP = false, LEGAL_HELD = null, LEGAL_SHOWN = false, LEGAL_OK = false;
 function legalSeen() { try { return !!win.localStorage.getItem(LEGAL_KEY); } catch (e) { return false; } }
 function legalRemember() { try { win.localStorage.setItem(LEGAL_KEY, '1'); return true; } catch (e) { return false; } }
 function legalShow() { var m = $('#legal'); if (m && !m.open) m.showModal(); }
 function legalHide() { var m = $('#legal'); if (m && m.open) m.close(''); }
 function legalInit() {
 var m = $('#legal'); if (!m) return;
+if (m.__legalBound) return; m.__legalBound = true;   /* boot can run twice: bind once, or the second pass reads a cleared returnValue and thinks it was dismissed */
 var ck = $('#legal-ck'), ok = $('#legal-ok');
-if (ck && ok) ck.addEventListener('change', function () { ok.disabled = !ck.checked; });
+if (ck && ok) {
+ck.addEventListener('change', function () { ok.disabled = !ck.checked; });
+ok.addEventListener('click', function () { LEGAL_OK = true; });   /* the button, not the backdrop */
+}
 m.addEventListener('toggle', function () {               /* covers the footer button too */
 LEGAL_UP = m.open;
 if (m.open && ck) { ck.checked = legalSeen(); if (ok) ok.disabled = !ck.checked; }
 });
 m.addEventListener('close', function () {
-if (m.returnValue !== 'agree') { m.returnValue = ''; legalShow(); return; }   /* dismissed, not agreed: it asks again */
+if (!LEGAL_OK) { m.returnValue = ''; legalShow(); return; }   /* dismissed, not agreed: it asks again */
+LEGAL_OK = false;
 m.returnValue = '';
 legalRemember();
 if (LEGAL_HELD) { var held = LEGAL_HELD; LEGAL_HELD = null; speak(held[0], held[1]); }
