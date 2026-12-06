@@ -166,10 +166,13 @@ textarea:focus{outline:none;border-color:var(--ink);background:var(--cream-3)}
 .book{position:relative;width:1080px;height:720px;flex:none;transform-style:preserve-3d;transform:scale(var(--book-scale,.8)) translateX(0);transition:transform .85s var(--ease);cursor:pointer;touch-action:pan-y}
 .book.closed{transform:scale(var(--book-scale,.8)) translateX(-25%)}
 .book.finished{transform:scale(var(--book-scale,.8)) translateX(25%)}
-.leaf{position:absolute;top:0;left:50%;width:50%;height:100%;transform-origin:left center;transform-style:preserve-3d;transition:transform 1.05s cubic-bezier(.3,.7,.2,1);will-change:transform}
+.leaf{position:absolute;top:0;left:50%;width:50%;height:100%;transform-origin:left center;transform-style:preserve-3d;transition:transform 1.05s cubic-bezier(.3,.7,.2,1)}
+.leaf.turning{will-change:transform}
 .leaf.flipped{transform:rotateY(-180deg)}
 .book--single{width:540px;height:720px}
-.book--single .sheet{position:absolute;inset:0;transform-origin:left center;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.3,.7,.2,1);will-change:transform}
+.book--single .sheet{position:absolute;inset:0;transform-origin:left center;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.3,.7,.2,1)}
+.book--single .sheet.turning{will-change:transform}
+.book--single .sheet.is-hidden{display:none}
 .book--single .sheet.is-flipped{transform:rotateY(-180deg)}
 .book--single .sheet-face{position:absolute;inset:0;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;background:var(--paper)}
 .book--single .sheet-front{box-shadow:12px 20px 44px -20px rgba(0,0,0,.55)}
@@ -2477,8 +2480,9 @@ function hydrateImages(root, M){
   const map = {};
   (M.pool && M.pool.length ? M.pool : M.images).forEach(function(im){ map[im.id] = im.dataUrl; });
   Array.prototype.forEach.call(root.querySelectorAll('img[data-img]'), function(node){
+    if(node.getAttribute('src')) return;
     const src = map[node.getAttribute('data-img')];
-    if(src) node.src = src;
+    if(src){ node.decoding = 'async'; node.src = src; }
   });
 }
 function toast(message){
@@ -4026,7 +4030,8 @@ function buildSingleMarkup(pages){
   }).join('');
 }
 function shouldUseSingle(){
-  return window.innerWidth < 700 || window.innerHeight > window.innerWidth * 1.05;
+  // The flip view is always a two-page spread; single-page reading lives in the Read view.
+  return false;
 }
 function fitBook(){
   const stage = $('#stage');
@@ -4040,11 +4045,28 @@ function fitBook(){
   const s = Math.min(availW / baseW, availH / 720);
   book.style.setProperty('--book-scale', clamp(s, 0.18, 1.4).toFixed(4));
 }
+function hydrateReaderWindow(){
+  const reader = $('#reader');
+  const M = state.mag;
+  if(!reader || !M || reader.hidden) return;
+  const cutoff = reader.scrollTop + reader.clientHeight * 2;
+  Array.prototype.forEach.call(document.querySelectorAll('#readerPages .page'), function(page){
+    if(page.dataset.hydrated) return;
+    const top = page.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
+    if(top <= cutoff){
+      hydrateImages(page, M);
+      page.dataset.hydrated = '1';
+    }
+  });
+}
 function renderReader(M){
   const pages = $('#readerPages');
   if(!pages) return;
   pages.innerHTML = M.pages.join('');
-  hydrateImages(pages, M);
+  Array.prototype.slice.call(pages.querySelectorAll('.page'), 0, 3).forEach(function(page){
+    hydrateImages(page, M);
+    page.dataset.hydrated = '1';
+  });
   const reader = $('#reader');
   if(reader) reader.style.setProperty('--accent', M.accent);
   const title = $('#readerTitle');
@@ -4069,7 +4091,17 @@ function renderViewer(M, keepReader, spread){
   if(single) book.classList.remove('closed', 'finished');
   book.style.setProperty('--accent', M.accent);
   book.innerHTML = single ? buildSingleMarkup(M.pages) : buildBookMarkup(M.pages);
-  hydrateImages(book, M);
+  const sheets = single ? Array.prototype.slice.call(book.querySelectorAll('.sheet')) : [];
+  const leaves = single ? [] : Array.prototype.slice.call(book.querySelectorAll('.leaf'));
+  const hydrateWindow = function(index){
+    if(sheets.length){
+      for(let i = Math.max(0, index - 1); i <= Math.min(sheets.length - 1, index + 2); i++) hydrateImages(sheets[i], M);
+    }else if(leaves.length){
+      for(let i = Math.max(0, index - 1); i <= Math.min(leaves.length - 1, index + 1); i++) hydrateImages(leaves[i], M);
+    }else{
+      hydrateImages(book, M);
+    }
+  };
   const flipOptions = {
     countSelector:'#spreadCount',
     labelSelector:'#spreadLabel',
@@ -4078,10 +4110,11 @@ function renderViewer(M, keepReader, spread){
     coverLabel:t('cover'),
     backLabel:t('backCover'),
     pageLabel:t('pageLabel', M.lang),
-    onChange:function(i){ state.spread = i; }
+    onChange:function(i){ state.spread = i; hydrateWindow(i); }
   };
   state.flip = single ? createSingleFlip(book, flipOptions) : createFlipbook(book, flipOptions);
   if(spread) state.flip.goTo(spread);
+  hydrateWindow(spread || 0);
   state.spread = spread || 0;
   renderReader(M);
   const reader = $('#reader');
@@ -4110,6 +4143,7 @@ function openReader(){
   const reader = $('#reader');
   reader.hidden = false;
   reader.scrollTop = 0;
+  hydrateReaderWindow();
   document.body.classList.add('locked');
   Array.prototype.forEach.call(document.querySelectorAll('.topbar, main'), function(el){ el.setAttribute('inert', ''); });
   setTimeout(function(){ const btn = $('#readerClose'); if(btn) btn.focus({preventScroll:true}); }, 50);
@@ -4219,7 +4253,7 @@ function exportHTML(){
   (M.pool && M.pool.length ? M.pool : M.images).forEach(function(im){ imgMap[im.id] = im.dataUrl; });
   const pageLabel = t('pageLabel', M.lang);
   const singleSetup = `
-  var single = window.innerWidth < 700 || window.innerHeight > window.innerWidth * 1.05;
+  var single = false;
   if(single){
     var pageMarkup = Array.prototype.map.call(book.querySelectorAll(".page"), function(p){ return p.outerHTML; });
     book.classList.add("book--single");
@@ -4228,8 +4262,40 @@ function exportHTML(){
     }).join("");
   }
 `;
-  const flipInit = `  var flipOptions = {prevSelector:"#prev",nextSelector:"#next",countSelector:"#count",labelSelector:"#label",coverLabel:${JSON.stringify(labels.cover)},backLabel:${JSON.stringify(labels.back)},pageLabel:${JSON.stringify(pageLabel)},keyboard:true};
+  const flipInit = `  var flipOptions = {prevSelector:"#prev",nextSelector:"#next",countSelector:"#count",labelSelector:"#label",coverLabel:${JSON.stringify(labels.cover)},backLabel:${JSON.stringify(labels.back)},pageLabel:${JSON.stringify(pageLabel)},keyboard:true,onChange:function(i){ hydrateWindow(i); }};
   if(single) createSingleFlip(book, flipOptions); else createFlipbook(book, flipOptions);
+`;
+  const hydrateSetup = `
+  function hydrate(root){
+    Array.prototype.forEach.call(root.querySelectorAll("img[data-img]"), function(im){
+      if(im.getAttribute("src")) return;
+      var s = Sylphold_IMAGES[im.getAttribute("data-img")];
+      if(s){ im.decoding = "async"; im.src = s; }
+    });
+  }
+  var sheets = Array.prototype.slice.call(book.querySelectorAll(".sheet"));
+  var leaves = Array.prototype.slice.call(book.querySelectorAll(".leaf"));
+  function hydrateWindow(index){
+    if(sheets.length){
+      for(var i = Math.max(0, index - 1); i <= Math.min(sheets.length - 1, index + 2); i++) hydrate(sheets[i]);
+    }else if(leaves.length){
+      for(var j = Math.max(0, index - 1); j <= Math.min(leaves.length - 1, index + 1); j++) hydrate(leaves[j]);
+    }else{
+      hydrate(book);
+    }
+  }
+`;
+  const readerLazy = `
+  function hydrateReaderWindow(){
+    if(reader.hidden) return;
+    var cutoff = reader.scrollTop + reader.clientHeight * 2;
+    Array.prototype.forEach.call(readerPages.querySelectorAll(".page"), function(p){
+      if(p.getAttribute("data-hydrated")) return;
+      var top = p.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
+      if(top <= cutoff){ hydrate(p); p.setAttribute("data-hydrated", "1"); }
+    });
+  }
+  reader.addEventListener("scroll", hydrateReaderWindow, {passive:true});
 `;
   const html = '<!doctype html>\n<html lang="' + (M.lang === 'zh' ? 'zh-Hant' : M.lang) + '">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + esc(M.title) + ' · Sylphold 3D</title>\n<style>' + css + '\n' +
     'body.export-body{background:radial-gradient(120% 120% at 50% 0%,#242019 0%,#13110e 55%,#0d0b09 100%);color:#eee7da;min-height:100vh;display:flex;flex-direction:column;padding:18px;overflow:auto}\n' +
@@ -4254,17 +4320,18 @@ function exportHTML(){
     '(function(){\n  var book=document.getElementById("book");\n' +
     singleSetup +
     '  var Sylphold_IMAGES = ' + JSON.stringify(imgMap) + ';\n' +
-    '  Array.prototype.forEach.call(document.querySelectorAll("img[data-img]"),function(im){var s=Sylphold_IMAGES[im.getAttribute("data-img")];if(s)im.src=s;});\n' +
+    hydrateSetup +
     flipInit +
     '  var reader=document.getElementById("reader");\n' +
     '  var readerPages=document.getElementById("readerPages");\n' +
+    readerLazy +
     '  function openReader(){\n' +
     '    if(!readerPages.getAttribute("data-filled")){\n' +
     '      Array.prototype.forEach.call(document.querySelectorAll("#book .page"),function(p){ readerPages.appendChild(p.cloneNode(true)); });\n' +
     '      readerPages.setAttribute("data-filled","1");\n' +
     '    }\n' +
     '    reader.style.setProperty("--accent",book.style.getPropertyValue("--accent"));\n' +
-    '    reader.hidden=false; document.body.classList.add("locked"); reader.scrollTop=0;\n' +
+    '    reader.hidden=false; document.body.classList.add("locked"); reader.scrollTop=0; hydrateReaderWindow();\n' +
     '    Array.prototype.forEach.call(document.querySelectorAll(".export-head,.export-stage,.export-nav"),function(el){el.setAttribute("inert","");});\n' +
     '    setTimeout(function(){document.getElementById("readerClose").focus();},30);\n' +
     '  }\n' +
@@ -4399,6 +4466,8 @@ function init(){
   }
 
   let resizeTimer = null;
+  const readerEl = $('#reader');
+  if(readerEl) readerEl.addEventListener('scroll', hydrateReaderWindow, {passive:true});
   window.addEventListener('resize', function(){
     fitBook();
     clearTimeout(resizeTimer);
