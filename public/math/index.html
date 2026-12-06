@@ -9846,6 +9846,19 @@ return GEO;
 }
 function bandRange(b) { return geom()[b] || { lo: bandIdx(b) * 8, hi: bandIdx(b) * 8 + 8 }; }
 function bandMid(b) { var g = bandRange(b); return (g.lo + g.hi) / 2; }
+var BAND_B = null;
+function bandLevel(band, b) {
+if (!BAND_B) {
+BAND_B = {};
+(root.SKILLS || []).forEach(function (q) { (BAND_B[q.band] = BAND_B[q.band] || []).push(q.b); });
+Object.keys(BAND_B).forEach(function (k) { BAND_B[k].sort(function (a, b) { return a - b; }); });
+}
+var arr = BAND_B[band] || [];
+if (!arr.length) return 3;
+var lo = 0, hi = arr.length;
+while (lo < hi) { var mid = (lo + hi) >> 1; if (arr[mid] < b) lo = mid + 1; else hi = mid; }
+return clamp(1 + Math.floor(lo / arr.length * 5), 1, 5);
+}
 
 function activeBand(st) {
 if (st.diag && !st.diag.done && st.diag.band) return st.diag.band;
@@ -9880,7 +9893,10 @@ lastPlan: null
 }
 function S(st, id) {
 var s = st.sk[id];
-if (!s) s = st.sk[id] = { m: 0.5, a: 0, c: 0, s: 0, lvl: 3, b: null, last: 0, due: 0, seen: 0 };
+if (!s) {
+var meta = root.SKILL_BY_ID && root.SKILL_BY_ID[id];
+s = st.sk[id] = { m: 0.5, a: 0, c: 0, s: 0, lvl: meta ? bandLevel(meta.band, meta.b) : 3, b: null, last: 0, due: 0, seen: 0 };
+}
 return s;
 }
 function statusOf(s) {
@@ -9914,8 +9930,8 @@ s.a++; s.c += ok ? 1 : 0; s.s = ok ? s.s + 1 : 0; s.seen++;
 s.last = now();
 s.b = s.b == null ? item.b : s.b + 0.35 * (item.b - s.b);
 
-if (ok) s.lvl = clamp(s.lvl + (p > 0.72 ? 1 : 0), 1, 5);
-else s.lvl = clamp(s.lvl - (p < 0.4 ? 2 : 1), 1, 5);
+if (ok) s.lvl = clamp(s.lvl + 1, 1, 5);
+else s.lvl = clamp(s.lvl - 1, 1, 5);
 if (ok && s.s >= 3 && s.m > 0.6) s.m = Math.max(s.m, 0.8);           
 var days = 1.2 + s.m * 9 * (0.5 + s.s * 0.35);
 s.due = now() + days * 86400000 * (ok ? 1 : 0.25);
@@ -132583,7 +132599,7 @@ if (!item) { renderEmpty(view); return; }
 var sk = root.SKILL_BY_ID[item.skill] || { name: item.skill, code: '', band: '' };
 var sst = E.skillState(item.skill) || { m: 0, a: 0, lvl: 3 };
 var lvl = Math.max(1, Math.min(5, Math.round(+item.lvl || +sst.lvl || 3)));
-var LVLN = ['Starter', 'Easy', 'Practice', 'Challenge', 'Stretch'];
+var LVLN = ['Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 var LVC = ['#2f9e44', '#74b816', '#f59f00', '#f76707', '#e03131'];
 var lv = h('div', { class: 'lvl', title: 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1], role: 'img', 'aria-label': 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1] });
 for (var i = 1; i <= 5; i++) lv.appendChild(h('i', { class: i <= lvl ? 'on' : '', style: i <= lvl ? { background: LVC[i - 1] } : null }));
