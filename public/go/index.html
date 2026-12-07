@@ -1131,7 +1131,7 @@ class MCTS {
       if (this.root.n > 0 && Date.now() >= deadline) break;
       const g0 = Date.now();
       while (Date.now() - g0 < sliceMs && this.root.n < maxVisits && Date.now() < deadline) this.iteration();
-      if (onProgress) onProgress(this.stats());
+      if (onProgress && onProgress(this.stats()) === false) break;   /* the caller superseded this search */
       await new Promise(r => setTimeout(r, 0));
     }
     return this.stats();
@@ -5783,11 +5783,13 @@ const I18N = {
   function newGame() {
     bumpGen();
     S.game = new Game({ size: S.size, komi: S.scoring === 'area' ? S.komiCN : S.komiJP, suicide: S.suicide, koMode: S.koMode });
-    S.marks = new Set(); S.suggestions = []; S.pinned = null; S.previewPoint = null; S.log = []; S.anims = [];
+    S.marks = new Set(); S.log = []; S.anims = [];
     S.game.deadMarks = S.marks;
     S.level = freshLevel(); S.levelSnaps = { 0: { ...S.level } };
+    clearSuggestions();
     renderLog(); refreshScore(); renderSuggestions(); setStatus(); renderLevel(); saveGame(true);
     if (S.game.toMove === aiColor()) setTimeout(aiMove, 420);
+    maybeSuggest();
   }
   async function humanPlay(p) {
     if (S.busy || S.thinking) return;
@@ -5797,7 +5799,7 @@ const I18N = {
     const mv = S.game.tryPlay(p); if (!mv) return;
     S.game.play(p, mv); S.anims.push({ p, t0: performance.now() }); click(S.youColor);
     pushLog(S.youColor, p);
-    S.pinned = null; S.previewPoint = null;
+    clearSuggestions();
     levelAfterMove(p, mv, f, pre);
     refreshScore(); setStatus(); renderLog(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
     if (!S.game.over) setTimeout(aiMove, S.aiDelay);
@@ -5860,7 +5862,7 @@ const I18N = {
   async function aiMove() {
     if (S.busy || S.game.over || S.game.toMove !== aiColor()) { return; }
     const game0 = S.game; const myGen = gen;
-    suggestToken++;   /* yield the engine: any running panel search cancels at its next progress tick */
+    clearSuggestions();   /* yield the engine: any running panel search cancels at its next progress tick */
     S.busy = true; S.thinking = true; setStatus(); canvas.classList.add('thinking'); requestAnimationFrame(draw);
     try {
     const w0 = await waitForEngine(genWait(myGen));
@@ -5916,9 +5918,10 @@ const I18N = {
     bumpGen();
     let n = 0;
     while (S.game.stack.length && n < 2) { S.game.undo(); S.log.pop(); n++; if (S.game.toMove === S.youColor) break; }
-    S.pinned = null; S.previewPoint = null; S.suggestions = [];
+    clearSuggestions();
     if (S.level && S.levelSnaps[S.game.stack.length]) S.level = { ...S.levelSnaps[S.game.stack.length] };
     refreshScore(); renderLog(); setStatus(); renderSuggestions(); renderLevel(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
+    if (!S.game.over && S.game.toMove === aiColor()) setTimeout(aiMove, 300);
   }
   function toggleMark(p) {
     const g = S.game; if (!g.board[p]) return;
@@ -6057,7 +6060,8 @@ const I18N = {
     if (st.over) S.game.over = st.over;
     S.level = Object.assign(freshLevel(), st.level || {});
     S.levelSnaps = { [S.game.stack.length]: { ...S.level } };
-    S.suggestions = []; S.pinned = null; S.previewPoint = null; S.anims = [];
+    S.anims = [];
+    clearSuggestions();
     $('#sel-size').value = String(S.size);
     $('#seg-cn').classList.toggle('on', S.scoring === 'area');
     $('#seg-jp').classList.toggle('on', S.scoring === 'territory');
@@ -6065,6 +6069,7 @@ const I18N = {
     refreshScore(); renderLog(); renderSuggestions(); setStatus(); renderLevel(); requestAnimationFrame(draw);
     if (!silent) toast(t('loadedOk'));
     if (!S.game.over && S.game.toMove === aiColor()) setTimeout(aiMove, 300);
+    maybeSuggest();
     return true;
   }
 
@@ -6159,53 +6164,75 @@ const I18N = {
      SUGGESTIONS (visual reasoning tool)
      ===================================================================== */
   let suggestToken = 0, lastSugRender = 0;
+  /* Cancel any running analysis: its results were computed for an older position and must never
+     be painted over the current one. The token bump also tells the engine to abort. */
+  function cancelSuggestions() { suggestToken++; S.analyzing = false; }
+  /* The board changed: cancel the analysis and drop the rows it produced. */
+  function clearSuggestions() {
+    cancelSuggestions();
+    S.suggestions = []; S.pinned = null; S.previewPoint = null; S.previewResult = null;
+    renderSuggestions(); setStatus();
+  }
   async function runSuggestions(manual) {
     if (S.thinking && !manual) return;   /* AI's search has the engine; aiMove calls maybeSuggest when done */
     const token = ++suggestToken;
-    const color = S.youColor;
+    const game0 = S.game, moveNo0 = game0.stack.length;
+    const color = game0.toMove;
+    lastSugRender = 0;
     S.analyzing = true; setStatus(); renderSuggestions();
     try {
     await waitForEngine();
-    if (token !== suggestToken) return;   /* superseded while the engine booted */
+    if (token !== suggestToken || S.game !== game0) return;   /* superseded while the engine booted */
     const msBudget = Math.min(S.strength, 5000);   /* keep GPU queue snappy for AI moves */
-    const m = (window.__MAKE_SEARCH__ || ((g,o)=>new MCTS(g,o)))(S.game, { rolloutCap: S.size >= 19 ? 90 : 60, rootChildren: 22, children: 12, c: 1.3 });   /* no root dirichlet noise: it is self-play exploration, and on flat-value positions it decides the ranking at random */
-    m.reset(S.game.toMove, 991 + S.game.moveNum * 7);
-    /* live pass — results stream in as the search grows */
-    const onProgress = () => {
-      if (token !== suggestToken) return false;   /* superseded — tell the engine to stop searching */
-      const now = performance.now();
-      if (now - lastSugRender < 220) return;
-      lastSugRender = now;
-      const st = m.stats(); st.top.sort((a, b) => (b.prior - a.prior) || (b.n - a.n));   /* network move confidence — value/winrate on a near-empty board is within noise */
-      S.suggestions = st.top.slice(0, 5).map(x => ({ p: x.p, n: x.n, wr: x.wr, f: tacticalFeatures(S.game, x.p, color), live: true }));
-      renderSuggestions();
-    };
-    const stats = await m.run(S.visitsCap, onProgress, 10, msBudget);
-    if (stats === false || token !== suggestToken) return;
+    let stats = false;
+    for (let attempt = 0; attempt < 2; attempt++) {   /* one retry for a transient engine abort */
+      if (attempt) await new Promise(r => setTimeout(r, 80));
+      if (token !== suggestToken || S.game !== game0 || game0.stack.length !== moveNo0) return;
+      const m = (window.__MAKE_SEARCH__ || ((g,o)=>new MCTS(g,o)))(game0, { rolloutCap: S.size >= 19 ? 90 : 60, rootChildren: 22, children: 12, c: 1.3 });   /* no root dirichlet noise: it is self-play exploration, and on flat-value positions it decides the ranking at random */
+      m.reset(game0.toMove, 991 + game0.moveNum * 7);
+      /* live pass — results stream in as the search grows */
+      const onProgress = () => {
+        if (token !== suggestToken || S.game !== game0) return false;   /* superseded — tell the engine to stop searching */
+        const now = performance.now();
+        if (now - lastSugRender < 220) return;
+        lastSugRender = now;
+        const st = m.stats(); st.top.sort((a, b) => (b.prior - a.prior) || (b.n - a.n));   /* network move confidence — value/winrate on a near-empty board is within noise */
+        S.suggestions = st.top.slice(0, 5).map(x => ({ p: x.p, n: x.n, wr: x.wr, color, f: tacticalFeatures(game0, x.p, color), live: true }));
+        renderSuggestions();
+      };
+      const t0 = performance.now();
+      stats = await m.run(S.visitsCap, onProgress, 10, msBudget);
+      if (stats !== false || token !== suggestToken || S.game !== game0) break;
+      if (performance.now() - t0 > 1500) break;   /* a real deadline/error hit, not a transient abort: do not retry */
+    }
+    if (!stats || stats === false || token !== suggestToken || S.game !== game0) return;
     stats.top.sort((a, b) => (b.prior - a.prior) || (b.n - a.n));   /* same order as the live pass — matches the network's own top move */
-    S.analyzing = false;
     const base = S.lastAnalyze ? S.lastAnalyze.score[S.scoring] : null;
     const list = [];
     for (const top of stats.top.slice(0, 5)) {
-      const f = tacticalFeatures(S.game, top.p, color);
+      const f = tacticalFeatures(game0, top.p, color);
       if (!f) continue;
       /* territory delta — evaluated on a clone so the live game is never touched */
-      const probe = S.game.clone();
+      const probe = game0.clone();
       const mv = probe.tryPlay(top.p, color); if (mv) probe.play(top.p, mv);
       const a2 = probe.analyze(S.marks);
       const s2 = a2.score[S.scoring];
       f.territoryDelta = base ? (color === BLACK ? (s2.B - s2.W) - (base.B - base.W) : (s2.W - s2.B) - (base.W - base.B)) : 0;
-      list.push({ p: top.p, n: top.n, wr: top.wr, f, previewOwner: a2.owner });
+      list.push({ p: top.p, n: top.n, wr: top.wr, color, f, previewOwner: a2.owner });
     }
     S.suggestions = list;
     renderSuggestions(); setStatus(); requestAnimationFrame(draw);
     } finally {
-      S.analyzing = false; setStatus(); renderSuggestions();
+      if (token === suggestToken) { S.analyzing = false; setStatus(); renderSuggestions(); }
     }
   }
-  function maybeSuggest() { if (S.autoSuggest) runSuggestions(true); }
+  function maybeSuggest() {
+    if (!S.autoSuggest || !S.game || S.game.over || S.thinking) return;
+    if (S.game.toMove !== S.youColor) return;   /* the AI is about to move; aiMove reruns this when it is done */
+    runSuggestions(false);
+  }
   function explainFor(item) {
-    const f = item.f, color = S.youColor, enemy = color === BLACK ? WHITE : BLACK;
+    const f = item.f, color = item.color || S.youColor, enemy = color === BLACK ? WHITE : BLACK;
     const tags = [], lines = [];
     if (!f) { lines.push(t('expl.searchRank', item.wr, item.n)); return { tags, lines, live: true }; }
     if (f.captures) { tags.push(t('tags.capture')); lines.push(t('expl.capture' + (color === BLACK ? 'OneB' : 'One'), f.captures)); }
@@ -6381,6 +6408,7 @@ const I18N = {
 
   $('#btn-undo').onclick = undoMove;
   $('#btn-new').onclick = () => newGame();
+  $('#btn-resuggest').onclick = () => runSuggestions(true);
   $('#btn-resign').onclick = () => { if (!S.game.over) { S.game.resign(S.youColor); setStatus(); refreshScore(); saveGame(true); } };
   $('#btn-end').onclick = () => { if (!S.game.over) S.game.over = { type: 'count', winner: null };
     S.pinned = null; S.previewPoint = null; setStatus(); refreshScore(); saveGame(true); runSuggestions(true); toast(t('ended')); };
@@ -6401,14 +6429,14 @@ const I18N = {
     S.scoring = sys;
     $('#seg-cn').classList.toggle('on', sys === 'area'); $('#seg-jp').classList.toggle('on', sys === 'territory');
     S.game.rules.komi = sys === 'area' ? S.komiCN : S.komiJP;
-    refreshScore(); saveGame(true); renderSuggestions();
+    refreshScore(); saveGame(true); renderSuggestions(); maybeSuggest();
   }
   $('#you-black').onclick = () => { S.youColor = BLACK; setYouButtons(); newGame(); };
   $('#you-white').onclick = () => { S.youColor = WHITE; setYouButtons(); newGame(); };
   $('#lang-toggle').onclick = () => { S.lang = S.lang === 'zh' ? 'en' : 'zh'; buildUI(); renderSuggestions(); renderLog(); setStatus(); refreshScore(); };
   $('#sw-overlay').querySelector('input').onchange = e => { S.overlay = e.target.checked; overlayTarget = S.overlay ? 1 : 0; requestAnimationFrame(draw); };
   $('#sw-sound').querySelector('input').onchange = e => S.sound = e.target.checked;
-  $('#sw-auto').querySelector('input').onchange = e => { S.autoSuggest = e.target.checked; if (S.autoSuggest) runSuggestions(true); };
+  $('#sw-auto').querySelector('input').onchange = e => { S.autoSuggest = e.target.checked; if (S.autoSuggest) maybeSuggest(); };
   $('#sw-suicide').querySelector('input').onchange = e => { S.suicide = e.target.checked; newGame(); };
   $('#sel-size').onchange = e => { S.size = +e.target.value; layout(); newGame(); };
   window.addEventListener('resize', () => { layout(); requestAnimationFrame(draw); });
@@ -6421,7 +6449,6 @@ const I18N = {
   if (!loadGame('auto', true)) newGame();
   else if (S.game.stack.length || S.game.over || S.marks.size) toast(t('autoRestored'));
   overlayTarget = 1;
-  if (S.autoSuggest) setTimeout(() => runSuggestions(true), 300);
 })();
 
 </script>
