@@ -4331,7 +4331,7 @@ const N = 19, POS = 361;
 const CFG = window.__B28_CONFIG__;
 const MANIFEST = window.__B28_MANIFEST__;
 const WBIN = { buffer: window.__B28_W_F32_BYTES__ };
-const WBUF = WBIN.buffer.slice(WBIN.byteOffset, WBIN.byteOffset + WBIN.byteLength);
+const WBUF = WBIN.buffer.slice(WBIN.byteOffset || 0, (WBIN.byteOffset || 0) + (WBIN.byteLength || WBIN.buffer.byteLength));
 
 function W(name, len) {
   const e = MANIFEST[name];
@@ -5177,7 +5177,7 @@ function makeB28SearchApi(backend, KBoardCls, KFeatCls, rulesFor, replayAll) {
         return { pol: Array.from(pol).slice(0, POS), wr };
       };
       const drain = (list) => { for (const e of list) this._drainVL([e]); };
-      const evalTimeoutMs = Math.max(5000, Math.min(20000, (maxMs || 10000) + 5000));
+      const evalTimeoutMs = backend.timeoutMs || Math.max(5000, Math.min(20000, (maxMs || 10000) + 5000));
       for (;;) {
         if (this.g.stack && this.g.stack.length !== this.moveNo) { drain(inflight); return false; }   /* game moved on — abort, discard pending */
         while (inflight.length < W) {
@@ -5272,9 +5272,9 @@ window.__B28_BOOT__ = async function () {
       for (const [name, [shape, off]] of Object.entries(manifest)) { const n = shape.reduce((a, b) => a * b, 1), s = scales[name];
         for (let i = 0; i < n; i++) f32[off + i] = (bytes[off + i] << 24 >> 24) * window.__SCALE_AT__(shape, s, i); }
       return f32.buffer; })();
-    backend = { eval: async (bin, glob) => { const o = forward(bin, glob);
+    backend = { eval: async (bin, glob) => { const o = window.__KN.forward(bin, glob);
       const row = new Float32Array(362); for (let p = 0; p < 361; p++) row[p] = o.policy.pol[p]; row[361] = o.policy.pass2[0];
-      return { pol6: row, value: o.value, misc: o.misc, more: o.more }; } };
+      return { pol6: row, value: o.value, misc: o.misc, more: o.more }; }, timeoutMs: 30000 };
     window.__B28_MODE__ = 'js';
   }
   const RULES = { zh: { koRule: 'KO_SIMPLE', scoringRule: 'SCORING_AREA', taxRule: 'TAX_NONE', multiStoneSuicideLegal: false, hasButton: false, encorePhase: 0, passWouldEndPhase: false, whiteKomi: 7.5, asymPowersOfTwo: 0 },
@@ -5836,20 +5836,28 @@ const I18N = {
     const m = (window.__MAKE_SEARCH__ || ((g,o)=>new MCTS(g,o)))(S.game, { rolloutCap: S.size >= 19 ? 110 : 70, rootChildren: 34, children: 16, c: 1.25 });
     m.reset(aiColor(), S.aiSeed++);
     const res = await Promise.race([m.run(S.visitsCap, null, 10, S.strength), genWait(myGen)]);   /* strength = thinking ms; race so undo/newGame can cancel */
-    if (res === false || myGen !== gen || S.game !== game0) {   /* aborted, cancelled or game replaced — never act on stale results */
+    if (myGen !== gen || S.game !== game0 || S.game.over) {   /* cancelled, game replaced or ended while we thought — never act on stale results */
       S.busy = false; S.thinking = false; canvas.classList.remove('thinking'); setStatus(); requestAnimationFrame(draw); return;
     }
-    const best0 = (res && res.top && res.top[0]) || m.stats().top[0]; let best = best0;
-    const guarded = tacticalRerank(S.game, (res && res.top && res.top.length) ? res.top : (m.stats().top || []), aiColor());
+    /* res === false = the search aborted (eval timeout/error): fall through to the fallback
+       chain below instead of leaving the AI's turn hanging forever. */
+    const top = (res && res.top) ? res.top : (m.stats().top || []);
+    let best = top[0] || null;
+    const guarded = tacticalRerank(S.game, top, aiColor());
     if (guarded) best = guarded;
     S.busy = false; S.thinking = false; canvas.classList.remove('thinking');
-    if (!best && m.quickEvalTop) { best = await m.quickEvalTop(); if (best) console.info('[ui] fallback: direct policy eval ->', best.p); }
+    if (!best && res !== false && m.quickEvalTop) { best = await m.quickEvalTop(); if (best) console.info('[ui] fallback: direct policy eval ->', best.p); }
     if (!best) {
       let alt = -1; for (let q = 0; q < S.game.board.length; q++) if (S.game.board[q] === 0 && S.game.isLegal(q)) { alt = q; break; }
       if (alt >= 0) { best = { p: alt }; if (window.__B28_READY__) console.info('[ui] fallback: first-legal scan ->', alt); }
     }
     if (!best) { S.game.pass(); pushLog(aiColor(), -1); }
-    else { const mv = S.game.tryPlay(best.p); if (mv) { S.game.play(best.p, mv); S.anims.push({ p: best.p, t0: performance.now() }); click(aiColor()); pushLog(aiColor(), best.p); } }
+    else {
+      let mv = S.game.tryPlay(best.p);
+      if (!mv) for (let q = 0; q < S.game.board.length && !mv; q++) if (q !== best.p && S.game.board[q] === 0) mv = S.game.tryPlay(q);   /* chosen point went stale: take any legal point */
+      if (!mv) { S.game.pass(); pushLog(aiColor(), -1); }
+      else { S.game.play(mv.p, mv); S.anims.push({ p: mv.p, t0: performance.now() }); click(aiColor()); pushLog(aiColor(), mv.p); }
+    }
     S.previewPoint = null;
     refreshScore(); setStatus(); renderLog(); renderSuggestions(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
     } finally {
@@ -5893,7 +5901,7 @@ const I18N = {
     const key = slot === 'auto' ? AUTO_KEY : SAVE_KEY;
     let st = null;
     try { st = JSON.parse(localStorage.getItem(key)); } catch (e) { }
-    if (!st || !st.moves || !st.moves.length) { if (!silent) toast(t('noSave')); return false; }
+    if (!st || !Array.isArray(st.moves)) { if (!silent) toast(t('noSave')); return false; }   /* an empty position is still a position: saving must work at any time */
     bumpGen();
     S.size = st.size || 19;
     S.scoring = st.scoring === 'territory' ? 'territory' : 'area';
@@ -5913,7 +5921,7 @@ const I18N = {
     }
     S.marks = new Set(st.marks || []); S.game.deadMarks = S.marks;
     if (st.over) S.game.over = st.over;
-    S.suggestions = []; S.pinned = null; S.previewPoint = null;
+    S.suggestions = []; S.pinned = null; S.previewPoint = null; S.anims = [];
     $('#sel-size').value = String(S.size);
     $('#seg-cn').classList.toggle('on', S.scoring === 'area');
     $('#seg-jp').classList.toggle('on', S.scoring === 'territory');
@@ -6273,7 +6281,8 @@ const I18N = {
      ===================================================================== */
   window.__GO_APP__ = { S, newGame, runSuggestions, refreshScore, layout, draw, setScoring, buildUI, waitForEngine, tacticalRerank, toggleMark, saveGame, loadGame };
   layout(); buildUI();
-  if (!loadGame('auto', true)) newGame(); else toast(t('autoRestored'));
+  if (!loadGame('auto', true)) newGame();
+  else if (S.game.stack.length || S.game.over || S.marks.size) toast(t('autoRestored'));
   overlayTarget = 1;
   if (S.autoSuggest) setTimeout(() => runSuggestions(true), 300);
 })();
