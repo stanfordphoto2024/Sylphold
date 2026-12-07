@@ -303,6 +303,11 @@ kbd { font: inherit; font-size: 11px; background: rgba(0,0,0,.25); border: 1px s
             <button id="btn-resign" class="danger ghost"></button>
             <button id="btn-end" class="ghost"></button>
           </div>
+          <div class="row">
+            <button id="btn-save"></button>
+            <button id="btn-load" class="ghost"></button>
+            <button id="btn-load-auto" class="ghost"></button>
+          </div>
           <div class="row"><span class="lbl" id="lbl-you">You play</span>
             <div class="seg"><button id="you-black" class="on">● </button><button id="you-white">○ </button></div>
           </div>
@@ -5336,6 +5341,8 @@ const I18N = {
     you: '你', ai: 'AI', black: '黑', white: '白',
     turnYou: '輪到你', turnAi: 'AI 思考中', gameOver: '對局結束',
     pass: '虛手（過手）', passShort: '過手', resign: '中盤負', undo: '悔棋', newGame: '新對局',
+    save: '保存', load: '讀取', loadAuto: '讀取自動存檔', savedOk: '已保存目前棋盤', loadedOk: '已讀取存檔', noSave: '沒有可讀取的存檔',
+    autoRestored: '已自動恢復上次棋盤',
     playAs: '你執', aiSide: 'AI 執', boardSize: '棋盤', komi: '貼目',
     ruleset: '計分制', scoringLive: '計分制（切換即時生效）',
     chinese: '中國規則（數子）', japkr: '日韓規則（點目）',
@@ -5400,6 +5407,8 @@ const I18N = {
     you: 'You', ai: 'AI', black: 'Black', white: 'White',
     turnYou: 'Your move', turnAi: 'AI thinking', gameOver: 'Game over',
     pass: 'Pass', passShort: 'Pass', resign: 'Resign', undo: 'Undo', newGame: 'New game',
+    save: 'Save', load: 'Load', loadAuto: 'Load auto', savedOk: 'Current board saved', loadedOk: 'Saved board loaded', noSave: 'No saved board found',
+    autoRestored: 'Restored the previous board',
     playAs: 'You play', aiSide: 'AI plays', boardSize: 'Board', komi: 'Komi',
     scoringLive: 'Scoring system (switch is live)',
     chinese: 'Chinese (area)', japkr: 'Japanese/Korean (territory)',
@@ -5745,7 +5754,7 @@ const I18N = {
     S.game = new Game({ size: S.size, komi: S.scoring === 'area' ? S.komiCN : S.komiJP, suicide: S.suicide, koMode: S.koMode });
     S.marks = new Set(); S.suggestions = []; S.pinned = null; S.previewPoint = null; S.log = []; S.anims = [];
     S.game.deadMarks = S.marks;
-    renderLog(); refreshScore(); renderSuggestions(); setStatus();
+    renderLog(); refreshScore(); renderSuggestions(); setStatus(); saveGame(true);
     if (S.game.toMove === aiColor()) setTimeout(aiMove, 420);
   }
   async function humanPlay(p) {
@@ -5756,7 +5765,7 @@ const I18N = {
     S.game.play(p, mv); S.anims.push({ p, t0: performance.now() }); click(S.youColor);
     pushLog(S.youColor, p);
     S.pinned = null; S.previewPoint = null;
-    refreshScore(); setStatus(); renderLog(); requestAnimationFrame(draw); maybeSuggest();
+    refreshScore(); setStatus(); renderLog(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
     if (!S.game.over) setTimeout(aiMove, S.aiDelay);
   }
   /* Tactical guard: when a friendly group is in atari, prefer moves that save it;
@@ -5842,7 +5851,7 @@ const I18N = {
     if (!best) { S.game.pass(); pushLog(aiColor(), -1); }
     else { const mv = S.game.tryPlay(best.p); if (mv) { S.game.play(best.p, mv); S.anims.push({ p: best.p, t0: performance.now() }); click(aiColor()); pushLog(aiColor(), best.p); } }
     S.previewPoint = null;
-    refreshScore(); setStatus(); renderLog(); renderSuggestions(); requestAnimationFrame(draw); maybeSuggest();
+    refreshScore(); setStatus(); renderLog(); renderSuggestions(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
     } finally {
       S.busy = false; S.thinking = false; canvas.classList.remove('thinking'); setStatus(); requestAnimationFrame(draw);
     }
@@ -5854,14 +5863,65 @@ const I18N = {
     let n = 0;
     while (S.game.stack.length && n < 2) { S.game.undo(); S.log.pop(); n++; if (S.game.toMove === S.youColor) break; }
     S.pinned = null; S.previewPoint = null; S.suggestions = [];
-    refreshScore(); renderLog(); setStatus(); renderSuggestions(); requestAnimationFrame(draw); maybeSuggest();
+    refreshScore(); renderLog(); setStatus(); renderSuggestions(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
   }
   function toggleMark(p) {
     const g = S.game; if (!g.board[p]) return;
     const grp = g.groupOf(p); if (!grp) return;
     const already = grp.stones.some(s => S.marks.has(s));
     for (const s of grp.stones) { if (already) S.marks.delete(s); else S.marks.add(s); }
-    refreshScore(); requestAnimationFrame(draw);
+    refreshScore(); saveGame(true); requestAnimationFrame(draw);
+  }
+
+  /* ---- save / load the current board ---- */
+  const SAVE_KEY = 'go_saved_game_v1';
+  const AUTO_KEY = 'go_auto_game_v1';
+  function saveGame(silent) {
+    try {
+      const st = {
+        v: 1, size: S.size, scoring: S.scoring, komiCN: S.komiCN, komiJP: S.komiJP,
+        komi: S.game.rules.komi, suicide: S.game.rules.suicide, koMode: S.game.rules.koMode,
+        youColor: S.youColor,
+        moves: S.game.stack.map(m => ({ p: m.p, color: m.color, pass: !!m.pass })),
+        marks: [...S.marks], over: S.game.over || null,
+      };
+      localStorage.setItem(silent ? AUTO_KEY : SAVE_KEY, JSON.stringify(st));
+      if (!silent) toast(t('savedOk'));
+    } catch (e) { toast('Save failed: ' + e.message); }
+  }
+  function loadGame(slot, silent) {
+    const key = slot === 'auto' ? AUTO_KEY : SAVE_KEY;
+    let st = null;
+    try { st = JSON.parse(localStorage.getItem(key)); } catch (e) { }
+    if (!st || !st.moves || !st.moves.length) { if (!silent) toast(t('noSave')); return false; }
+    bumpGen();
+    S.size = st.size || 19;
+    S.scoring = st.scoring === 'territory' ? 'territory' : 'area';
+    if (st.komiCN != null) S.komiCN = st.komiCN;
+    if (st.komiJP != null) S.komiJP = st.komiJP;
+    S.youColor = st.youColor === WHITE ? WHITE : BLACK;
+    S.game = new Game({ size: S.size, scoring: S.scoring,
+      komi: st.komi != null ? st.komi : (S.scoring === 'area' ? S.komiCN : S.komiJP),
+      suicide: !!st.suicide, koMode: st.koMode || 'psk' });
+    S.log = [];
+    for (const m of st.moves) {
+      if (m.pass || m.p < 0) { S.game.pass(m.color); S.log.push({ color: m.color, p: -1, pass: true }); }
+      else {
+        const mv = S.game.tryPlay(m.p, m.color);
+        if (mv) { S.game.play(m.p, mv); S.log.push({ color: m.color, p: m.p, pass: false }); }
+      }
+    }
+    S.marks = new Set(st.marks || []); S.game.deadMarks = S.marks;
+    if (st.over) S.game.over = st.over;
+    S.suggestions = []; S.pinned = null; S.previewPoint = null;
+    $('#sel-size').value = String(S.size);
+    $('#seg-cn').classList.toggle('on', S.scoring === 'area');
+    $('#seg-jp').classList.toggle('on', S.scoring === 'territory');
+    setYouButtons(); layout();
+    refreshScore(); renderLog(); renderSuggestions(); setStatus(); requestAnimationFrame(draw);
+    if (!silent) toast(t('loadedOk'));
+    if (!S.game.over && S.game.toMove === aiColor()) setTimeout(aiMove, 300);
+    return true;
   }
 
   /* =====================================================================
@@ -6146,6 +6206,8 @@ const I18N = {
     $('#lang-toggle').textContent = S.lang === 'zh' ? 'EN' : '中文';
     $('#btn-resign').textContent = t('resign');
     $('#btn-undo').textContent = t('undo'); $('#btn-new').textContent = t('newGame'); $('#btn-end').textContent = t('endGame');
+    $('#btn-save').textContent = t('save'); $('#btn-load').textContent = t('load');
+    $('#btn-load-auto').textContent = t('loadAuto');
     $('#lbl-you').textContent = t('playAs'); $('#lbl-ruleset').textContent = t('scoringLive');
     $('#lbl-size').textContent = t('boardSize');
     $('#seg-cn').textContent = t('segChinese'); $('#seg-jp').textContent = t('segJapKr');
@@ -6174,11 +6236,14 @@ const I18N = {
 
   $('#btn-undo').onclick = undoMove;
   $('#btn-new').onclick = () => newGame();
-  $('#btn-resign').onclick = () => { if (!S.game.over) { S.game.resign(S.youColor); setStatus(); refreshScore(); } };
+  $('#btn-resign').onclick = () => { if (!S.game.over) { S.game.resign(S.youColor); setStatus(); refreshScore(); saveGame(true); } };
   $('#btn-end').onclick = () => { if (!S.game.over) S.game.over = { type: 'count', winner: null };
-    S.pinned = null; S.previewPoint = null; setStatus(); refreshScore(); runSuggestions(true); toast(t('ended')); };
-  $('#btn-autodetect').onclick = () => { S.marks = new Set(); S.game.deadMarks = S.marks; refreshScore(); renderSuggestions(); if (S.game.over) runSuggestions(true); };
-  $('#btn-clearmarks').onclick = () => { S.marks = new Set(); S.game.deadMarks = S.marks; refreshScore(); };
+    S.pinned = null; S.previewPoint = null; setStatus(); refreshScore(); saveGame(true); runSuggestions(true); toast(t('ended')); };
+  $('#btn-save').onclick = () => saveGame();
+  $('#btn-load').onclick = () => loadGame('manual');
+  $('#btn-load-auto').onclick = () => loadGame('auto');
+  $('#btn-autodetect').onclick = () => { S.marks = new Set(); S.game.deadMarks = S.marks; refreshScore(); saveGame(true); renderSuggestions(); if (S.game.over) runSuggestions(true); };
+  $('#btn-clearmarks').onclick = () => { S.marks = new Set(); S.game.deadMarks = S.marks; refreshScore(); saveGame(true); };
   $('#seg-cn').onclick = () => { setScoring('area'); window.__B28_RULES__ = 'zh'; };
   $('#seg-jp').onclick = () => { setScoring('territory'); window.__B28_RULES__ = 'jp'; };
   function setYouButtons() {
@@ -6191,7 +6256,7 @@ const I18N = {
     S.scoring = sys;
     $('#seg-cn').classList.toggle('on', sys === 'area'); $('#seg-jp').classList.toggle('on', sys === 'territory');
     S.game.rules.komi = sys === 'area' ? S.komiCN : S.komiJP;
-    refreshScore(); renderSuggestions();
+    refreshScore(); saveGame(true); renderSuggestions();
   }
   $('#you-black').onclick = () => { S.youColor = BLACK; setYouButtons(); newGame(); };
   $('#you-white').onclick = () => { S.youColor = WHITE; setYouButtons(); newGame(); };
@@ -6206,8 +6271,9 @@ const I18N = {
   /* =====================================================================
      BOOT
      ===================================================================== */
-  window.__GO_APP__ = { S, newGame, runSuggestions, refreshScore, layout, draw, setScoring, buildUI, waitForEngine, tacticalRerank };
-  layout(); buildUI(); newGame();
+  window.__GO_APP__ = { S, newGame, runSuggestions, refreshScore, layout, draw, setScoring, buildUI, waitForEngine, tacticalRerank, toggleMark, saveGame, loadGame };
+  layout(); buildUI();
+  if (!loadGame('auto', true)) newGame(); else toast(t('autoRestored'));
   overlayTarget = 1;
   if (S.autoSuggest) setTimeout(() => runSuggestions(true), 300);
 })();
