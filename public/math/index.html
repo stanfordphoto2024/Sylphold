@@ -133843,25 +133843,96 @@ var SAVE_KEY = 'mathpath.save.v1';
 var AUTOSAVE_KEY = 'mathpath.autosave.v1';
 var recordLine = null;
 var autosaveHold = false;
+var slotMem = {};
+var idbPromise = null;
+function slotShape(o) { return (o && typeof o.json === 'string' && isFinite(o.at)) ? o : null; }
+function slotParse(raw) {
+try { return slotShape(raw ? JSON.parse(raw) : null); } catch (e) { return null; }
+}
 function slotRead(key) {
-try {
-var raw = win.localStorage.getItem(key), o = raw ? JSON.parse(raw) : null;
-if (o && typeof o.json === 'string') return o;
-} catch (e) { }
-return null;
+var ls = null;
+try { ls = slotParse(win.localStorage.getItem(key)); } catch (e) { }
+var mem = slotMem[key] || null;
+if (ls && mem) return mem.at > ls.at ? mem : ls;
+return ls || mem;
 }
 function slotWrite(key, json) {
-try {
 var o = { at: Date.now(), json: json };
-win.localStorage.setItem(key, JSON.stringify(o));
-return o;
-} catch (e) { return null; }
+slotMem[key] = o;
+try { win.localStorage.setItem(key, JSON.stringify(o)); return o; } catch (e) { }
+return idbPut(key, o).then(function (ok) { return ok ? o : null; });
+}
+function idbOpen() {
+if (idbPromise) return idbPromise;
+idbPromise = new Promise(function (resolve) {
+try {
+if (!win.indexedDB) { resolve(null); return; }
+var req = win.indexedDB.open('mathpath.record', 1);
+req.onupgradeneeded = function () { if (!req.result.objectStoreNames.contains('slots')) req.result.createObjectStore('slots'); };
+req.onsuccess = function () { resolve(req.result); };
+req.onerror = function () { resolve(null); };
+} catch (e) { resolve(null); }
+});
+return idbPromise;
+}
+function idbPut(key, o) {
+return idbOpen().then(function (db) {
+if (!db) return false;
+return new Promise(function (resolve) {
+try {
+var tx = db.transaction('slots', 'readwrite');
+tx.objectStore('slots').put(o, key);
+tx.oncomplete = function () { resolve(true); };
+tx.onerror = tx.onabort = function () { resolve(false); };
+} catch (e) { resolve(false); }
+});
+});
+}
+function idbGet(key) {
+return idbOpen().then(function (db) {
+if (!db) return null;
+return new Promise(function (resolve) {
+try {
+var tx = db.transaction('slots', 'readonly'), req = tx.objectStore('slots').get(key);
+req.onsuccess = function () { resolve(slotShape(req.result)); };
+req.onerror = function () { resolve(null); };
+} catch (e) { resolve(null); }
+});
+});
+}
+function idbClear() {
+return idbOpen().then(function (db) {
+if (!db) return false;
+return new Promise(function (resolve) {
+try {
+var tx = db.transaction('slots', 'readwrite'), st = tx.objectStore('slots');
+st.delete(SAVE_KEY); st.delete(AUTOSAVE_KEY);
+tx.oncomplete = function () { resolve(true); };
+tx.onerror = tx.onabort = function () { resolve(false); };
+} catch (e) { resolve(false); }
+});
+});
+}
+function slotsHydrate() {
+[SAVE_KEY, AUTOSAVE_KEY].forEach(function (key) {
+idbGet(key).then(function (o) {
+if (!o) return;
+var cur = slotMem[key];
+if (!cur || o.at > cur.at) slotMem[key] = o;
+paintRecord();
+});
+});
 }
 function autosaveRead() { return slotRead(AUTOSAVE_KEY); }
+function snapshotJSON() {
+try { return E.exportJSON(); } catch (e) {
+try { return JSON.stringify(E.st); } catch (e2) { return null; }
+}
+}
 function autosaveWrite() {
 if (!E || autosaveHold) return autosaveRead();
-var prev = autosaveRead(), json;
-try { json = E.exportJSON(); } catch (e) { return prev; }
+var prev = autosaveRead(), json = snapshotJSON();
+if (!json) return prev;
 if (!E.hasRecord()) return prev;
 if (prev && prev.json === json) return prev;
 return slotWrite(AUTOSAVE_KEY, json) || prev;
@@ -133882,9 +133953,9 @@ if (!recordLine || !recordLine.parentNode) return;
 recordLine.textContent = recordStatus();
 }
 function saveProgress() {
-var json = null, has = false;
-try { json = E.exportJSON(); has = E.hasRecord(); } catch (e) { json = null; }
+var json = snapshotJSON(), has = true;
 if (json == null) { toast('Could not save your progress'); return; }
+try { has = E.hasRecord(); } catch (e) { has = true; }
 var prev = slotRead(SAVE_KEY);
 if (!has && prev) {
 askConfirm('Replace the saved record?', 'There is nothing on this device yet. The save from ' + recordAt(prev) + ' will be replaced with an empty record.', 'Replace', 'Cancel').then(function (yes) {
@@ -133896,19 +133967,21 @@ return;
 commitSave(json);
 }
 function commitSave(json) {
-var o = null;
-try { o = slotWrite(SAVE_KEY, json); } catch (e) { o = null; }
+var r = null;
+try { r = slotWrite(SAVE_KEY, json); } catch (e) { r = null; }
+Promise.resolve(r).then(function (o) {
 if (!o) { toast('Could not save your progress'); return; }
 paintRecord();
 toast('Learning progress saved');
+});
 }
 function loadSlot(key, title, label, none) {
 var o = slotRead(key);
 if (!o) { toast(none); return; }
-askConfirm(title, 'The ' + label + ' from ' + recordAt(o) + ' replaces the progress on this device.', 'Load', 'Cancel').then(function (yes) {
+askConfirm(title, 'The ' + label + ' from ' + recordAt(o) + ' replaces the progress on this device.', 'Load', 'Cancel').then(async function (yes) {
 if (!yes) { toast('Load cancelled — your progress is untouched'); return; }
 try {
-if (key !== AUTOSAVE_KEY) autosaveWrite();
+if (key !== AUTOSAVE_KEY) await Promise.resolve(autosaveWrite());
 E.importJSON(o.json, true);
 E.save(true);
 autosaveHold = true;
@@ -133938,6 +134011,8 @@ async function resetAll() {
 if (!(await askConfirm('Erase all progress on this device?', 'This cannot be undone — the record on this browser is the only copy.', 'Erase', 'Cancel'))) return;
 autosaveHold = true;
 try { win.localStorage.removeItem(SAVE_KEY); win.localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { }
+slotMem = {};
+try { await idbClear(); } catch (e) { }
 E.clearDevice();          
 location.reload();
 }
@@ -134840,6 +134915,7 @@ if (!state) { try { state = M.blankState(); } catch (e) { state = null; } }
 E = M.createEngine({ state: state, rng: Math.random });
 if (!E.st.settings) E.st.settings = { autoNext: true, speech: true, reviewShare: 0.22 };
 try { SIT.level0 = E.level().label; } catch (e) { }
+try { slotsHydrate(); } catch (e) { }
 sitTouch();
 try {
 doc.addEventListener('visibilitychange', function () { if (doc.hidden) { autosaveWrite(); sittingLine(); } else sitTouch(); });
