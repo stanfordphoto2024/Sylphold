@@ -10714,7 +10714,7 @@ return true;
 return self;
 }
 var API = {
-createEngine: createEngine, blankState: blankState, load: load, save: save,
+createEngine: createEngine, blankState: blankState, load: load, save: save, KEY: KEY,
 statusOf: statusOf, STATUS_LABEL: STATUS_LABEL, BANDS: BANDS, BAND_LABEL: BAND_LABEL,
 prob: prob, clamp: clamp, PASS_M: PASS_M, PASS_N: PASS_N,
 DIAG_MINUTES: DIAG_MINUTES, DIAG_LIMIT_MS: DIAG_LIMIT_MS, DIAG_RUN: DIAG_RUN, DIAG_STOP: DIAG_STOP, DIAG_ROUTE: DIAG_ROUTE,
@@ -133970,10 +133970,32 @@ function commitSave(json) {
 var r = null;
 try { r = slotWrite(SAVE_KEY, json); } catch (e) { r = null; }
 Promise.resolve(r).then(function (o) {
-if (!o) { toast('Could not save your progress'); return; }
 paintRecord();
-toast('Learning progress saved');
+if (o) { toast('Learning progress saved'); return; }
+if (slotMem[SAVE_KEY]) { toast('Saved for this tab only'); return; }
+toast('Could not save your progress');
 });
+}
+function storedMatches(json) {
+try {
+var a = JSON.parse(win.localStorage.getItem((M && M.KEY) || 'mathpath.v1'));
+var b = JSON.parse(json);
+if (!a || !b) return false;
+return a.thetaSeen === b.thetaSeen &&
+Object.keys(a.sk || {}).length === Object.keys(b.sk || {}).length &&
+(a.log || []).length === (b.log || []).length;
+} catch (e) { return false; }
+}
+function applyLoaded() {
+try { stopSpeech(); } catch (e) { }
+if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
+S.item = null; S.queue = []; S.manual = null; S.answered = false; S.revealed = false;
+S.picked = null; S.notes = []; S.lastRec = null; S.reteachDone = false; S.diagReport = null;
+S.bonusOn = false; S.wrongRaw = null; S.attempts = 0;
+S.view = E.diagActive() ? 'diag' : 'practice';
+renderHeader();
+render();
+toast('Learning progress loaded');
 }
 function loadSlot(key, title, label, none) {
 var o = slotRead(key);
@@ -133984,9 +134006,8 @@ try {
 if (key !== AUTOSAVE_KEY) await Promise.resolve(autosaveWrite());
 E.importJSON(o.json, true);
 E.save(true);
-autosaveHold = true;
-toast('Learning progress loaded');
-location.reload();
+if (storedMatches(o.json)) { toast('Learning progress loaded'); location.reload(); return; }
+applyLoaded();
 } catch (e) { toast('Could not load the save'); }
 });
 }
@@ -134001,10 +134022,14 @@ h('div', { class: 'row', style: { marginTop: '10px' } }, [
 h('button', { class: 'btn small', type: 'button', on: { click: saveProgress } }, 'Save learning progress'),
 h('button', { class: 'btn small', type: 'button', on: { click: loadProgress } }, 'Load learning progress'),
 h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Load auto-save')
-])
+]),
+storageOK() ? null : h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'This browser is not letting a local page keep data. A save may last only while this tab is open.' })
 ]);
 paintRecord();
 return card;
+}
+function storageOK() {
+try { var k = '__mathpath_probe__'; win.localStorage.setItem(k, '1'); win.localStorage.removeItem(k); return true; } catch (e) { return false; }
 }
 
 async function resetAll() {
