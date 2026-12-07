@@ -132,6 +132,19 @@ canvas#board:disabled, canvas#board.thinking { cursor: progress; }
   border: 1px solid rgba(224,145,63,.25); font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 10px; }
 .verdict small { font-weight: 500; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 
+/* ---------- player level (live rank estimate, under the live score) ---------- */
+.level { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--stroke); }
+.level-head { display: flex; align-items: baseline; gap: 8px; }
+.level-head .lbl { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
+.level-rank { margin-left: auto; font-size: 17px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.level-conf { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.level-bar { height: 5px; border-radius: 4px; background: rgba(226,205,168,.12); margin: 8px 0; overflow: hidden; }
+.level-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  transform-origin: 0 50%; transform: scaleX(0); transition: transform .45s var(--ease); will-change: transform; }
+.level-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; font-size: 11.5px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.level-rows div { display: flex; justify-content: space-between; gap: 8px; }
+.level-rows .mono { color: var(--ink-dim); }
+
 /* ---------- suggestions ---------- */
 .sug { border: 1px solid var(--stroke-2); border-radius: 12px; padding: 11px 13px; margin-bottom: 9px; background: var(--panel-2);
   cursor: pointer; will-change: transform;
@@ -282,6 +295,15 @@ kbd { font: inherit; font-size: 11px; background: rgba(0,0,0,.25); border: 1px s
           <div class="row" style="margin-top:10px">
             <button id="btn-autodetect" class="mini-btn">Auto</button>
             <button id="btn-clearmarks" class="mini-btn ghost">Clear</button>
+          </div>
+          <div class="level" id="level-box">
+            <div class="level-head">
+              <span class="lbl" id="lbl-level">Your level</span>
+              <span class="level-rank" id="level-rank">—</span>
+              <span class="level-conf" id="level-conf"></span>
+            </div>
+            <div class="level-bar"><i id="level-bar-fill"></i></div>
+            <div class="level-rows" id="level-rows"></div>
           </div>
         </div>
       </div>
@@ -5152,7 +5174,7 @@ function makeB28SearchApi(backend, KBoardCls, KFeatCls, rulesFor, replayAll) {
       const rel = RUN_LOCK; let release; RUN_LOCK = new Promise(r => release = r); await rel;
       if (this.g.stack && this.g.stack.length !== this.moveNo) { release(); return false; }   /* stale while queued — release NOW, never run */
       let hardTimer = null;
-      const hard = new Promise(r => { hardTimer = setTimeout(() => r(false), (maxMs || 10000) + 30000); });
+      const hard = new Promise(r => { hardTimer = setTimeout(() => r(false), Math.max((maxMs || 10000) + 30000, (backend.timeoutMs || 0) + 5000)); });
       try { const r = await Promise.race([this._run(maxVisits, onProgress, sliceMs, maxMs), hard]); return r; }
       catch (e) { return false; }
       finally { if (hardTimer) clearTimeout(hardTimer); release(); }
@@ -5274,7 +5296,7 @@ window.__B28_BOOT__ = async function () {
       return f32.buffer; })();
     backend = { eval: async (bin, glob) => { const o = window.__KN.forward(bin, glob);
       const row = new Float32Array(362); for (let p = 0; p < 361; p++) row[p] = o.policy.pol[p]; row[361] = o.policy.pass2[0];
-      return { pol6: row, value: o.value, misc: o.misc, more: o.more }; }, timeoutMs: 30000 };
+      return { pol6: row, value: o.value, misc: o.misc, more: o.more }; }, timeoutMs: 1800000 };
     window.__B28_MODE__ = 'js';
   }
   const RULES = { zh: { koRule: 'KO_SIMPLE', scoringRule: 'SCORING_AREA', taxRule: 'TAX_NONE', multiStoneSuicideLegal: false, hasButton: false, encorePhase: 0, passWouldEndPhase: false, whiteKomi: 7.5, asymPowersOfTwo: 0 },
@@ -5356,6 +5378,10 @@ const I18N = {
     endGame: '終局計分', ended: '已終局 — 點擊棋塊可標記死棋，分數即時更新',
     komiLabel: '貼目', prisonersLabel: '俘子', territoryLabel: '地盤', stonesLabel: '盤上子',
     deadLabel: '死子', dameLabel: '單官/共活',
+    level: '你的段位', levelLow: '樣本不足',
+    rankKyu: n => `${n} 級`, rankDan: n => `${n} 段`,
+    lvTop5: '好手率', lvAvgRank: '平均名次', lvSelfAtari: '自打吃', lvBlunders: '失誤', lvLost: '被吃子', lvCaptured: '提子',
+    lvSamples: n => `${n} 手`,
     sugHint: '每一步自動即時重新推演（依網路落子信心度排序，勝率為參考值）；點擊建議可在棋盤預覽結果。',
     analyzing: '推演中',
     visits: '訪問', winrate: '勝率', scoreLead: '目數差',
@@ -5422,6 +5448,10 @@ const I18N = {
     endGame: 'End & count', ended: 'Game ended — click a group to toggle dead/alive; the count updates live',
     komiLabel: 'Komi', prisonersLabel: 'Prisoners', territoryLabel: 'Territory', stonesLabel: 'Stones on board',
     deadLabel: 'Dead stones', dameLabel: 'Neutral/dame',
+    level: 'Your level', levelLow: 'not enough moves',
+    rankKyu: n => `${n} kyu`, rankDan: n => `${n} dan`,
+    lvTop5: 'Top-5 match', lvAvgRank: 'Avg. move rank', lvSelfAtari: 'Self-atari', lvBlunders: 'Mistakes', lvLost: 'Stones lost', lvCaptured: 'Captures',
+    lvSamples: n => `${n} moves`,
     sugHint: 'Re-analysed live after every move; ranked by network move confidence (win rate is indicative). Click a line to preview it on the board.',
     analyzing: 'Analyzing',
     visits: 'visits', winrate: 'winrate', scoreLead: 'score diff',
@@ -5487,6 +5517,7 @@ const I18N = {
     suggestions: [], pinned: null, previewPoint: null, previewResult: null,
     hover: -1, anims: [], thinking: false, analyzing: false, busy: false,
     log: [], lastAnalyze: null, aiSeed: 1,
+    level: null, levelSnaps: {},   /* live player-level estimate + per-move snapshots for undo */
   };
   const t = (k, ...a) => { const d = I18N[S.lang]; let v = d; for (const p of k.split('.')) v = v && v[p]; return typeof v === 'function' ? v(...a) : (v == null ? k : v); };
   const coordName = p => p < 0 ? '—' : COLS[p % S.size] + (S.size - Math.floor(p / S.size));
@@ -5754,17 +5785,20 @@ const I18N = {
     S.game = new Game({ size: S.size, komi: S.scoring === 'area' ? S.komiCN : S.komiJP, suicide: S.suicide, koMode: S.koMode });
     S.marks = new Set(); S.suggestions = []; S.pinned = null; S.previewPoint = null; S.log = []; S.anims = [];
     S.game.deadMarks = S.marks;
-    renderLog(); refreshScore(); renderSuggestions(); setStatus(); saveGame(true);
+    S.level = freshLevel(); S.levelSnaps = { 0: { ...S.level } };
+    renderLog(); refreshScore(); renderSuggestions(); setStatus(); renderLevel(); saveGame(true);
     if (S.game.toMove === aiColor()) setTimeout(aiMove, 420);
   }
   async function humanPlay(p) {
     if (S.busy || S.thinking) return;
     if (S.game.over) { toggleMark(p); return; }
     if (S.game.toMove !== S.youColor) return;
+    const pre = levelPreMove(), f = tacticalFeatures(S.game, p, S.youColor);
     const mv = S.game.tryPlay(p); if (!mv) return;
     S.game.play(p, mv); S.anims.push({ p, t0: performance.now() }); click(S.youColor);
     pushLog(S.youColor, p);
     S.pinned = null; S.previewPoint = null;
+    levelAfterMove(p, mv, f, pre);
     refreshScore(); setStatus(); renderLog(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
     if (!S.game.over) setTimeout(aiMove, S.aiDelay);
   }
@@ -5846,7 +5880,19 @@ const I18N = {
     const guarded = tacticalRerank(S.game, top, aiColor());
     if (guarded) best = guarded;
     S.busy = false; S.thinking = false; canvas.classList.remove('thinking');
-    if (!best && res !== false && m.quickEvalTop) { best = await m.quickEvalTop(); if (best) console.info('[ui] fallback: direct policy eval ->', best.p); }
+    if (!best && m.quickEvalTop) {   /* direct policy eval of the position, raced so a hung backend cannot block the turn */
+      best = await Promise.race([m.quickEvalTop(), new Promise(r => setTimeout(() => r(null), 15000))]).catch(() => null);
+      if (best) console.info('[ui] fallback: direct policy eval ->', best.p);
+    }
+    if (!best) {   /* keep searching with the built-in rollout MCTS (pure JS, always available) before giving up */
+      try {
+        const mm = new MCTS(S.game, { rolloutCap: S.size >= 19 ? 60 : 40, rootChildren: 24, children: 12, c: 1.3 });
+        mm.reset(aiColor(), S.aiSeed++);
+        const st2 = await mm.run(1200, null, 10, 1500);
+        const t2 = (st2 && st2.top && st2.top.length) ? st2.top : (mm.stats().top || []);
+        if (t2[0]) { best = t2[0]; console.info('[ui] fallback: quick MCTS ->', best.p); }
+      } catch (e) { }
+    }
     if (!best) {
       let alt = -1; for (let q = 0; q < S.game.board.length; q++) if (S.game.board[q] === 0 && S.game.isLegal(q)) { alt = q; break; }
       if (alt >= 0) { best = { p: alt }; if (window.__B28_READY__) console.info('[ui] fallback: first-legal scan ->', alt); }
@@ -5859,7 +5905,7 @@ const I18N = {
       else { S.game.play(mv.p, mv); S.anims.push({ p: mv.p, t0: performance.now() }); click(aiColor()); pushLog(aiColor(), mv.p); }
     }
     S.previewPoint = null;
-    refreshScore(); setStatus(); renderLog(); renderSuggestions(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
+    refreshScore(); setStatus(); renderLog(); renderSuggestions(); renderLevel(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
     } finally {
       S.busy = false; S.thinking = false; canvas.classList.remove('thinking'); setStatus(); requestAnimationFrame(draw);
     }
@@ -5871,7 +5917,8 @@ const I18N = {
     let n = 0;
     while (S.game.stack.length && n < 2) { S.game.undo(); S.log.pop(); n++; if (S.game.toMove === S.youColor) break; }
     S.pinned = null; S.previewPoint = null; S.suggestions = [];
-    refreshScore(); renderLog(); setStatus(); renderSuggestions(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
+    if (S.level && S.levelSnaps[S.game.stack.length]) S.level = { ...S.levelSnaps[S.game.stack.length] };
+    refreshScore(); renderLog(); setStatus(); renderSuggestions(); renderLevel(); requestAnimationFrame(draw); saveGame(true); maybeSuggest();
   }
   function toggleMark(p) {
     const g = S.game; if (!g.board[p]) return;
@@ -5879,6 +5926,78 @@ const I18N = {
     const already = grp.stones.some(s => S.marks.has(s));
     for (const s of grp.stones) { if (already) S.marks.delete(s); else S.marks.add(s); }
     refreshScore(); saveGame(true); requestAnimationFrame(draw);
+  }
+
+  /* =====================================================================
+     PLAYER LEVEL - live rank estimate for the human's own moves.
+     Rank scale follows the amateur kyu/dan system (one rank ≈ one handicap
+     stone): 30k = 1 … 1k = 30, 1d = 31 … 7d = 37. Per move we grade how the
+     move ranked among the engine's top-5 candidates (the robust "average
+     move rank" statistic, cf. KaTrain), then subtract for self-atari / new
+     atari and add for captures / saved groups. The grade feeds an EMA that
+     maps onto the rank scale. It is a heuristic live estimate, not an
+     official rank; stones lost/won come from the game's own prisoner count.
+     ===================================================================== */
+  function freshLevel() { return { n: 0, q: 0, has: false, rankSum: 0, rn: 0, top5: 0, blunders: 0, selfAtari: 0 }; }
+  function countAtariGroups(game, color) {
+    let n = 0; const seen = new Set();
+    for (let p = 0; p < game.N; p++) {
+      if (game.board[p] !== color || seen.has(p)) continue;
+      const g = game.groupOn(game.board, p); if (!g) continue;
+      for (const s of g.stones) seen.add(s);
+      if (g.libs === 1) n++;
+    }
+    return n;
+  }
+  function levelPreMove() {
+    return { sug: S.suggestions.map(x => x.p), ownAtari: countAtariGroups(S.game, S.youColor) };
+  }
+  function levelAfterMove(p, mv, f, pre) {
+    const L = S.level; if (!L) return;
+    const own = S.game.groupOf(p);
+    const selfAtari = !!(own && own.libs === 1 && !mv.captured.length);
+    if (selfAtari) L.selfAtari++;
+    const ownAtariAfter = countAtariGroups(S.game, S.youColor);
+    if (pre.sug.length) {   /* only grade when the engine had a candidate list for this position */
+      const i = pre.sug.indexOf(p);
+      const rank = i >= 0 ? i + 1 : pre.sug.length + 1;
+      let g = rank === 1 ? 100 : rank === 2 ? 90 : rank === 3 ? 82 : rank === 4 ? 75 : rank === 5 ? 68 : Math.max(48, 64 - 4 * (rank - 5));
+      if (selfAtari) g -= 30;
+      if (ownAtariAfter > pre.ownAtari) g -= 12 * Math.min(3, ownAtariAfter - pre.ownAtari);
+      if (f && f.savesAtari) g += 8;
+      if (mv.captured.length) g += Math.min(10, 3 * mv.captured.length);
+      g = Math.max(5, Math.min(100, g));
+      L.n++; L.q = L.has ? L.q * 0.8 + g * 0.2 : g; L.has = true;
+      L.rankSum += rank; L.rn++;
+      if (rank <= 5) L.top5++;
+      if (g < 50) L.blunders++;
+    }
+    S.levelSnaps[S.game.stack.length] = { ...L };
+    renderLevel();
+  }
+  function levelRank(q) {
+    const s = Math.max(1, Math.min(37, Math.round(0.36 * q + 1)));   /* strength number on the kyu/dan scale above */
+    return s <= 30 ? { k: 31 - s } : { d: s - 30 };
+  }
+  function renderLevel() {
+    const L = S.level, el = $('#level-rank');
+    if (!L || !el || !S.game) return;
+    const known = L.has && L.n >= 3, r = known ? levelRank(L.q) : null;
+    $('#lbl-level').textContent = t('level');
+    el.textContent = r ? (S.lang === 'zh' ? '約 ' : '~') + (r.k != null ? t('rankKyu', r.k) : t('rankDan', r.d)) : t('levelLow');
+    const range = L.n >= 15 ? 1 : L.n >= 6 ? 2 : 3;
+    $('#level-conf').textContent = L.n ? t('lvSamples', L.n) + (known ? ' · ±' + range : '') : '';
+    $('#level-bar-fill').style.transform = 'scaleX(' + (L.has ? Math.min(1, Math.max(0, (L.q - 5) / 95)) : 0) + ')';
+    const ai = aiColor();
+    const rows = [
+      [t('lvTop5'), L.rn ? Math.round(100 * L.top5 / L.rn) + '%' : '—'],
+      [t('lvAvgRank'), L.rn ? (L.rankSum / L.rn).toFixed(1) : '—'],
+      [t('lvSelfAtari'), L.selfAtari],
+      [t('lvBlunders'), L.blunders],
+      [t('lvLost'), S.game.capturedBy[ai]],
+      [t('lvCaptured'), S.game.capturedBy[S.youColor]],
+    ];
+    $('#level-rows').innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><span class="mono">${v}</span></div>`).join('');
   }
 
   /* ---- save / load the current board ---- */
@@ -5906,7 +6025,7 @@ const I18N = {
         komi: S.game.rules.komi, suicide: S.game.rules.suicide, koMode: S.game.rules.koMode,
         youColor: S.youColor,
         moves: S.game.stack.map(m => ({ p: m.p, color: m.color, pass: !!m.pass })),
-        marks: [...S.marks], over: S.game.over || null,
+        marks: [...S.marks], over: S.game.over || null, level: S.level,
       };
       store.set(silent ? AUTO_KEY : SAVE_KEY, JSON.stringify(st));
       if (!silent) toast(t('savedOk'));
@@ -5936,12 +6055,14 @@ const I18N = {
     }
     S.marks = new Set(st.marks || []); S.game.deadMarks = S.marks;
     if (st.over) S.game.over = st.over;
+    S.level = Object.assign(freshLevel(), st.level || {});
+    S.levelSnaps = { [S.game.stack.length]: { ...S.level } };
     S.suggestions = []; S.pinned = null; S.previewPoint = null; S.anims = [];
     $('#sel-size').value = String(S.size);
     $('#seg-cn').classList.toggle('on', S.scoring === 'area');
     $('#seg-jp').classList.toggle('on', S.scoring === 'territory');
     setYouButtons(); layout();
-    refreshScore(); renderLog(); renderSuggestions(); setStatus(); requestAnimationFrame(draw);
+    refreshScore(); renderLog(); renderSuggestions(); setStatus(); renderLevel(); requestAnimationFrame(draw);
     if (!silent) toast(t('loadedOk'));
     if (!S.game.over && S.game.toMove === aiColor()) setTimeout(aiMove, 300);
     return true;
@@ -6239,6 +6360,7 @@ const I18N = {
     $('#sug-hint').textContent = t('sugHint'); $('#marks-hint').textContent = t('marksHint');
     $('#btn-autodetect').textContent = t('autoDetect'); $('#btn-clearmarks').textContent = t('clearMarks');
     document.querySelectorAll('[data-i18n-title]').forEach(el => el.title = el.dataset.i18nTitle);
+    renderLevel();
   }
 
   /* =====================================================================
