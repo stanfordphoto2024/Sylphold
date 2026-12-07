@@ -133773,8 +133773,7 @@ h('h2', { text: 'Progress' }),
 h('div', { class: 'stats' }, [
 tile(nAns, 'answered'),
 tile(nRight, 'right'),
-tile(acc + '%', 'accuracy'),
-tile(st.bestDay || 0, 'best day run')
+tile(acc + '%', 'accuracy')
 ]),
 total ? doughnutSVG(rows, total, pick) : h('div', { class: 'dring' }, [s('circle', { cx: DC, cy: DC, r: (DR + DIN) / 2, fill: 'none', stroke: 'var(--line)', 'stroke-width': 34 })]),
 h('div', { class: 'tiny', text: total
@@ -133883,11 +133882,22 @@ if (!recordLine || !recordLine.parentNode) return;
 recordLine.textContent = recordStatus();
 }
 function saveProgress() {
-var has = false;
-try { has = E.hasRecord(); } catch (e) { }
-if (!has) { toast('Nothing to save yet'); return; }
+var json = null, has = false;
+try { json = E.exportJSON(); has = E.hasRecord(); } catch (e) { json = null; }
+if (json == null) { toast('Could not save your progress'); return; }
+var prev = slotRead(SAVE_KEY);
+if (!has && prev) {
+askConfirm('Replace the saved record?', 'There is nothing on this device yet. The save from ' + recordAt(prev) + ' will be replaced with an empty record.', 'Replace', 'Cancel').then(function (yes) {
+if (!yes) { toast('Save cancelled'); return; }
+commitSave(json);
+});
+return;
+}
+commitSave(json);
+}
+function commitSave(json) {
 var o = null;
-try { o = slotWrite(SAVE_KEY, E.exportJSON()); } catch (e) { o = null; }
+try { o = slotWrite(SAVE_KEY, json); } catch (e) { o = null; }
 if (!o) { toast('Could not save your progress'); return; }
 paintRecord();
 toast('Learning progress saved');
