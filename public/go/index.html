@@ -5759,6 +5759,61 @@ const I18N = {
     refreshScore(); setStatus(); renderLog(); requestAnimationFrame(draw); maybeSuggest();
     if (!S.game.over) setTimeout(aiMove, S.aiDelay);
   }
+  /* Tactical guard: when a friendly group is in atari, prefer moves that save it;
+     otherwise avoid self-atari and moves that leave a friendly group in atari. */
+  function tacticalRerank(game, top, color) {
+    if (!game || !top || !top.length) return null;
+    const cands = top.slice(0, 10);
+    const atari = [], seen = new Set();
+    for (let p = 0; p < game.board.length; p++) {
+      if (game.board[p] !== color || seen.has(p)) continue;
+      const g = game.groupOf(p); if (!g) continue;
+      for (const s of g.stones) seen.add(s);
+      if (g.libs === 1) atari.push(g);
+    }
+    const infos = [];
+    for (let r = 0; r < cands.length; r++) {
+      const it = cands[r];
+      if (!it || it.p == null || it.p < 0) continue;
+      const f = tacticalFeatures(game, it.p, color);
+      if (!f) continue;
+      let saved = 0, savedSize = 0, still = 0, lost = 0, newAtari = 0;
+      const cl = game.clone(); const mv = cl.tryPlay(it.p, color);
+      if (mv) {
+        cl.play(it.p, mv);
+        for (const g of atari) {
+          const gg = cl.groupAt(g.stones[0]);
+          if (!gg) lost++;
+          else {
+            const nl = Array.isArray(gg.libs) ? gg.libs.length : gg.libs;
+            if (nl >= 2) { saved++; savedSize += g.stones.length; } else still++;
+          }
+        }
+        const seen2 = new Set();
+        for (let p = 0; p < cl.board.length; p++) {
+          if (cl.board[p] !== color || seen2.has(p)) continue;
+          const g = cl.groupOf(p); if (!g) continue;
+          for (const s of g.stones) seen2.add(s);
+          if (g.libs === 1) newAtari++;
+        }
+      }
+      infos.push({ it, rank: r, f, saved, savedSize, still, lost, newAtari, captures: f.captures });
+    }
+    if (!infos.length) return null;
+    let pool = infos;
+    if (atari.length) {
+      const saving = infos.filter(z => z.saved > 0);
+      if (saving.length) pool = saving;
+    }
+    const baseline = atari.length;
+    const safe = pool.filter(z => !(z.f.libsAfter === 1 && z.captures === 0)
+                               && !(z.newAtari > baseline && z.captures === 0));
+    if (safe.length) pool = safe;
+    pool.sort((a, b) => (b.savedSize - a.savedSize) || (a.lost - b.lost)
+                     || (a.newAtari - b.newAtari) || (a.rank - b.rank));
+    return pool[0].it;
+  }
+
   async function aiMove() {
     if (S.busy || S.game.over || S.game.toMove !== aiColor()) { return; }
     const game0 = S.game; const myGen = gen;
@@ -5776,6 +5831,8 @@ const I18N = {
       S.busy = false; S.thinking = false; canvas.classList.remove('thinking'); setStatus(); requestAnimationFrame(draw); return;
     }
     const best0 = (res && res.top && res.top[0]) || m.stats().top[0]; let best = best0;
+    const guarded = tacticalRerank(S.game, (res && res.top && res.top.length) ? res.top : (m.stats().top || []), aiColor());
+    if (guarded) best = guarded;
     S.busy = false; S.thinking = false; canvas.classList.remove('thinking');
     if (!best && m.quickEvalTop) { best = await m.quickEvalTop(); if (best) console.info('[ui] fallback: direct policy eval ->', best.p); }
     if (!best) {
@@ -6149,7 +6206,7 @@ const I18N = {
   /* =====================================================================
      BOOT
      ===================================================================== */
-  window.__GO_APP__ = { S, newGame, runSuggestions, refreshScore, layout, draw, setScoring, buildUI, waitForEngine };
+  window.__GO_APP__ = { S, newGame, runSuggestions, refreshScore, layout, draw, setScoring, buildUI, waitForEngine, tacticalRerank };
   layout(); buildUI(); newGame();
   overlayTarget = 1;
   if (S.autoSuggest) setTimeout(() => runSuggestions(true), 300);
