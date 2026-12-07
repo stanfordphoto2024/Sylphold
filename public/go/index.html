@@ -5884,6 +5884,21 @@ const I18N = {
   /* ---- save / load the current board ---- */
   const SAVE_KEY = 'go_saved_game_v1';
   const AUTO_KEY = 'go_auto_game_v1';
+  /* Storage can be blocked outright (file:// in Firefox, sandboxed previews, "block all
+     cookies") and then localStorage throws "The operation is insecure.": probe it once and,
+     when unavailable, keep the slots in memory mirrored into the URL hash so Save/Load and
+     reload-restore still work in the same tab. */
+  const store = (() => {
+    try {
+      localStorage.setItem('__go_probe__', '1'); localStorage.removeItem('__go_probe__');
+      return { persistent: true, get: k => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) };
+    } catch (e) {
+      let mem = {};
+      try { if (location.hash.length > 1) mem = JSON.parse(decodeURIComponent(location.hash.slice(1))) || {}; } catch (e2) { }
+      const flush = () => { try { history.replaceState(null, '', '#' + encodeURIComponent(JSON.stringify(mem))); } catch (e2) { } };
+      return { persistent: false, get: k => (k in mem ? mem[k] : null), set: (k, v) => { mem[k] = v; flush(); } };
+    }
+  })();
   function saveGame(silent) {
     try {
       const st = {
@@ -5893,14 +5908,14 @@ const I18N = {
         moves: S.game.stack.map(m => ({ p: m.p, color: m.color, pass: !!m.pass })),
         marks: [...S.marks], over: S.game.over || null,
       };
-      localStorage.setItem(silent ? AUTO_KEY : SAVE_KEY, JSON.stringify(st));
+      store.set(silent ? AUTO_KEY : SAVE_KEY, JSON.stringify(st));
       if (!silent) toast(t('savedOk'));
     } catch (e) { toast('Save failed: ' + e.message); }
   }
   function loadGame(slot, silent) {
     const key = slot === 'auto' ? AUTO_KEY : SAVE_KEY;
     let st = null;
-    try { st = JSON.parse(localStorage.getItem(key)); } catch (e) { }
+    try { st = JSON.parse(store.get(key)); } catch (e) { }
     if (!st || !Array.isArray(st.moves)) { if (!silent) toast(t('noSave')); return false; }   /* an empty position is still a position: saving must work at any time */
     bumpGen();
     S.size = st.size || 19;
