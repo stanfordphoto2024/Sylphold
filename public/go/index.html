@@ -339,7 +339,6 @@ kbd { font: inherit; font-size: 11px; background: rgba(0,0,0,.25); border: 1px s
           <div class="row"><label class="switch" id="sw-overlay"><input type="checkbox" checked><span></span></label>
             <label class="switch" id="sw-sound"><input type="checkbox" checked><span></span></label>
             <label class="switch" id="sw-auto"><input type="checkbox" checked><span></span></label>
-            <label class="switch" id="sw-suicide"><input type="checkbox"><span></span></label>
           </div>
         </div>
       </div>
@@ -464,7 +463,8 @@ class Game {
     let illegal = false;
     if (rules.koMode === 'simple') { if (this.histSeq.length >= 2 && k2 === this.histSeq[this.histSeq.length - 2]) illegal = true; }
     else if (this.hist.has(k2)) illegal = true;
-    board[p] = EMPTY; for (const s of captured) board[s] = enemy; for (const s of ownRemoved) board[s] = color;
+    board[p] = EMPTY; for (const s of captured) board[s] = enemy;
+    for (const s of ownRemoved) if (s !== p) board[s] = color;   /* p stays empty: the move was rejected */
     if (illegal) return null;
     return { p, color, captured, ownRemoved, selfCaptured, h1: a >>> 0, h2: b >>> 0 };
   }
@@ -593,14 +593,16 @@ class Game {
     const rec = this.stack.pop(); if (!rec) return false;
     const enemy = rec.color === BLACK ? WHITE : BLACK;
     if (!rec.pass) {
-      if (!rec.selfCaptured) this.board[rec.p] = EMPTY;
+      this.board[rec.p] = EMPTY;   /* the played point was empty before the move, suicide included */
       for (const s of rec.captured) this.board[s] = enemy;
-      for (const s of (rec.ownRemoved || [])) this.board[s] = rec.color;
+      for (const s of (rec.ownRemoved || [])) if (s !== rec.p) this.board[s] = rec.color;
       this.capturedBy[rec.color] -= rec.captured.length;
       if (rec.selfCaptured) this.capturedBy[enemy] -= (rec.ownRemoved || []).length;
     }
     this.histSeq.pop();
-    const c = this.hist.get(rec.key); if (c) { if (c <= 1) this.hist.delete(rec.key); else this.hist.set(rec.key, c - 1); }
+    if (!rec.pass) {   /* a pass pushes to histSeq only; decrementing here would delete the current position */
+      const c = this.hist.get(rec.key); if (c) { if (c <= 1) this.hist.delete(rec.key); else this.hist.set(rec.key, c - 1); }
+    }
     this.h1 = rec.before[0]; this.h2 = rec.before[1];
     if (rec.was) { Object.assign(this, rec.was); }
     else { this.toMove = rec.color; this.moveNum--;
@@ -5363,13 +5365,13 @@ const I18N = {
     you: '你', ai: 'AI', black: '黑', white: '白',
     turnYou: '輪到你', turnAi: 'AI 思考中', gameOver: '對局結束',
     pass: '虛手（過手）', passShort: '過手', resign: '中盤負', undo: '悔棋', newGame: '新對局',
-    save: '保存', load: '讀取', loadAuto: '讀取自動存檔', savedOk: '已保存目前棋盤', loadedOk: '已讀取存檔', noSave: '沒有可讀取的存檔',
+    save: '保存', load: '讀取', loadAuto: '讀取自動存檔', savedOk: '已保存目前棋盤', loadedOk: '已讀取存檔', noSave: '沒有可讀取的存檔', loadFailed: '存檔無法完整重播，已保留目前棋盤',
     autoRestored: '已自動恢復上次棋盤',
     playAs: '你執', aiSide: 'AI 執', boardSize: '棋盤', komi: '貼目',
     ruleset: '計分制', scoringLive: '計分制（切換即時生效）',
     chinese: '中國規則（數子）', japkr: '日韓規則（點目）',
     segChinese: '中國', segJapKr: '日韓',
-    allowSuicide: '允许自殺（NZ/TT）', soundOn: '落子音效', territoryOverlay: '领地_overlay',
+    soundOn: '落子音效', territoryOverlay: '领地_overlay',
     overlayLabel: '领地覆蓋', autoSuggest: '自動推演',
     marksHint: '终局後可點擊棋盤上任何一团棋標記「死棋/活棋」，分數即時重算。',
     autoDetect: '自動判定死活', clearMarks: '清除標記',
@@ -5433,13 +5435,13 @@ const I18N = {
     you: 'You', ai: 'AI', black: 'Black', white: 'White',
     turnYou: 'Your move', turnAi: 'AI thinking', gameOver: 'Game over',
     pass: 'Pass', passShort: 'Pass', resign: 'Resign', undo: 'Undo', newGame: 'New game',
-    save: 'Save', load: 'Load', loadAuto: 'Load auto', savedOk: 'Current board saved', loadedOk: 'Saved board loaded', noSave: 'No saved board found',
+    save: 'Save', load: 'Load', loadAuto: 'Load auto', savedOk: 'Current board saved', loadedOk: 'Saved board loaded', noSave: 'No saved board found', loadFailed: 'Save could not be replayed exactly — current board kept',
     autoRestored: 'Restored the previous board',
     playAs: 'You play', aiSide: 'AI plays', boardSize: 'Board', komi: 'Komi',
     scoringLive: 'Scoring system (switch is live)',
     chinese: 'Chinese (area)', japkr: 'Japanese/Korean (territory)',
     segChinese: 'Chinese', segJapKr: 'JP/KR',
-    allowSuicide: 'Allow suicide (NZ/Tromp–Taylor)', soundOn: 'Stone click', territoryOverlay: 'Territory overlay',
+    soundOn: 'Stone click', territoryOverlay: 'Territory overlay',
     overlayLabel: 'Territory overlay', autoSuggest: 'Auto-analysis',
     marksHint: 'After the game ends, click any group to toggle dead/alive — the count updates instantly.',
     autoDetect: 'Auto-detect life & death', clearMarks: 'Clear marks',
@@ -5510,7 +5512,7 @@ const I18N = {
     lang: 'en', theme: 'dark',
     size: 19, komiCN: 7.5, komiJP: 6.5,
     scoring: 'area',            // 'area' (Chinese) | 'territory' (JP/KR)
-    suicide: false, koMode: 'psk',
+    koMode: 'psk',
     youColor: BLACK, strength: 6000, visitsCap: 20000, aiDelay: 260,
     overlay: true, sound: true, autoSuggest: true,
     game: null, marks: new Set(),
@@ -5782,7 +5784,7 @@ const I18N = {
   }
   function newGame() {
     bumpGen();
-    S.game = new Game({ size: S.size, komi: S.scoring === 'area' ? S.komiCN : S.komiJP, suicide: S.suicide, koMode: S.koMode });
+    S.game = new Game({ size: S.size, komi: S.scoring === 'area' ? S.komiCN : S.komiJP, koMode: S.koMode });
     S.marks = new Set(); S.log = []; S.anims = [];
     S.game.deadMarks = S.marks;
     S.level = freshLevel(); S.levelSnaps = { 0: { ...S.level } };
@@ -5864,17 +5866,20 @@ const I18N = {
     const game0 = S.game; const myGen = gen;
     clearSuggestions();   /* yield the engine: any running panel search cancels at its next progress tick */
     S.busy = true; S.thinking = true; setStatus(); canvas.classList.add('thinking'); requestAnimationFrame(draw);
+    /* The position can be replaced (load / undo / new game) while we await: drop this search and
+       hand the engine to whatever the new position needs (AI move or auto-analysis). */
+    const cancelStale = () => {
+      if (myGen === gen && S.game === game0 && !S.game.over) return false;
+      S.busy = false; S.thinking = false; canvas.classList.remove('thinking'); setStatus(); requestAnimationFrame(draw); resumeIdleWork();
+      return true;
+    };
     try {
     const w0 = await waitForEngine(genWait(myGen));
-    if (w0 === 'cancel' || myGen !== gen || S.game !== game0) {   /* cancelled while the engine booted */
-      S.busy = false; S.thinking = false; canvas.classList.remove('thinking'); setStatus(); requestAnimationFrame(draw); return;
-    }
+    if (w0 === 'cancel' || cancelStale()) return;   /* cancelled while the engine booted */
     const m = (window.__MAKE_SEARCH__ || ((g,o)=>new MCTS(g,o)))(S.game, { rolloutCap: S.size >= 19 ? 110 : 70, rootChildren: 34, children: 16, c: 1.25 });
     m.reset(aiColor(), S.aiSeed++);
     const res = await Promise.race([m.run(S.visitsCap, null, 10, S.strength), genWait(myGen)]);   /* strength = thinking ms; race so undo/newGame can cancel */
-    if (myGen !== gen || S.game !== game0 || S.game.over) {   /* cancelled, game replaced or ended while we thought — never act on stale results */
-      S.busy = false; S.thinking = false; canvas.classList.remove('thinking'); setStatus(); requestAnimationFrame(draw); return;
-    }
+    if (cancelStale()) return;   /* cancelled, game replaced or ended while we thought — never act on stale results */
     /* res === false = the search aborted (eval timeout/error): fall through to the fallback
        chain below instead of leaving the AI's turn hanging forever. */
     const top = (res && res.top) ? res.top : (m.stats().top || []);
@@ -5884,6 +5889,7 @@ const I18N = {
     S.busy = false; S.thinking = false; canvas.classList.remove('thinking');
     if (!best && m.quickEvalTop) {   /* direct policy eval of the position, raced so a hung backend cannot block the turn */
       best = await Promise.race([m.quickEvalTop(), new Promise(r => setTimeout(() => r(null), 15000))]).catch(() => null);
+      if (cancelStale()) return;   /* a load/new game happened during the await: never play into it */
       if (best) console.info('[ui] fallback: direct policy eval ->', best.p);
     }
     if (!best) {   /* keep searching with the built-in rollout MCTS (pure JS, always available) before giving up */
@@ -5895,6 +5901,7 @@ const I18N = {
         if (t2[0]) { best = t2[0]; console.info('[ui] fallback: quick MCTS ->', best.p); }
       } catch (e) { }
     }
+    if (cancelStale()) return;   /* the fallback searched the old position: discard if the game changed */
     if (!best) {
       let alt = -1; for (let q = 0; q < S.game.board.length; q++) if (S.game.board[q] === 0 && S.game.isLegal(q)) { alt = q; break; }
       if (alt >= 0) { best = { p: alt }; if (window.__B28_READY__) console.info('[ui] fallback: first-legal scan ->', alt); }
@@ -6039,28 +6046,36 @@ const I18N = {
     let st = null;
     try { st = JSON.parse(store.get(key)); } catch (e) { }
     if (!st || !Array.isArray(st.moves)) { if (!silent) toast(t('noSave')); return false; }   /* an empty position is still a position: saving must work at any time */
-    bumpGen();
-    S.size = st.size || 19;
-    S.scoring = st.scoring === 'territory' ? 'territory' : 'area';
-    if (st.komiCN != null) S.komiCN = st.komiCN;
-    if (st.komiJP != null) S.komiJP = st.komiJP;
-    S.youColor = st.youColor === WHITE ? WHITE : BLACK;
-    S.game = new Game({ size: S.size, scoring: S.scoring,
-      komi: st.komi != null ? st.komi : (S.scoring === 'area' ? S.komiCN : S.komiJP),
-      suicide: !!st.suicide, koMode: st.koMode || 'psk' });
-    S.log = [];
+    /* Board size: honour the saved size, but never replay moves onto a board too small to hold
+       them (an old save without `size`, or a save written while the size was out of sync), or the
+       overflow moves are silently dropped and the board comes back half empty. */
+    let size = st.size || 19;
+    let maxP = -1; for (const m of st.moves) if (!m.pass && m.p > maxP) maxP = m.p;
+    if (maxP >= size * size) size = maxP < 81 ? 9 : maxP < 169 ? 13 : 19;
+    const scoring = st.scoring === 'territory' ? 'territory' : 'area';
+    const komiCN = st.komiCN != null ? st.komiCN : S.komiCN, komiJP = st.komiJP != null ? st.komiJP : S.komiJP;
+    const komi = st.komi != null ? st.komi : (scoring === 'area' ? komiCN : komiJP);
+    /* Replay into a throwaway game first. A save that no longer replays exactly (rules changed,
+       corrupted history) must keep the current board instead of half-loading a wrong, emptier one. */
+    const game = new Game({ size, scoring, komi, suicide: !!st.suicide, koMode: st.koMode || 'psk' });
+    const log = [];
     for (const m of st.moves) {
-      if (m.pass || m.p < 0) { S.game.pass(m.color); S.log.push({ color: m.color, p: -1, pass: true }); }
+      if (m.pass || m.p < 0) { game.pass(m.color); log.push({ color: m.color, p: -1, pass: true }); }
       else {
-        const mv = S.game.tryPlay(m.p, m.color);
-        if (mv) { S.game.play(m.p, mv); S.log.push({ color: m.color, p: m.p, pass: false }); }
+        const mv = game.tryPlay(m.p, m.color);
+        if (!mv) { if (!silent) toast(t('loadFailed')); return false; }
+        game.play(m.p, mv); log.push({ color: m.color, p: m.p, pass: false });
       }
     }
+    bumpGen();
+    S.size = size; S.scoring = scoring; S.komiCN = komiCN; S.komiJP = komiJP;
+    S.youColor = st.youColor === WHITE ? WHITE : BLACK;
+    S.game = game; S.log = log;
     S.marks = new Set(st.marks || []); S.game.deadMarks = S.marks;
     if (st.over) S.game.over = st.over;
     S.level = Object.assign(freshLevel(), st.level || {});
     S.levelSnaps = { [S.game.stack.length]: { ...S.level } };
-    S.anims = [];
+    S.anims = []; S.hover = -1;
     clearSuggestions();
     $('#sel-size').value = String(S.size);
     $('#seg-cn').classList.toggle('on', S.scoring === 'area');
@@ -6227,9 +6242,19 @@ const I18N = {
     }
   }
   function maybeSuggest() {
-    if (!S.autoSuggest || !S.game || S.game.over || S.thinking) return;
+    if (!S.autoSuggest || !S.game || S.game.over) { S.suggestPending = false; return; }
+    if (S.thinking || S.busy) { S.suggestPending = true; return; }   /* a search owns the engine: resumeIdleWork restarts this when it winds down */
+    S.suggestPending = false;
     if (S.game.toMove !== S.youColor) return;   /* the AI is about to move; aiMove reruns this when it is done */
     runSuggestions(false);
+  }
+  /* A cancelled search must hand the engine back: the position that replaced it may still need an
+     AI move or the auto-analysis. Without this, loading a save (or undo/new game) while the AI was
+     thinking left the new position with no search at all. */
+  function resumeIdleWork() {
+    if (S.busy || S.thinking || !S.game) return;
+    if (!S.game.over && S.game.toMove === aiColor()) { setTimeout(aiMove, 0); return; }
+    maybeSuggest();
   }
   function explainFor(item) {
     const f = item.f, color = item.color || S.youColor, enemy = color === BLACK ? WHITE : BLACK;
@@ -6383,7 +6408,7 @@ const I18N = {
     $('#lbl-size').textContent = t('boardSize');
     $('#seg-cn').textContent = t('segChinese'); $('#seg-jp').textContent = t('segJapKr');
     $('#sw-overlay span').textContent = t('overlayLabel'); $('#sw-sound span').textContent = t('soundOn');
-    $('#sw-auto span').textContent = t('autoSuggest'); $('#sw-suicide span').textContent = t('allowSuicide');
+    $('#sw-auto span').textContent = t('autoSuggest');
     $('#sug-hint').textContent = t('sugHint'); $('#marks-hint').textContent = t('marksHint');
     $('#btn-autodetect').textContent = t('autoDetect'); $('#btn-clearmarks').textContent = t('clearMarks');
     document.querySelectorAll('[data-i18n-title]').forEach(el => el.title = el.dataset.i18nTitle);
@@ -6437,7 +6462,6 @@ const I18N = {
   $('#sw-overlay').querySelector('input').onchange = e => { S.overlay = e.target.checked; overlayTarget = S.overlay ? 1 : 0; requestAnimationFrame(draw); };
   $('#sw-sound').querySelector('input').onchange = e => S.sound = e.target.checked;
   $('#sw-auto').querySelector('input').onchange = e => { S.autoSuggest = e.target.checked; if (S.autoSuggest) maybeSuggest(); };
-  $('#sw-suicide').querySelector('input').onchange = e => { S.suicide = e.target.checked; newGame(); };
   $('#sel-size').onchange = e => { S.size = +e.target.value; layout(); newGame(); };
   window.addEventListener('resize', () => { layout(); requestAnimationFrame(draw); });
 
