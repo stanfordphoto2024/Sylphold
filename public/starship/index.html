@@ -8486,7 +8486,7 @@ G.cams = (() => {
       const live = wr ? ((G.rocket.staged && wr.shipObj && wr.shipObj.visible) ? wr.shipObj : wr.model) : null;
       const posV = live ? live.getWorldPosition(new THREE.Vector3()) : M.pos;
       const quatV = live ? live.getWorldQuaternion(new THREE.Quaternion()) : M.quat;
-      if (live) {                                   // size the frame on the node actually rendered
+      if (live && G.mission.viewFrame !== 'helio') {   // helio is a schematic frame: its true ship size is sub-pixel
         const sz = new THREE.Box3().setFromObject(live).getSize(new THREE.Vector3());
         /* longest axis, not height: a horizontal ship is only ~15 m "tall", which put the
            cockpit camera inside its own hull during coast */
@@ -10137,6 +10137,8 @@ G.main = (() => {
       el.dataset.test = (el.dataset.test ? el.dataset.test + ' ;; ' : '') + row;
     };
     const vprobe = async (tag) => {
+      const savedWarp = m().warpIdx;
+      m().setWarpIdx(0);                                   // freeze the clock while measuring
       await sleep(700);
       G.cams.update(0.0167, m().view);                      // real per-frame follow, then snap
       G.cams.snap(); G.cams.update(6, m().view);             // camera to current view (probe truth)
@@ -10183,6 +10185,7 @@ G.main = (() => {
       } catch (e) { rb = 'rb=ERR'; }
       const row = `V${tag}|${grid}|${einfo}|${rb}|ph=${m().phase}|fr=${m().viewFrame}|act=${G.world.active}|shL=${S.shLevel.toFixed(2)}|spL=${S.shipLevel.toFixed(2)}|pl=${S.plasma.toFixed(1)}|pInt=${pInt.toFixed(2)}|camD=${camD}|msh=${nM}/${nL}/${nP}|alt=${Math.round(m().T.alt)}|sp=${m().schedPending ? m().schedPending() : '?'}|ui:cs${disp('cockpit')}ls${disp('launch-screen')}cd${disp('countdown')}es${disp('end-screen')}${MAIN.err ? ',ERR' + MAIN.err : ''}`;
       vlog(row);
+      m().setWarpIdx(savedWarp);
     };
 
     const visualRun = async () => {
@@ -10190,42 +10193,33 @@ G.main = (() => {
       await vprobe('padlight');                              // rocket on pad, golden-hour lighting
       $(`card-${isMars ? 'mars' : 'moon'}`).click();
       $('btn-launch').click();
-      step(600, 1 / 60, 'prelaunch');                        // T-10 → T-8 (real 1x)
-      await vprobe('prelaunch');                             // deluge/steam settled, strongback moving
-      step(720, 1 / 60, 'liftoff');                          // to T+~4 (real 1x)
-      await vprobe('liftoff');                               // plume + pad smoke chaos
-      m().setWarpIdx(4);                                     // 60x
-      step(1200, 1 / 60, 'ascent');                          // maxq region
-      await vprobe('maxq');
-      G.cams.setMode('cockpit'); step(300, 1 / 60, 'cockpit');
-      await vprobe('cockpit');
-      G.cams.setMode('chase');
-      m()._capMul = 100; m().setWarpIdx(9);
+      /* phase-driven walk: fixed step counts overshoot whole phases at warp */
+      const stepUntil = async (phase, maxFrames = 4000) => {
+        let n = 0;
+        while (m().phase !== phase && n < maxFrames) { MAIN.frame(1 / 60); n++; }
+        for (let i = 0; i < 20; i++) MAIN.frame(1 / 60);
+        vlog(`V>${phase}|at=${m().phase}|fr=${n}`);
+      };
+      m().setWarpIdx(4);                                    // ascent at its cap
+      await stepUntil('ascent'); await vprobe('liftoff');    // ignition plumes + pad smoke
+      await stepUntil('hotstage'); await vprobe('hotstage');
+      G.cams.setMode('cockpit'); await vprobe('cockpit'); G.cams.setMode('chase');
+      await stepUntil('parking'); await vprobe('orbit');     // Earth + marker + planned line
+      m().setWarpIdx(9);
       if (!isMars) {
-        step(2400, 1 / 60, 'orbit');                         // SECO → parking
-        m().setWarpIdx(9);                                   // toOrbit clamped it to 21600
-        await vprobe('orbit');                               // Earth + marker + planned line
-        step(3200, 1 / 60, 'tli');                           // window → TLI burn → coast
-        await vprobe('tli');
-        step(1600, 1 / 60, 'lunar');                         // arrival → LOI
-        await vprobe('lunarOrbit');
-        step(1400, 1 / 60, 'descent');                       // descent → touchdown (local scene)
-        await vprobe('moonlocal');
+        await stepUntil('tliCoast', 20000); await vprobe('tli');
+        await stepUntil('lunarOrbit', 20000); await vprobe('lunarOrbit');
+        await stepUntil('moonDescent', 20000); await vprobe('descent');
+        await stepUntil('moonLanded', 20000); await vprobe('moonlocal');
       } else {
-        step(2400, 1 / 60, 'orbit');
-        m().setWarpIdx(9);                                   // toOrbit clamped it to 21600
-        await vprobe('orbit');
-        step(3600, 1 / 60, 'tmi');                           // window solve → TMI burn
-        await vprobe('tmiBurn');
-        step(2400, 1 / 60, 'cruise');                        // helio transfer
-        await vprobe('helio');
-        step(2400, 1 / 60, 'approach');                       // approach arc
-        await vprobe('marsApproach');
-        step(1400, 1 / 60, 'entry');                          // EDL keyframes + plasma
-        await vprobe('marsEDL');
+        await stepUntil('heliCruise', 30000); await vprobe('helio');
+        await stepUntil('marsApproach', 30000); await vprobe('marsApproach');
+        await stepUntil('marsEntry', 30000); await vprobe('marsEDL');
+        await stepUntil('marsLanding', 30000); await vprobe('marsLanding');
+        await stepUntil('marsLanded', 30000); await vprobe('marsLanded');
       }
-      await sleep(9000);                                     // end-screen shows 6s after touchdown
-      vprobe('endscreen');
+      await sleep(9000);                                    // end-screen shows 6s after touchdown
+      await vprobe('endscreen');
     };
 
     /* ---- round-3: framing probe — is the vehicle actually on screen? ----
