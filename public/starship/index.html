@@ -7580,20 +7580,19 @@ G.pad = (() => {
     const g = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
     g.rotateX(-Math.PI / 2);
     const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
-      const land = G.tex.landF(x, z);
+    /* one height field shared by the terrain mesh and all surface props */
+    const groundH = (x, z) => {
       const dPad = Math.hypot(x, z);
       const flat = U.sstep(350, 1400, dPad);
-      const edge = 1 - U.sstep(2400, 2990, dPad);   // settle to the far plane's height: no seam step
-      let h;
-      if (land) {
+      const edge = 1 - U.sstep(2400, 2990, dPad);
+      if (G.tex.landF(x, z) > 0) {
         const n = G.noise.fbm(x * 0.0022 + 13, z * 0.0022, 4);
         const dune = G.noise.fbm(x * 0.012, z * 0.012, 2);
-        h = (n * 9 + dune * 1.6 + 1.2) * flat * edge + 0.8;
-      } else h = -16;
-      pos.setY(i, h);
-    }
+        return (n * 9 + dune * 1.6 + 1.2) * flat * edge + 0.8;
+      }
+      return -16;
+    };
+    for (let i = 0; i < pos.count; i++) pos.setY(i, groundH(pos.getX(i), pos.getZ(i)));
     g.computeVertexNormals();
     /* opaque land: the old alphaTest punched holes in the canvas alpha and the whole
        coastal plain rendered as see-through, leaving the pad standing in the gulf */
@@ -7681,6 +7680,113 @@ G.pad = (() => {
     for (let i = 0; i < 3; i++) {
       const pp = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 170, 8), steel);
       pp.rotation.z = Math.PI / 2; pp.position.set(-120, 1.6 + i * 0.9, -175 + i * 3); scene.add(pp);
+    }
+
+    /* ---- surface dressing: roads, vegetation, rocks, power line ---- */
+    const ASPH = new THREE.MeshStandardMaterial({ color: 0x3b3b39, roughness: 0.95, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const PAINT = new THREE.MeshStandardMaterial({ color: 0xc9b34a, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    function strip(x0, z0, x1, z1, w, mat, yOff = 0.14) {
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.ceil(len / 8));
+      const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+      const pa = [], ia = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, cx = x0 + (x1 - x0) * t, cz = z0 + (z1 - z0) * t;
+        const px = -dz * w / 2, pz = dx * w / 2;
+        for (const sg of [-1, 1]) {
+          const vx = cx + px * sg, vz = cz + pz * sg;
+          pa.push(vx, groundH(vx, vz) + yOff, vz);
+        }
+        if (i < n) { const a = i * 2; ia.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute('position', new THREE.Float32BufferAttribute(pa, 3));
+      gg.setIndex(ia); gg.computeVertexNormals();
+      const mm = new THREE.Mesh(gg, mat); mm.receiveShadow = true; scene.add(mm);
+      return mm;
+    }
+    const ROAD_Z = 620;
+    strip(-1400, ROAD_Z, 1400, ROAD_Z, 9, ASPH);
+    strip(20, 60, 20, ROAD_Z, 7, ASPH);
+    const dashN = Math.floor(2800 / 14);
+    const dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(4, 0.02, 0.16), PAINT, dashN);
+    for (let i = 0; i < dashN; i++) {
+      const dxp = -1400 + i * 14;
+      dashes.setMatrixAt(i, new THREE.Matrix4().makeTranslation(dxp, groundH(dxp, ROAD_Z) + 0.17, ROAD_Z));
+    }
+    scene.add(dashes);
+
+    const vrnd = G.util.mulberry(777);
+    const nearRoad = (x, z) => Math.abs(z - ROAD_Z) < 10 || (Math.abs(x - 20) < 9 && z > 40 && z < ROAD_Z);
+    const excluded = (x, z) => {
+      if (Math.hypot(x, z) < 150 || (Math.abs(x) < 95 && Math.abs(z) < 80)) return true;   // pad
+      if (x < -1700 && x > -2900 && z > 1200 && z < 2700) return true;                     // production site
+      if (x < -180 && x > -360 && z > -320 && z < -120) return true;                       // tank farm
+      if (Math.hypot(x + 260, z - 200) < 45) return true;                                  // suborbital pad
+      if (Math.hypot(x + 120, z + 110) < 22) return true;                                  // water tower
+      return nearRoad(x, z);
+    };
+    const spots = { tree: [], palm: [], shrub: [], rock: [] };
+    for (let i = 0; i < 14000; i++) {
+      const x = (vrnd() - 0.5) * 5600, z = (vrnd() - 0.5) * 5600;
+      if (G.tex.landF(x, z) <= 0 || excluded(x, z)) continue;
+      const y = groundH(x, z), r = vrnd();
+      if (r < 0.30 && spots.tree.length < 560) spots.tree.push([x, y, z, 0.7 + vrnd() * 0.7]);
+      else if (r < 0.38 && spots.palm.length < 150) spots.palm.push([x, y, z, 0.7 + vrnd() * 0.6]);
+      else if (r < 0.80 && spots.shrub.length < 1300) spots.shrub.push([x, y, z, 0.6 + vrnd() * 0.9]);
+      else if (spots.rock.length < 340) spots.rock.push([x, y, z, 0.4 + vrnd() * 1.2]);
+    }
+    const mkInst = (geo, mat, list, place) => {
+      if (!list.length) return null;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+      list.forEach((dd, i) => { place(dd, p, q, sc); m4.compose(p, q, sc); im.setMatrixAt(i, m4); });
+      im.castShadow = true; im.receiveShadow = true; scene.add(im); return im;
+    };
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 1 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x3f5c2e, roughness: 0.95, flatShading: true });
+    const palmMat = new THREE.MeshStandardMaterial({ color: 0x4c6d33, roughness: 0.95, flatShading: true });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d7a70, roughness: 1, flatShading: true });
+    mkInst(new THREE.CylinderGeometry(0.22, 0.34, 4.4, 6), trunkMat, spots.tree, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 2.2 * dd[3], dd[2]); q.identity(); sc.set(dd[3], dd[3], dd[3]);
+    });
+    mkInst(new THREE.IcosahedronGeometry(2.6, 0), leafMat, spots.tree, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 5.3 * dd[3], dd[2]); q.setFromAxisAngle(_bup, dd[0] * 0.7 + dd[2]); sc.set(dd[3] * 1.2, dd[3], dd[3] * 1.2);
+    });
+    mkInst(new THREE.CylinderGeometry(0.16, 0.28, 7.5, 6), trunkMat, spots.palm, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 3.7 * dd[3], dd[2]); q.identity(); sc.set(dd[3], dd[3], dd[3]);
+    });
+    mkInst(new THREE.ConeGeometry(2.6, 2.2, 7), palmMat, spots.palm, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 7.8 * dd[3], dd[2]); q.identity(); sc.set(dd[3], dd[3], dd[3]);
+    });
+    mkInst(new THREE.IcosahedronGeometry(1.1, 0), leafMat, spots.shrub, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 0.8 * dd[3], dd[2]); q.setFromAxisAngle(_bup, dd[0] + dd[2]); sc.set(dd[3] * 1.3, dd[3] * 0.8, dd[3] * 1.3);
+    });
+    mkInst(new THREE.IcosahedronGeometry(1.0, 0), rockMat, spots.rock, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 0.25 * dd[3], dd[2]); q.setFromAxisAngle(new THREE.Vector3(0.3, 1, 0.2).normalize(), dd[0]); sc.set(dd[3], dd[3] * 0.7, dd[3] * 1.2);
+    });
+    /* power line along the highway */
+    const poles = [];
+    for (let x = -1300; x <= 1300; x += 65) poles.push([x, groundH(x, 650), 650]);
+    mkInst(new THREE.CylinderGeometry(0.14, 0.2, 9, 6), trunkMat, poles, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 4.5, dd[2]); q.identity(); sc.set(1, 1, 1);
+    });
+    mkInst(new THREE.BoxGeometry(2.4, 0.14, 0.14), trunkMat, poles, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 8.6, dd[2]); q.identity(); sc.set(1, 1, 1);
+    });
+    for (const off of [-1.1, 1.1]) {
+      const pts = [];
+      for (let i = 0; i < poles.length; i++) {
+        const a = poles[i];
+        pts.push(new THREE.Vector3(a[0], a[1] + 8.7, a[2] + off));
+        if (i < poles.length - 1) {
+          const b = poles[i + 1];
+          for (let j = 1; j < 6; j++) {
+            const t = j / 6;
+            pts.push(new THREE.Vector3(a[0] + (b[0] - a[0]) * t, a[1] + 8.7 - Math.sin(t * Math.PI) * 0.9, a[2] + off));
+          }
+        }
+      }
+      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x222222 })));
     }
 
     /* ---- sea-bird flock: living detail over the coastal plain ---- */
@@ -7972,8 +8078,65 @@ G.pad = (() => {
     }
     box(flare, 3.2, 0.6, 3.2, steelD, 0, GROUND_Y + 42.3, 0);
 
-    /* light masts with night blinkers */
-    for (const [mx, mz] of [[42, 42], [42, -42], [-42, 42], [-42, -42]]) {
+    /* ---- ground equipment: perimeter fence, GSE yard, cable trays, pipes ---- */
+    const fpos = [];
+    for (let fx = -80; fx <= 80; fx += 5) { fpos.push([fx, -70]); if (fx < 15 || fx > 27) fpos.push([fx, 70]); }
+    for (let fz = -65; fz <= 65; fz += 5) fpos.push([-80, fz], [80, fz]);
+    const fence = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 2.4, 0.12), steelD, fpos.length);
+    fpos.forEach(([fx, fz], i) => fence.setMatrixAt(i, new THREE.Matrix4().makeTranslation(fx, GROUND_Y + 1.2, fz)));
+    fence.castShadow = true; root.add(fence);
+    for (const fy of [1.0, 2.1]) {
+      box(root, 160, 0.06, 0.06, steelD, 0, GROUND_Y + fy, -70);
+      box(root, 95, 0.06, 0.06, steelD, -32.5, GROUND_Y + fy, 70);   // gate gap for the service road
+      box(root, 53, 0.06, 0.06, steelD, 53.5, GROUND_Y + fy, 70);
+      box(root, 0.06, 0.06, 140, steelD, -80, GROUND_Y + fy, 0);
+      box(root, 0.06, 0.06, 140, steelD, 80, GROUND_Y + fy, 0);
+    }
+    const contMat = new THREE.MeshStandardMaterial({ color: 0xd7d9db, roughness: 0.6, metalness: 0.3 });
+    const contMat2 = new THREE.MeshStandardMaterial({ color: 0x8a5a30, roughness: 0.7, metalness: 0.2 });
+    for (const [gx, gz, gry] of [[40, 34, 0], [48, 34, 0], [40, 44, Math.PI / 2]]) {
+      const m = box(root, 12, 3.0, 3.0, contMat, gx, GROUND_Y + 1.5, gz);
+      m.rotation.y = gry;
+    }
+    box(root, 8, 4, 6, contMat2, 54, GROUND_Y + 2, 44);
+    /* cable tray from the tower base to the mount */
+    box(root, 16, 0.5, 1.0, steelD, -22, GROUND_Y + 0.6, 0);
+    box(root, 1.0, 0.5, 10, steelD, -14, GROUND_Y + 0.6, 5);
+    /* propellant line from the tank farm */
+    const tp = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 242, 10), steelD);
+    tp.position.set(-115, GROUND_Y + 1.2, -85);
+    tp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(190, 0, 150).normalize());
+    root.add(tp);
+
+    /* historic suborbital Pad A + its water tower */
+    const sub = new THREE.Group(); sub.position.set(-260, 0, 200); root.add(sub);
+    box(sub, 44, 1.2, 44, conc, 0, GROUND_Y + 0.6, 0);
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2 + Math.PI / 4;
+      cyl(sub, 0.9, 6, steelB, Math.cos(a) * 5, GROUND_Y + 3, Math.sin(a) * 5, 10);
+    }
+    box(sub, 14, 1.2, 14, steelB, 0, GROUND_Y + 6.6, 0);
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2;
+      cyl(sub, 0.5, 18, steelD, Math.cos(a) * 4, GROUND_Y + 9, Math.sin(a) * 4, 8);
+    }
+    const wtank = new THREE.Mesh(new THREE.SphereGeometry(5, 18, 12), steelB);
+    wtank.position.set(0, GROUND_Y + 21, 0); sub.add(wtank);
+
+    /* tracking dish */
+    cyl(root, 0.3, 8, steelD, -300, GROUND_Y + 4, 150, 8);
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(4.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 3), steelB);
+    dish.position.set(-300, GROUND_Y + 9, 150); dish.rotation.x = -1.1; dish.rotation.y = 0.6; root.add(dish);
+
+    /* fuel trucks on the apron */
+    for (const [tx, tz, ta] of [[30, -18, 0.4], [24, -25, 0.4]]) {
+      const tr = new THREE.Group(); tr.position.set(tx, GROUND_Y + 0.7, tz); tr.rotation.y = ta; root.add(tr);
+      box(tr, 6, 2.6, 2.4, contMat, 0, 1.2, 0);
+      const tk = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 9, 14), contMat);
+      tk.rotation.z = Math.PI / 2; tk.position.set(-7, 1.4, 0); tr.add(tk);
+    }
+
+    /* light masts with night blinkers */    for (const [mx, mz] of [[42, 42], [42, -42], [-42, 42], [-42, -42]]) {
       cyl(root, 0.4, 30, steelD, mx, GROUND_Y + 15, mz, 8);
       box(root, 1.6, 0.8, 1.6, steelD, mx, GROUND_Y + 30, mz);
       /* floodlight fixtures aimed at the mount */
@@ -8686,6 +8849,7 @@ G.cams = (() => {
   let trauma = 0, yawOff = 0, pitchOff = 0, zoom = 1, dragging = false;
   let lastDrag = 0, px = 0, py = 0;
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+  const followP = new THREE.Vector3(), followL = new THREE.Vector3(), _t1v = new THREE.Vector3(), _t2v = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   const _t = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
   let snapNext = true;
@@ -8849,11 +9013,21 @@ G.cams = (() => {
       const dtf = dt * Math.max(1, G.mission.warp || 1);
       let k = snapNext ? 1 : 1 - Math.exp(-dtf * (mode === 'pad' ? 3.5 : (G.mission.burningNow ? 1.6 : 2.6)));
       snapNext = false;
-      /* hard-catch guard: several framing distances behind → glide in fast */
-      const lag = camPos.distanceTo(wantPos);
-      if (lag > dist * 5) k = Math.max(k, Math.min(1, dtf * 26 * Math.min(4, lag / (dist * 5))));
-      camPos.lerp(wantPos, k);
-      camLook.lerp(wantLook, k);           // aim must never trail the rig
+      /* Follow the vehicle RIGIDLY and smooth only the offset: filtering the absolute
+         position leaves a steady-state lag of v/rate, so a fast vehicle slides out of
+         frame at low warp. Absolute smoothing is kept for pad / ground / pinned shots. */
+      const absCam = mode === 'pad' || !!M.pin || (mode === 'surface' && !!M.groundCam);
+      if (absCam) {
+        const lag = camPos.distanceTo(wantPos);
+        if (lag > dist * 5) k = Math.max(k, Math.min(1, dtf * 26 * Math.min(4, lag / (dist * 5))));
+        camPos.lerp(wantPos, k);
+        camLook.lerp(wantLook, k);
+      } else {
+        followP.lerp(_t1v.copy(wantPos).sub(posV), k);
+        followL.lerp(_t2v.copy(wantLook).sub(posV), k);
+        camPos.copy(posV).add(followP);
+        camLook.copy(posV).add(followL);
+      }
 
       /* shake */
       trauma = Math.max(0, trauma - dt * 0.75);
