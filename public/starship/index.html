@@ -7274,13 +7274,22 @@ G.world = (() => {
     /* mirrored (triangle-wave) lookup: continuous at the period boundary where the
        crater canvas is not seamless */
     const tri = t => { t = ((t % 2) + 2) % 2; return t > 1 ? 2 - t : t; };
+    /* named large craters on top of the texture relief (radii resolved by the mesh) */
+    const CRATERS = kind === 'moon'
+      ? [[520, -620, 620, 42], [-780, 880, 480, 30], [1250, 350, 900, 60]]
+      : [[560, -640, 700, 16], [-820, 900, 520, 12]];
     const dispAt = (gx, gz) => {
       const px = tri(gx / DISP + 0.5) * (cv.width - 1) | 0, pz = tri(gz / DISP + 0.5) * (cv.height - 1) | 0;
       const idx = (pz * cv.width + px) * 4;
       const lum = (img[idx] + img[idx + 1] + img[idx + 2]) / 3 / 255;
       const d = Math.hypot(gx, gz) / (SIZE * 0.5);
       const edge = U.sstep(1.0, 0.55, d);
-      return (lum - 0.5) * amp * edge + (kind === 'moon' ? -Math.pow(lum, 3) * 60 * edge : 0);
+      let h = (lum - 0.5) * amp * edge + (kind === 'moon' ? -Math.pow(lum, 3) * 60 * edge : 0);
+      for (const [cxx, czz, cr, cd] of CRATERS) {
+        const q2 = Math.hypot(gx - cxx, gz - czz) / cr;
+        if (q2 < 1.8) h += (-Math.exp(-q2 * q2 * 2.4) * cd + Math.exp(-Math.pow((q2 - 1) / 0.16, 2)) * cd * 0.35) * edge;
+      }
+      return h;
     };
     W.dispAt = W.dispAt || {}; W.dispAt[kind] = dispAt;
     for (let i = 0; i < pos.count; i++) pos.setY(i, dispAt(pos.getX(i), pos.getZ(i)));
@@ -7292,7 +7301,7 @@ G.world = (() => {
     // rocks
     const rockGeo = new THREE.IcosahedronGeometry(1, 0);
     const rockMat = new THREE.MeshStandardMaterial({ color: kind === 'moon' ? 0x8a8a88 : 0x7a4326, roughness: 1, flatShading: true });
-    const NROCK = kind === 'moon' ? 420 : 340;
+    const NROCK = kind === 'moon' ? 1400 : 1100;
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, NROCK);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pv = new THREE.Vector3();
     const rnd = G.util.mulberry(kind === 'moon' ? 51 : 52);
@@ -7309,14 +7318,15 @@ G.world = (() => {
     s.add(rocks);
     /* near-field boulders around the landing zone: the 9.6 km scatter leaves the
        hero foreground empty (flat-frame flags) */
-    const NEAR_N = 48;
+    const NEAR_N = 140;
     const nearRocks = new THREE.InstancedMesh(rockGeo, rockMat, NEAR_N);
     const nrnd = G.util.mulberry(kind === 'moon' ? 151 : 152);
     for (let i = 0; i < NEAR_N; i++) {
-      const a = nrnd() * U.TAU, rr = 18 + Math.pow(nrnd(), 0.7) * 190;
+      const big = i < 8;
+      const a = nrnd() * U.TAU, rr = big ? 60 + nrnd() * 220 : 18 + Math.pow(nrnd(), 0.7) * 190;
       const px = Math.cos(a) * rr, pz = Math.sin(a) * rr;
       const py = dispAt(px, pz) - 0.2;
-      const gsz = 0.4 + Math.pow(nrnd(), 2) * 2.6;
+      const gsz = big ? 4 + nrnd() * 5 : 0.4 + Math.pow(nrnd(), 2) * 2.6;
       sc.set(gsz * (0.6 + nrnd() * 0.8), gsz * (0.5 + nrnd() * 0.5), gsz * (0.6 + nrnd() * 0.8));
       q.setFromAxisAngle(new THREE.Vector3(nrnd(), nrnd() + 0.3, nrnd()), nrnd() * 7);
       m4.compose(pv.set(px, py, pz), q, sc);
@@ -7324,6 +7334,17 @@ G.world = (() => {
     }
     nearRocks.castShadow = nearRocks.receiveShadow = true;
     s.add(nearRocks);
+    /* distant ridges on the horizon (silhouette interest; fogged on Mars) */
+    const ridgeMat = new THREE.MeshStandardMaterial({ color: kind === 'moon' ? 0x8f8f8a : 0x8f5634, roughness: 1, flatShading: true });
+    const RIDGES = kind === 'moon'
+      ? [[1100, -1300, 700, 260], [-1500, 900, 900, 320], [2600, 1800, 1400, 380]]
+      : [[800, -1000, 900, 220], [-1200, 800, 1100, 260], [2400, 1500, 1500, 300]];
+    for (const [rx, rz, rad, hgt] of RIDGES) {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(rad, hgt, 6), ridgeMat);
+      m.position.set(rx, dispAt(rx, rz) + hgt / 2 - 40, rz);
+      m.rotation.y = (rx * 0.001 + rz * 0.002);
+      s.add(m);
+    }
     /* solar disc: Moon 0.53°, Mars 0.35°, on the real light direction */
     const sd = (kind === 'moon' ? new THREE.Vector3(1400, 900, -600) : new THREE.Vector3(2400, 1600, -2800)).normalize();
     const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -7557,8 +7578,7 @@ G.pad = (() => {
   let clampMesh = null, clampData = [], clampP = 0, clampTarget = 0;
   let shockRing = null, shockT = 1e9;
   const GROUND_Y = 0.8;
-  let birds = null, birdScatter = 0, birdScatterTarget = 0;
-  const birdData = [];
+  let birds = null, birdScatter = 0, birdScatterTarget = 0, swayUniform = null;  const birdData = [];
   const _bm4 = new THREE.Matrix4(), _bq = new THREE.Quaternion(), _bsc = new THREE.Vector3(),
     _bpv = new THREE.Vector3(), _bup = new THREE.Vector3(0, 1, 0);
 
@@ -7714,6 +7734,31 @@ G.pad = (() => {
       dashes.setMatrixAt(i, new THREE.Matrix4().makeTranslation(dxp, groundH(dxp, ROAD_Z) + 0.17, ROAD_Z));
     }
     scene.add(dashes);
+    /* highway guardrail: draped W-beam + posts */
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a4, metalness: 0.7, roughness: 0.5, side: THREE.DoubleSide });
+    const wall = (x0, z0, x1, z1, h, yOff, mat) => {
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.ceil(len / 8));
+      const pa = [], ia = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, cx = x0 + (x1 - x0) * t, cz = z0 + (z1 - z0) * t, gy = groundH(cx, cz);
+        pa.push(cx, gy + yOff, cz, cx, gy + yOff + h, cz);
+        if (i < n) { const a = i * 2; ia.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute('position', new THREE.Float32BufferAttribute(pa, 3));
+      gg.setIndex(ia); gg.computeVertexNormals();
+      const mm = new THREE.Mesh(gg, mat); scene.add(mm); return mm;
+    };
+    wall(-1400, 626, 1400, 626, 0.45, 0.55, railMat);
+    /* road signs */
+    const signMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.7 });
+    const signPost = new THREE.MeshStandardMaterial({ color: 0x6f767c, metalness: 0.7, roughness: 0.5 });
+    for (const [sx, sz, sw, sh, col] of [[-420, 642, 1.2, 1.6, 0xd9c32b], [380, 642, 1.6, 1.0, 0xe8e8e4], [940, 642, 1.2, 1.6, 0xd9c32b]]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.6, 6), signPost);
+      pole.position.set(sx, groundH(sx, sz) + 1.3, sz); scene.add(pole);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, 0.06), new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }));
+      panel.position.set(sx, groundH(sx, sz) + 2.4, sz); scene.add(panel);
+    }
 
     const vrnd = G.util.mulberry(777);
     const nearRoad = (x, z) => Math.abs(z - ROAD_Z) < 10 || (Math.abs(x - 20) < 9 && z > 40 && z < ROAD_Z);
@@ -7726,32 +7771,48 @@ G.pad = (() => {
       return nearRoad(x, z);
     };
     const spots = { tree: [], palm: [], shrub: [], rock: [] };
-    for (let i = 0; i < 14000; i++) {
+    const VF = G.util.isMobile() ? 0.35 : 1;      // phone: fewer instances
+    const CAP = { tree: Math.round(2200 * VF), palm: Math.round(550 * VF), shrub: Math.round(4800 * VF), rock: Math.round(1200 * VF) };
+    for (let i = 0; i < 90000; i++) {
       const x = (vrnd() - 0.5) * 5600, z = (vrnd() - 0.5) * 5600;
       if (G.tex.landF(x, z) <= 0 || excluded(x, z)) continue;
       const y = groundH(x, z), r = vrnd();
-      if (r < 0.30 && spots.tree.length < 560) spots.tree.push([x, y, z, 0.7 + vrnd() * 0.7]);
-      else if (r < 0.38 && spots.palm.length < 150) spots.palm.push([x, y, z, 0.7 + vrnd() * 0.6]);
-      else if (r < 0.80 && spots.shrub.length < 1300) spots.shrub.push([x, y, z, 0.6 + vrnd() * 0.9]);
-      else if (spots.rock.length < 340) spots.rock.push([x, y, z, 0.4 + vrnd() * 1.2]);
+      if (r < 0.30 && spots.tree.length < CAP.tree) spots.tree.push([x, y, z, 0.7 + vrnd() * 0.7]);
+      else if (r < 0.38 && spots.palm.length < CAP.palm) spots.palm.push([x, y, z, 0.7 + vrnd() * 0.6]);
+      else if (r < 0.80 && spots.shrub.length < CAP.shrub) spots.shrub.push([x, y, z, 0.6 + vrnd() * 0.9]);
+      else if (spots.rock.length < CAP.rock) spots.rock.push([x, y, z, 0.4 + vrnd() * 1.2]);
     }
-    const mkInst = (geo, mat, list, place) => {
+    const mkInst = (geo, mat, list, place, colorFn) => {
       if (!list.length) return null;
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
-      list.forEach((dd, i) => { place(dd, p, q, sc); m4.compose(p, q, sc); im.setMatrixAt(i, m4); });
+      list.forEach((dd, i) => {
+        place(dd, p, q, sc); m4.compose(p, q, sc); im.setMatrixAt(i, m4);
+        if (colorFn) im.setColorAt(i, colorFn(dd, i));
+      });
+      if (colorFn && im.instanceColor) im.instanceColor.needsUpdate = true;
       im.castShadow = true; im.receiveShadow = true; scene.add(im); return im;
     };
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 1 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x3f5c2e, roughness: 0.95, flatShading: true });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+    leafMat.onBeforeCompile = sh => {
+      sh.uniforms.uTime = { value: 0 };
+      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n' +
+        'float wph = instanceMatrix[3].x * 0.05 + instanceMatrix[3].z * 0.04;\n' +
+        'transformed.x += sin(uTime * 1.2 + wph) * 0.12;\n' +
+        'transformed.z += cos(uTime * 0.9 + wph * 1.3) * 0.08;');
+      swayUniform = sh.uniforms.uTime;
+    };
     const palmMat = new THREE.MeshStandardMaterial({ color: 0x4c6d33, roughness: 0.95, flatShading: true });
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d7a70, roughness: 1, flatShading: true });
+    const greenVar = (dd, i) => new THREE.Color().setHSL(0.235 + ((i * 37) % 11 - 5) * 0.006, 0.34 + ((i * 17) % 9) * 0.02, 0.20 + ((i * 13) % 7) * 0.012);
     mkInst(new THREE.CylinderGeometry(0.22, 0.34, 4.4, 6), trunkMat, spots.tree, (dd, p, q, sc) => {
       p.set(dd[0], dd[1] + 2.2 * dd[3], dd[2]); q.identity(); sc.set(dd[3], dd[3], dd[3]);
     });
     mkInst(new THREE.IcosahedronGeometry(2.6, 0), leafMat, spots.tree, (dd, p, q, sc) => {
       p.set(dd[0], dd[1] + 5.3 * dd[3], dd[2]); q.setFromAxisAngle(_bup, dd[0] * 0.7 + dd[2]); sc.set(dd[3] * 1.2, dd[3], dd[3] * 1.2);
-    });
+    }, greenVar);
     mkInst(new THREE.CylinderGeometry(0.16, 0.28, 7.5, 6), trunkMat, spots.palm, (dd, p, q, sc) => {
       p.set(dd[0], dd[1] + 3.7 * dd[3], dd[2]); q.identity(); sc.set(dd[3], dd[3], dd[3]);
     });
@@ -7760,9 +7821,28 @@ G.pad = (() => {
     });
     mkInst(new THREE.IcosahedronGeometry(1.1, 0), leafMat, spots.shrub, (dd, p, q, sc) => {
       p.set(dd[0], dd[1] + 0.8 * dd[3], dd[2]); q.setFromAxisAngle(_bup, dd[0] + dd[2]); sc.set(dd[3] * 1.3, dd[3] * 0.8, dd[3] * 1.3);
-    });
+    }, greenVar);
     mkInst(new THREE.IcosahedronGeometry(1.0, 0), rockMat, spots.rock, (dd, p, q, sc) => {
       p.set(dd[0], dd[1] + 0.25 * dd[3], dd[2]); q.setFromAxisAngle(new THREE.Vector3(0.3, 1, 0.2).normalize(), dd[0]); sc.set(dd[3], dd[3] * 0.7, dd[3] * 1.2);
+    });
+    /* driftwood along the shore */
+    const logs = [];
+    for (let i = 0; i < 8000 && logs.length < 90; i++) {
+      const x = (vrnd() - 0.5) * 5200, z = (vrnd() - 0.5) * 5200;
+      if (G.tex.landF(x, z) <= 0) continue;
+      if (!(G.tex.landF(x + 35, z) <= 0 || G.tex.landF(x - 35, z) <= 0 || G.tex.landF(x, z + 35) <= 0 || G.tex.landF(x, z - 35) <= 0)) continue;
+      logs.push([x, groundH(x, z), z, 0.6 + vrnd() * 1.4, vrnd() * Math.PI]);
+    }
+    mkInst(new THREE.CylinderGeometry(0.18, 0.24, 3.2, 6), trunkMat, logs, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 0.2, dd[2]);
+      q.setFromAxisAngle(_bup, dd[4]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+      sc.set(dd[3], dd[3], dd[3]);
+    });
+    /* guardrail posts (mkInst exists from here on) */
+    const gp = [];
+    for (let x = -1400; x <= 1400; x += 4) gp.push([x, groundH(x, 626), 626]);
+    mkInst(new THREE.BoxGeometry(0.12, 0.8, 0.12), railMat, gp, (dd, p, q, sc) => {
+      p.set(dd[0], dd[1] + 0.4, dd[2]); q.identity(); sc.set(1, 1, 1);
     });
     /* power line along the highway */
     const poles = [];
@@ -7788,6 +7868,52 @@ G.pad = (() => {
       }
       scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x222222 })));
     }
+
+    /* boats out on the gulf */
+    const boatWhite = new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.6 });
+    const boatRed = new THREE.MeshStandardMaterial({ color: 0x8a2f2a, roughness: 0.7 });
+    const boatBox = new THREE.MeshStandardMaterial({ color: 0x3f6a86, roughness: 0.7 });
+    const mkBoat = (bx, bz, s, ry) => {
+      const b = new THREE.Group(); b.position.set(bx, 0, bz); b.scale.setScalar(s); b.rotation.y = ry;
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(7, 1.2, 2.4), boatRed); hull.position.y = 0.6; b.add(hull);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.4, 4), boatRed);
+      bow.rotation.z = -Math.PI / 2; bow.position.set(4.3, 0.6, 0); b.add(bow);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 1.8), boatWhite); cab.position.set(-1, 1.8, 0); b.add(cab);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3, 5), boatWhite); mast.position.set(-1, 3.6, 0); b.add(mast);
+      scene.add(b);
+    };
+    mkBoat(1300, -1000, 1.0, 0.7);
+    mkBoat(2100, -1700, 0.8, 2.1);
+    const barge = new THREE.Group(); barge.position.set(2600, 0, -2100); barge.rotation.y = 1.2; scene.add(barge);
+    const bh = new THREE.Mesh(new THREE.BoxGeometry(16, 1.1, 5.4), boatBox); bh.position.y = 0.55; barge.add(bh);
+    for (let i = 0; i < 3; i++) {
+      const cc = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.4, 2.3), i === 1 ? boatWhite : boatRed);
+      cc.position.set(-5 + i * 5, 2.3, 0); barge.add(cc);
+    }
+
+    /* surf foam along the gulf shoreline */
+    const foamPts = [];
+    for (let i = 0; i <= 240; i++) {
+      const sx = -2800 + i * (5600 / 240);
+      let sz = sx - 1500;
+      for (let it = 0; it < 4; it++) sz = sx - 1500 - 50 * Math.sin((sx + sz) * 0.0009) + 30 * Math.cos(sx * 0.0021);
+      foamPts.push([sx, sz - 25]);      // 25 m offshore: open water, nothing occludes it
+    }
+    const fp = [], fi = [];
+    for (let i = 0; i < foamPts.length; i++) {
+      const fx = foamPts[i][0], fz = foamPts[i][1];
+      const j = Math.min(i + 1, foamPts.length - 1), k2 = Math.max(i - 1, 0);
+      let nx = foamPts[j][0] - foamPts[k2][0], nz = foamPts[j][1] - foamPts[k2][1];
+      const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+      const ox = -nz * 6, oz = nx * 6;
+      fp.push(fx - ox, 0.06, fz - oz, fx + ox, 0.06, fz + oz);
+      if (i < foamPts.length - 1) { const a = i * 2; fi.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+    fg.setIndex(fi);
+    const foam = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    foam.renderOrder = 3; foam.name = 'SurfFoam'; scene.add(foam);
 
     /* ---- sea-bird flock: living detail over the coastal plain ---- */
     const bg = new THREE.BufferGeometry();
@@ -8198,6 +8324,7 @@ G.pad = (() => {
       water.material.uniforms.sunDirection.value.copy(G.world.sunDir).normalize();
     }
     blinkT += dt;
+    if (swayUniform) swayUniform.value = performance.now() * 0.001;
     if (shockRing && shockT < 1.6) {
       shockT += dt;
       const k = shockT / 1.6;
