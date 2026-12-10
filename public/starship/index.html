@@ -189,6 +189,16 @@
     #end-stats{font-size:12px;line-height:1.9}
     #btn-replay{padding:10px 24px;font-size:13px}
   }
+  /* narrow desktop / tablet landscape: the centred warp bar reaches the
+     bottom-right view bar and the bottom-left telemetry panel (they overlapped
+     between ~900 and ~1160 px). Stack them above it instead. */
+  @media (min-width:901px) and (max-width:1200px){
+    #viewbar{left:50%;right:auto;transform:translateX(-50%);bottom:76px}
+    #p-bl{bottom:76px}
+  }
+  @media (max-width:560px){
+    #opts{flex-wrap:wrap;justify-content:center;row-gap:8px}
+  }
   /* short screens (landscape phones): hide side panels, keep bars */
   @media (max-height:560px){
     #p-bl{display:none}
@@ -6492,14 +6502,21 @@ G.tex = (() => {
     return t;
   }
   const T = {};
-  /* soft radial particle sprite (smoke/steam/dust) */
+  /* soft turbulent particle sprite (smoke/steam/dust) - structured, not a flat blob */
   T.soft = (() => {
     const c = C(128, 128), x = c.getContext('2d');
-    const g = x.createRadialGradient(64, 64, 2, 64, 64, 62);
-    g.addColorStop(0, 'rgba(255,255,255,0.85)');
-    g.addColorStop(0.4, 'rgba(255,255,255,0.35)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    const img = x.createImageData(128, 128), d = img.data;
+    for (let py = 0; py < 128; py++) for (let px = 0; px < 128; px++) {
+      const i = (py * 128 + px) * 4;
+      const dx = (px - 63.5) / 63.5, dy = (py - 63.5) / 63.5;
+      const rr = Math.hypot(dx, dy);
+      const fall = Math.max(0, 1 - rr);
+      const n = G.noise.fbm(px * 0.055 + 7, py * 0.055, 4);
+      const a = fall * fall * (0.35 + 1.05 * n);
+      d[i] = d[i + 1] = d[i + 2] = 255;
+      d[i + 3] = Math.max(0, Math.min(255, a * 255));
+    }
+    x.putImageData(img, 0, 0);
     return toTex(c, false);
   })();
   /* plume: bright core fading */
@@ -7421,15 +7438,21 @@ G.world = (() => {
       fragmentShader: `uniform sampler2D map; uniform vec3 sunDir, uTint; uniform float uOpacity;
         varying vec2 vUv; varying vec3 vN; varying vec3 vW;
         void main(){
-          float dens = texture2D(map, vUv).g;
-          float a = dens * uOpacity;
-          if (a < 0.01) discard;
           vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float mu = abs(dot(N, V));
+          /* the deck has height: parallax-shift the sample toward the viewer */
+          vec2 uv2 = vUv + vec2(-V.x, -V.y) * 0.0006 / max(mu, 0.25);
+          float dens = smoothstep(0.04, 0.72, texture2D(map, uv2).g);
+          /* optical depth grows toward the limb (longer path through the shell) */
+          float limb = clamp(1.0 / max(mu, 0.25), 1.0, 2.2);
+          float a = clamp(dens * uOpacity * limb, 0.0, 0.98);
+          if (a < 0.008) discard;
           float d = dot(N, sunDir);
           float lit = smoothstep(-0.12, 0.30, d);
-          vec3 col = mix(vec3(0.04, 0.06, 0.12), vec3(1.0), lit) * uTint;
+          vec3 col = mix(vec3(0.035, 0.05, 0.10), vec3(1.0), lit) * uTint;
           col += vec3(1.0, 0.55, 0.25) * exp(-pow((d - 0.02) * 6.0, 2.0)) * 0.35;
-          gl_FragColor = vec4(col, a * (0.30 + 0.70 * lit));
+          gl_FragColor = vec4(col, a * (0.28 + 0.72 * lit));
         }`,
       transparent: true, depthWrite: false, side: side || THREE.FrontSide,
     }));
@@ -7466,9 +7489,9 @@ G.world = (() => {
     // clouds: two sun-lit layers drifting at different speeds
     const cload = G.assets?.earthClouds ? new THREE.TextureLoader().load(G.assets.earthClouds) : fallbackClouds();
     cload.wrapS = THREE.RepeatWrapping;
-    cloudMesh = cloudShell(cfg.RE / 1000 * 1.006, cload, 0.85, 0xffffff, 'clouds');
+    cloudMesh = cloudShell(cfg.RE / 1000 * 1.006, cload, 0.75, 0xffffff, 'clouds');
     earthGroup.add(cloudMesh);
-    earthGroup.add(cloudShell(cfg.RE / 1000 * 1.013, cload, 0.42, 0xf2f6ff, 'clouds2'));
+    earthGroup.add(cloudShell(cfg.RE / 1000 * 1.013, cload, 0.36, 0xf2f6ff, 'clouds2'));
     // atmosphere rim
     const rim = new THREE.Mesh(new THREE.SphereGeometry(cfg.RE / 1000 * 1.028, 160, 100), new THREE.ShaderMaterial({
       uniforms: { sunDir: { value: new THREE.Vector3(1, 0, 0) } },
@@ -7920,6 +7943,7 @@ G.pad = (() => {
   const movingCars = [];
   let blvdLine = [], blvdTotal = 0;
   const blvdAt = (s, o = {}) => {
+    if (!blvdLine.length) { o.x = 0; o.z = 0; o.dx = 1; o.dz = 0; return o; }   // no map data: keep coords finite
     let acc = 0;
     for (let i = 1; i < blvdLine.length; i++) {
       const x0 = blvdLine[i - 1][0], z0 = blvdLine[i - 1][1], x1 = blvdLine[i][0], z1 = blvdLine[i][1];
@@ -8093,7 +8117,9 @@ G.pad = (() => {
     const ASPH = new THREE.MeshStandardMaterial({ color: 0x3b3b39, roughness: 0.95, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const PAINT = new THREE.MeshStandardMaterial({ color: 0xc9b34a, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     function strip(x0, z0, x1, z1, w, mat, yOff = 0.14) {
-      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.ceil(len / 8));
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      if (len < 1e-6) return null;                      // duplicate OSM points: no direction
+      const n = Math.max(2, Math.ceil(len / 8));
       const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
       const pa = [], ia = [];
       for (let i = 0; i <= n; i++) {
@@ -9571,6 +9597,11 @@ G.fx = (() => {
     wrap.model.traverse(o => {
       if (o.name === 'Ship_01') {
         const sg = new THREE.Group(); sg.name = 'plumes_ship';
+        /* Ship_01 lives in the GLB's millimetre space (its root node carries a
+           baked 0.001): without this the ship plumes/plasma were 1000x too small
+           (a 0.5 mm flame instead of a 50 m one). Scale the FX group back to
+           metres so it matches the booster plumes, which hang off the model root. */
+        sg.scale.setScalar(1000);
         wrap.shipPlumes = [];
         anchors.shipSL.forEach((a, i) => {
           const p = plumeMesh(0.6, 40 + i); p.position.set(a.x, a.y - 0.1, a.z);
@@ -9600,8 +9631,9 @@ G.fx = (() => {
     glowSH.scale.setScalar(40); glowSH.position.y = 3;
     wrap.model.add(glowSH); wrap.glowSH = glowSH;
     const glowShip = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffa860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    wrap.model.traverse(o => { if (o.name === 'Ship_01') { glowShip.position.y = 0.5; o.add(glowShip); } });
-    glowShip.scale.setScalar(30); wrap.glowShip = glowShip;
+    /* Ship_01 is millimetre space: 30 m glow = 30,000 mm, 0.5 m above the engine plane */
+    wrap.model.traverse(o => { if (o.name === 'Ship_01') { glowShip.position.y = 500; o.add(glowShip); } });
+    glowShip.scale.setScalar(30000); wrap.glowShip = glowShip;
   }
 
   function updatePlumes(wrap, dt) {
@@ -9895,7 +9927,7 @@ G.mission = (() => {
   const M = {
     route: 'moon', phase: 'prelaunch', met: 0, warp: 1, warpIdx: 0,
     running: false, paused: false, finished: false, burningNow: false,
-    blackout: false, viewHint: {}, log: [], captions: [],
+    blackout: false, viewHint: {}, log: [], logSeq: 0, captions: [],
     userViewLocked: false, viewFrame: 'geo',
     // telemetry for HUD
     T: { alt: 0, vel: 0, vvel: 0, dr: 0, accel: 0, q: 0, mass: 0, prop: 1, dv: 0,
@@ -9923,7 +9955,7 @@ G.mission = (() => {
   /* utilities                                                  */
   /* ========================================================= */
   function logEvent(t, text, voice) {
-    M.log.push({ t, text, voice: !!voice });
+    M.log.push({ t, text, voice: !!voice, seq: ++M.logSeq });
     if (M.log.length > 240) M.log.shift();
     if (M.phase !== 'prelaunch' && M.phase !== 'countdown') {
       M.captions.push({ t: performance.now(), text, life: 5 });
@@ -10084,7 +10116,9 @@ G.mission = (() => {
       if (w && w.shipObj) w.shipObj.visible = true;
       G.world.switchTo('space', 0.02, 1.4e6, false);
       G.rocket.setActive('space');
-      G.cams.setMode(M._viewBeforeCatch || 'chase'); G.cams.snap();
+      /* restore the pre-cut view, unless the player picked one during the cut */
+      if (G.cams.mode === 'pad') G.cams.setMode(M._viewBeforeCatch || 'chase');
+      G.cams.snap();
     });
     schedAt(cfg.TSECO, () => {
       logEvent(cfg.TSECO, 'SECO — ORBITAL INSERTION CONFIRMED', true);
@@ -10380,10 +10414,10 @@ G.mission = (() => {
         M.helio.n = Math.sqrt(cfg.MU_S / M.helio.a ** 3);
         M.helio.M0 = 0; M.helio.t0 = M.met;
         M.helio.argp = M.depLam;
-        /* final 3D touch: Mars sits up to ~7M km off the ecliptic; tilt the transfer
-           plane about the departure radius so the aphelion meets Mars's real z */
+        /* final 3D touch: Mars sits up to ~7M km off the ecliptic; carry the transfer
+           out of plane so the aphelion meets Mars's real z */
         const pmArr = G.planetPos(new Date(launchRT + (M.met + Tcoast) * 1000), 'mars');
-        M.helioTilt = { ang: Math.asin(U.clamp(pmArr.z / r2, -1, 1)), depLam: M.depLam };
+        M.helioTilt = { zArr: pmArr.z, depLam: M.depLam };
         G.world.switchTo('space', 0.02, 4.4e5, false);
         M.buildPlannedLine();
         G.cams.snap();
@@ -10583,11 +10617,13 @@ G.mission = (() => {
         if (ps === 'parking') parkSim(met);
         else if (ps === 'tliCoast') coastSim(met);
         else if (ps === 'lunarOrbit') lunSim(met);
+        else if (ps === 'marsApproach') approachSim(met);   // the Mars deorbit burn must not freeze the ship
         break;
       }
       case 'tliCoast': coastSim(met); break;
       case 'lunarOrbit': lunSim(met); break;
       case 'moonDescent': {
+        if (M.marker) M.marker.visible = false;   // orbit marker must not float in the descent
         descendSim(dt);
         const h = Math.max(0, DESC.y);
         G.cams.setMode(M.userViewLocked ? G.cams.mode : (h < 20000 ? 'surface' : 'track'));
@@ -10658,30 +10694,7 @@ G.mission = (() => {
         M.T.accel = 0;
         break;
       }
-      case 'marsApproach': {
-        const p = U.clamp((met - M.approachT) / 600, 0, 1);
-        const dkm = U.lerp(cfg.SOI_MARS / 1000, 3526, p * p);      // real range: from the Mars SOI
-        const dvis = U.lerp(20000, 3526, p * p);            // rendered range: the planet must read at this beat
-        const pMNow = G.planetPos(new Date(launchRT + met * 1000), 'mars');
-        const sunAng = Math.atan2(-pMNow.y, -pMNow.x);      // Mars-centric sun bearing
-        const ang = sunAng + (p - 0.5) * 1.1;                // arc centred on the sunlit side
-        M.approachAng = ang;
-        M.view.downAz = ang + Math.PI / 2;        // camera on the outward side, Mars as backdrop
-        const px = Math.cos(ang) * dvis, pz = -Math.sin(ang) * dvis;
-        M.view.pos.set(px, 0, pz);
-        const nose = new THREE.Vector3(-Math.sin(ang), 0.05, -Math.cos(ang));
-        const bel = new THREE.Vector3(-Math.cos(ang), 0, Math.sin(ang));
-        M.view.quat.copy(G.rocket.attitude(nose, bel));
-        G.rocket.setShip(px, 0, pz, M.view.quat);
-        if (M.marker) M.marker.visible = false;
-        M.view.len = 0.122; M.view.scaleUnits = 1000;
-        M.view.surfaceAlt = (dkm - cfg.RMARS / 1000) * 1000;
-        M.T.alt = M.view.surfaceAlt; M.T.vel = Math.sqrt((M.vInf || 3000) ** 2 + 2 * cfg.MU_MARS / Math.max(1, dkm * 1000)); M.T.vvel = -310;
-        M.T.targetRange = dkm * 1000; M.T.eta = Math.max(0, (M.edlSched || 0) - met);
-        M.T.orbits = 0; M.T.dr = 0; M.T.a = 0; M.T.e = 0;
-        M.T.accel = 0;
-        break;
-      }
+      case 'marsApproach': approachSim(met); break;
       case 'marsEntry': {
         const t = met - M.edlT;
         const edl = [[0, 5800, 130000], [90, 4300, 82000], [160, 2400, 40000], [205, 600, 20000], [250, 700, 3000]];
@@ -10765,19 +10778,15 @@ G.mission = (() => {
     G.audio.engine(S.shLevel + S.shipLevel, S.altM, 1);
     G.audio.wind(M.T.q || 0);
   };
-  /* rotate an ecliptic-plane point about the departure-radius-perpendicular axis so the
-     transfer plane carries the ship to Mars's real 3D position */
+  /* lift an ecliptic-plane point out of the plane so the transfer arrives at Mars's
+     real z. The old version rotated about the departure radius - but the aphelion lies
+     ON that axis, so it never moved and the ship always arrived in the ecliptic. This
+     shape is 0 at departure and exactly Mars's z at arrival, smoothly between. */
   function tiltHelio(x, y) {
     const tl = M.helioTilt;
-    if (!tl || !tl.ang) return { x, y, z: 0 };
-    const c = Math.cos(tl.ang), s = Math.sin(tl.ang);
-    const cd = Math.cos(tl.depLam), sd = Math.sin(tl.depLam);
-    const tv = -sd * x + cd * y;
-    return {
-      x: x * c - sd * tv * (1 - c),
-      y: y * c + cd * tv * (1 - c),
-      z: (-sd * y - cd * x) * s,
-    };
+    if (!tl) return { x, y, z: 0 };
+    const phi = U.wrap2pi(Math.atan2(y, x) - tl.depLam);
+    return { x, y, z: (tl.zArr || 0) * (1 - Math.cos(phi)) / 2 };
   }
   function interp(table, col, t) {
     if (t <= table[0][0]) return table[0][col];
@@ -10816,7 +10825,7 @@ G.mission = (() => {
     G.rocket.setStack(xm / UN, zm / UN, -ym / UN, V.quat);
     G.rocket.setShip(xm / UN, zm / UN, -ym / UN, V.quat);
     poseBoosterSep(lam, xm / UN, -ym / UN);
-    V.scaleUnits = 1000;
+    V.scaleUnits = M.viewFrame === 'helio' ? 1e6 : 1000;
     V.len = M.viewFrame === 'helio' ? 400 : 0.122;
     if (M.marker) { M.marker.position.copy(V.pos); M.marker.visible = M.viewFrame === 'helio' || M.warp >= 3600; M.marker.scale.setScalar(M.viewFrame === 'helio' ? 36 : 600); }
     if (M.plannedLine) M.plannedLine.visible = (M._plannedFrame === M.viewFrame);
@@ -10838,7 +10847,7 @@ G.mission = (() => {
     M.T.dr = lam * RE;
     if (M.route === 'moon') { M.T.targetRange = moonRange(met); M.T.eta = Math.max(0, (M.tArrT || 0) - met); }
     else { M.T.targetRange = marsRange(met); M.T.eta = Math.max(0, (M.tmiT || 0) - met); }
-    if (!M.burn) G.cams.setMode(M.userViewLocked ? G.cams.mode : 'track');
+    if (!M.burn && G.world.active !== 'pad') G.cams.setMode(M.userViewLocked ? G.cams.mode : 'track');
   }
   function coastSim(met) {
     const tr = M.tli3;
@@ -10938,6 +10947,31 @@ G.mission = (() => {
   function marsRange(t) {
     const dt = new Date(launchRT + t * 1000);
     return G.planetPos(dt, 'earth').distanceTo(G.planetPos(dt, 'mars'));
+  }
+  /* Mars encounter presentation: fly in on the sunlit side from the SOI. Shared by
+     the approach phase and the deorbit burn that interrupts it (phase 'burn'). */
+  function approachSim(met) {
+    const p = U.clamp((met - M.approachT) / 600, 0, 1);
+    const dkm = U.lerp(cfg.SOI_MARS / 1000, 3526, p * p);      // real range: from the Mars SOI
+    const dvis = U.lerp(20000, 3526, p * p);            // rendered range: the planet must read at this beat
+    const pMNow = G.planetPos(new Date(launchRT + met * 1000), 'mars');
+    const sunAng = Math.atan2(-pMNow.y, -pMNow.x);      // Mars-centric sun bearing
+    const ang = sunAng + (p - 0.5) * 1.1;                // arc centred on the sunlit side
+    M.approachAng = ang;
+    M.view.downAz = ang + Math.PI / 2;        // camera on the outward side, Mars as backdrop
+    const px = Math.cos(ang) * dvis, pz = -Math.sin(ang) * dvis;
+    M.view.pos.set(px, 0, pz);
+    const nose = new THREE.Vector3(-Math.sin(ang), 0.05, -Math.cos(ang));
+    const bel = new THREE.Vector3(-Math.cos(ang), 0, Math.sin(ang));
+    M.view.quat.copy(G.rocket.attitude(nose, bel));
+    G.rocket.setShip(px, 0, pz, M.view.quat);
+    if (M.marker) M.marker.visible = false;
+    M.view.len = 0.122; M.view.scaleUnits = 1000;
+    M.view.surfaceAlt = (dkm - cfg.RMARS / 1000) * 1000;
+    M.T.alt = M.view.surfaceAlt; M.T.vel = Math.sqrt((M.vInf || 3000) ** 2 + 2 * cfg.MU_MARS / Math.max(1, dkm * 1000)); M.T.vvel = -310;
+    M.T.targetRange = dkm * 1000; M.T.eta = Math.max(0, (M.edlSched || 0) - met);
+    M.T.orbits = 0; M.T.dr = 0; M.T.a = 0; M.T.e = 0;
+    if (!M.burn) M.T.accel = 0;                       // the burn itself owns ACCEL
   }
   const _ray = new THREE.Raycaster(), _down = new THREE.Vector3(0, -1, 0);
   const _gc = new THREE.Vector3(150, 6, 100);
@@ -11113,7 +11147,7 @@ G.mission = (() => {
 G.hud = (() => {
   const U = G.util, cfg = G.cfg, M = () => G.mission;
   const $ = id => document.getElementById(id);
-  let route = 'moon', lastLogLen = 0, capKey = '', warpBtns = [], viewBtns = [];
+  let route = 'moon', lastLogSeq = 0, capKey = '', warpBtns = [], viewBtns = [];
   const fmtW = w => w >= 1e6 ? (w / 1e6) + 'M' : w >= 1000 ? (w / 1000) + 'K' : '' + w;
   const H = { get route() { return route; } };
 
@@ -11191,6 +11225,9 @@ G.hud = (() => {
     $('btn-restart').onclick = () => location.reload();
     $('btn-replay').onclick = () => location.reload();
     $('btn-log').onclick = () => G.main.saveLog();
+    /* lighting preview while still on the launch screen */
+    const lightSel = $('light-select');
+    if (lightSel) lightSel.onchange = () => G.world.setLaunchLighting(lightSel.value, new Date());
     /* cards */
     const syncCards = () => {
       document.querySelectorAll('.mcard').forEach(c => {
@@ -11224,9 +11261,9 @@ G.hud = (() => {
       const mode = $('light-select').value;
       try { sessionStorage.setItem('so.light', mode); } catch (e) { }
       G.world.setLaunchLighting(mode, new Date());
-      G.main.nightish = mode === 'night';
       G.audio.resume();
       G.mission.start(route);
+      G.main.setPaused(false);            // a pre-launch pause must not freeze the countdown
       G.mission.beginCountdown();
       G.cams.snap();
       const ls = $('launch-screen');
@@ -11234,7 +11271,11 @@ G.hud = (() => {
       setTimeout(() => ls.style.display = 'none', 850);
       ['p-tl', 'p-bl', 'p-right', 'warpbar', 'viewbar', 'sysbar'].forEach(id => $(id).style.display = '');
       H.showUI();
-      document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => { });
+      /* fullscreen is a nicety: browsers may refuse it (no gesture, iOS) - never throw */
+      try {
+        const rf = document.documentElement.requestFullscreen;
+        if (rf) { const pr = rf.call(document.documentElement); if (pr && pr.catch) pr.catch(() => { }); }
+      } catch (e) { }
       G.world.switchTo('pad', 0.3, 60000, false);
     };
     /* site clock */
@@ -11344,11 +11385,13 @@ G.hud = (() => {
       cd.style.display = 'block'; cd.textContent = 'LIFTOFF';
     } else cd.style.display = 'none';
     $('blackout').style.display = m.blackout ? 'block' : 'none';
-    /* log */
-    if (m.log.length !== lastLogLen) {
+    /* log: track a monotonic sequence number, not the array length - the mission
+       log is capped at 240 entries and shifts old ones out, so the length stops
+       changing and new events would silently never reach the HUD */
+    if ((m.logSeq || 0) !== lastLogSeq) {
       const el = $('log');
-      const news = m.log.slice(lastLogLen);
-      lastLogLen = m.log.length;
+      const news = m.log.filter(e => (e.seq || 0) > lastLogSeq);
+      lastLogSeq = m.logSeq || m.log.length;
       for (const e of news) {
         const d = document.createElement('div');
         const cls = /BLACKOUT|ABORT|CUTOFF|MECO|LOST/.test(e.text) ? ' warn'
@@ -11529,7 +11572,7 @@ G.main = (() => {
   const $ = id => document.getElementById(id);
   const M = () => G.mission;
   let prev = performance.now(), trailTimer = 0;
-  const MAIN = { paused: false, muted: false, voice: true, nightish: false, ready: false };
+  const MAIN = { paused: false, muted: false, voice: true, ready: false };
 
   function setLoad(p, msg) {
     (MAIN.bootTimes = MAIN.bootTimes || []).push([Math.round(performance.now()), msg]);
@@ -11545,7 +11588,6 @@ G.main = (() => {
       try { const last = sessionStorage.getItem('so.light'); if (sel && last) sel.value = last; } catch (e) { }
       const lm = sel ? sel.value : 'golden';
       G.world.setLaunchLighting(lm, new Date());
-      G.main.nightish = lm === 'night';
       setLoad(0.18, 'BUILDING STARBASE OLP-1 · TERRAIN · GULF OF MEXICO');
       G.fx.init();
       await G.pad.build();
@@ -11580,7 +11622,9 @@ G.main = (() => {
     if (!MAIN.paused) {
       m.update(dt);
       G.world.update(m.met);
-      G.pad.update(dt, m.met, MAIN.nightish);
+      /* night props follow the sun actually lighting the pad (AUTO mode included),
+         with the same threshold the world lighting rig uses */
+      G.pad.update(dt, m.met, G.world.sunDir.y < -0.05);
       /* strongback tip during terminal count */
       if (m.phase === 'countdown') G.pad.tipStrongback(G.util.clamp((m.met + 9) / 6, 0, 1));
       /* mechazilla catch choreography */
@@ -11607,11 +11651,16 @@ G.main = (() => {
     MAIN.frame(dt);
   };
 
+  MAIN.setPaused = function (v) {
+    MAIN.paused = v; M().paused = v;
+    const b = $('btn-pause');
+    if (b) {
+      b.querySelector('.ico').textContent = v ? '▶' : '⏸';
+      const pl = b.querySelector('.lbl'); if (pl) pl.textContent = v ? ' RESUME' : ' PAUSE';
+    }
+  };
   MAIN.togglePause = function () {
-    MAIN.paused = !MAIN.paused;
-    M().paused = MAIN.paused;
-    $('btn-pause').querySelector('.ico').textContent = MAIN.paused ? '▶' : '⏸';
-    const pl = $('btn-pause').querySelector('.lbl'); if (pl) pl.textContent = MAIN.paused ? ' RESUME' : ' PAUSE';
+    MAIN.setPaused(!MAIN.paused);
     G.audio.sfx('beep');
   };
 
@@ -11647,8 +11696,17 @@ G.main = (() => {
   window.addEventListener('keydown', e => {
     if (!MAIN.ready) return;
     const k = e.key.toLowerCase();
-    if (k === ' ') { e.preventDefault(); MAIN.togglePause(); }
-    else if (k === 'escape') { if (document.getElementById('help').classList.contains('on')) G.hud.toggleHelp(false); else MAIN.togglePause(); }
+    const t = e.target;
+    const tag = (t && t.tagName || '').toLowerCase();
+    /* typing / native form controls keep their own keys */
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+    /* a focused button or role=button card activates itself on Space/Enter -
+       don't also toggle pause (that left the mission paused before it started) */
+    const interactive = tag === 'button' || (t && t.getAttribute && t.getAttribute('role') === 'button');
+    if (interactive && (k === ' ' || k === 'enter')) return;
+    if (e.repeat && [' ', 'escape', 'c', 'v', 'm', 'h', '?', 'r', 'p'].includes(k)) return;
+    if (k === ' ') { e.preventDefault(); if (M().running && !M().finished) MAIN.togglePause(); }
+    else if (k === 'escape') { if (document.getElementById('help').classList.contains('on')) G.hud.toggleHelp(false); else if (M().running && !M().finished) MAIN.togglePause(); }
     else if (k === 'c') G.cams.setMode(G.cams.mode === 'cockpit' ? 'chase' : 'cockpit'), M().userViewLocked = true;
     else if (k === 'v') {
       const order = ['track', 'chase', 'cockpit', 'pad'];
@@ -11667,6 +11725,14 @@ G.main = (() => {
   window.addEventListener('error', e => {
     if (!MAIN.ready && $('loadmsg')) $('loadmsg').textContent = '⚠ ' + e.message;
     MAIN.err = (MAIN.err || '') + '|' + e.message;
+  });
+
+  /* a hidden tab stops rAF but not audio: silence the engine bed, wind and any
+     queued speech instead of droning on in the background */
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    try { G.audio.engine(0, 0); G.audio.wind(0); } catch (e) { }
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
   });
 
   /* ---------- headless autotest hook: starship.html?autotest[&mars][&visual] ---------- */
@@ -12034,8 +12100,10 @@ G.main = (() => {
         const wi = G.mission.warpIdx;
         G.mission.setWarpIdx(0);
         for (let i = 0; i < 30; i++) MAIN.frame(dt);
-        G.mission.setWarpIdx(wi);
         await new Promise(r => setTimeout(r, 900));
+        G.mission.setWarpIdx(wi);               /* only now: restoring before the
+                                                   wait let the rAF loop drift the
+                                                   beat at the old warp */
         return `${phase}@${G.mission.phase}+${n}`;
       },
       snapcam() { const V = G.mission.view; if (V.pin) { G.world.cam.position.copy(V.pin); G.world.cam.lookAt(V.pinLook || new THREE.Vector3(0, 0, 0)); G.world.cam.updateProjectionMatrix(); return 'pinned'; } G.cams.snap(); G.cams.update(6, V); return 'ok'; },
