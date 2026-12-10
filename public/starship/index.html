@@ -6174,13 +6174,15 @@ G.cfg = {
   DRAG_CD: 1.6, DRAG_A: 64.0,
   TLI_DV: 3100, TMI_DV: 3650, LOI_DV: 850,
   COAST_MOON_T: 4.05 * 86400,
-  MOON_PHASE_HOHM: 43.5 * Math.PI / 180,
   // n-body-free planet rates
-  N_MOON: 2 * Math.PI / (27.32166 * 86400),
-  N_EARTH_S: 2 * Math.PI / (365.256 * 86400),
-  N_MARS_S: 2 * Math.PI / (686.98 * 86400),
-  L0_EARTH: 100.464 * Math.PI / 180, L0_MARS: 355.453 * Math.PI / 180,
   J2000: Date.UTC(2000, 0, 1, 12),
+  /* real J2000 osculating elements (ecliptic frame, linear mean rates):
+     a[m] e i[deg] node[deg] perihelion-longitude[deg] mean-longitude[deg] rate[deg/day] */
+  ELEM_EARTH: { a: 1.49598023e11, e: 0.01671123, i: 0.00005, node: -11.26064, peri: 102.94719, L0: 100.46435, nd: 0.98560912 },
+  ELEM_MARS:  { a: 2.27939100e11, e: 0.09339410, i: 1.84969, node: 49.55954, peri: 336.06000, L0: 355.45332, nd: 0.52402068 },
+  /* geocentric Moon: node regresses, perigee advances (T in days) */
+  ELEM_MOON:  { a: 3.84400e8, e: 0.05490, i: 5.14540, node: 125.04452, peri: 83.35325, L0: 218.31645, nd: 13.17639648,
+                nodeRate: -0.0529539, periRate: 0.1114041 },
   WARP: [1, 2, 5, 10, 60, 600, 3600, 21600, 100000, 1000000],
 };
 
@@ -6240,11 +6242,11 @@ G.noise = (() => {
     const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
     x -= Math.floor(x); y -= Math.floor(y);
     const u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10);
-    const a = perm[X + Y * 2] , b = perm[X + 1 + Y * 2];
+    const a = perm[(X + Y * 2) & 511] , b = perm[(X + 1 + Y * 2) & 511];
     const g = (h, xx, yy) => grad(h, xx, yy) * 0.5 + 0.5;
     return G.util.lerp(
       G.util.lerp(g(a, x, y), g(b, x - 1, y), u),
-      G.util.lerp(g(perm[X + (Y + 1) * 2], x, y - 1), g(perm[X + 1 + (Y + 1) * 2], x - 1, y - 1), u), v);
+      G.util.lerp(g(perm[(X + (Y + 1) * 2) & 511], x, y - 1), g(perm[(X + 1 + (Y + 1) * 2) & 511], x - 1, y - 1), u), v);
   }
   function fbm(x, y, oct = 4, gain = 0.5, lac = 2) {
     let a = 1, f = 1, s = 0, n = 0;
@@ -6330,8 +6332,8 @@ G.kepler = {
   },
   /* TLI ellipse solve: rp fixed, flight time T to Rmoon fixed -> a (bisection).
      time-to-Rmoon is monotonic in a between parabola (≈2.1d) and apogee-tangent ellipse (≈5d). */
-  tliEllipse(T, rp) {
-    const mu = G.cfg.MU_E, R = G.cfg.R_MOON;
+  tliEllipse(T, rp, R = G.cfg.R_MOON) {
+    const mu = G.cfg.MU_E;
     let lo = (rp + R) / 2 * 1.0001, hi = rp * 40;
     let a = (lo + hi) / 2;
     const tOf = a => {
@@ -6347,6 +6349,25 @@ G.kepler = {
     const e = 1 - rp / a;
     const nuArr = Math.acos(G.util.clamp((a * (1 - e * e) / R - 1) / e, -1, 1));
     return { a, e, rp, ra: a * (1 + e), tArr: T, nuArr, period: G.util.TAU / Math.sqrt(mu / a ** 3) };
+  },
+  /* exact transfer ellipse in the plane of two position vectors (perihelion at r1,
+     arrival at r2): bisect the semi-major axis whose true anomaly at |r2| equals the
+     angle r1->r2. Returns the plane basis (u,w) so callers can map 2D states to 3D. */
+  transferAngle(r1v, r2v, mu) {
+    const U = G.util, r1 = r1v.length(), R = r2v.length();
+    const u = r1v.clone().normalize();
+    let w = r2v.clone().addScaledVector(u, -r2v.dot(u));
+    if (w.lengthSq() < 1e-12) w = new THREE.Vector3().crossVectors(u, new THREE.Vector3(0, 1, 0));
+    w.normalize();
+    const th = Math.acos(U.clamp(r2v.dot(u) / R, -1, 1));      // transfer angle
+    const target = Math.min(th, Math.PI - 1e-5);
+    const nuOf = a => { const e = 1 - r1 / a; return Math.acos(U.clamp((a * (1 - e * e) / R - 1) / e, -1, 1)); };
+    let lo = (r1 + R) / 2 * 1.0001, hi = r1 * 400;
+    for (let i = 0; i < 70; i++) { const a = (lo + hi) / 2; if (nuOf(a) > target) lo = a; else hi = a; }
+    const a = (lo + hi) / 2, e = 1 - r1 / a, nu = nuOf(a);
+    const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu / 2), Math.sqrt(1 + e) * Math.cos(nu / 2));
+    const T = (E - e * Math.sin(E)) / Math.sqrt(mu / a ** 3);
+    return { a, e, T, nu, u, w, r1, r2: R, th, clamped: nu < th - 1e-6 };
   },
   /* heliocentric Hohmann transfer to Mars: half period (perihelion 1 AU, aphelion 1.5237 AU) */
   hohmannMars() {
@@ -6378,11 +6399,33 @@ G.sunPos = function (date, latDeg, lonDeg) {
   return { alt, az }; // radians
 };
 
-/* ---------- planet mean longitudes at real time (J2000 linear) ---------- */
+/* ---------- real 3D orbits: eccentric, inclined, J2000 elements ---------- */
+G.daysSinceJ2000 = date => (date.getTime() - G.cfg.J2000) / 86400000;
+/* elements -> heliocentric/geocentric position in metres, ecliptic frame
+   (x toward the vernal equinox, y 90 deg along the ecliptic, z to ecliptic north) */
+G.orbPos = function (el, d) {
+  const U = G.util;
+  const node = U.deg(el.node + (el.nodeRate || 0) * d);
+  const peri = U.deg(el.peri + (el.periRate || 0) * d);
+  const inc = U.deg(el.i);
+  const M = U.wrap2pi(U.deg(el.L0 + el.nd * d) - peri);
+  const e = el.e;
+  let E = M;
+  for (let k = 0; k < 9; k++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+  const xp = el.a * (Math.cos(E) - e), yp = el.a * Math.sqrt(1 - e * e) * Math.sin(E);
+  const w = peri - node, cw = Math.cos(w), sw = Math.sin(w);
+  const cO = Math.cos(node), sO = Math.sin(node), ci = Math.cos(inc), si = Math.sin(inc);
+  const x1 = xp * cw - yp * sw, y1 = xp * sw + yp * cw;      // argument of latitude
+  return new THREE.Vector3((x1 * cO - y1 * ci * sO), (x1 * sO + y1 * ci * cO), y1 * si);
+};
+G.planetPos = (date, which) => G.orbPos(which === 'earth' ? G.cfg.ELEM_EARTH : G.cfg.ELEM_MARS, G.daysSinceJ2000(date));
+G.moonPos = date => G.orbPos(G.cfg.ELEM_MOON, G.daysSinceJ2000(date));
+/* ecliptic (x,y,z) -> scene (x, z, -y): orbital plane lies in XZ, north is +Y */
+G.eclToScene = v => new THREE.Vector3(v.x, v.z, -v.y);
+/* projected true longitude (rad) of a body at a date */
 G.planetLon = function (date, which) {
-  const d = (date.getTime() - G.cfg.J2000) / 86400000;
-  if (which === 'earth') return G.util.wrap2pi(G.cfg.L0_EARTH + G.util.deg(0.9856 * d));
-  return G.util.wrap2pi(G.cfg.L0_MARS + G.util.deg(0.52403 * d));
+  const p = G.planetPos(date, which);
+  return G.util.wrap2pi(Math.atan2(p.y, p.x));
 };
 
 /* ---------- procedural canvas textures ---------- */
@@ -7021,7 +7064,6 @@ G.world = (() => {
     const sd = { phi: U.clamp(alt, -0.25, 1.4), theta: az, rayleigh: 0.62 + 0.85 * (1 - up), turbidity: 2.6, mieCoefficient: 0.0016, mieDirectionalG: 0.58 };
     /* the visual sun and the shadow-casting light must be the same direction */
     sky.material.uniforms.sunPosition.value.copy(sunDirV);
-    Object.assign(sky.material.uniforms.rayleigh.value !== undefined ? {} : {}, {});
     sky.material.uniforms.rayleigh.value = sd.rayleigh;
     sky.material.uniforms.turbidity.value = sd.turbidity;
     sky.material.uniforms.mieCoefficient.value = sd.mieCoefficient;
@@ -7421,23 +7463,25 @@ G.world = (() => {
   W.update = function (metSec) {
     const m = G.mission, phase = m.phase, frame = m.viewFrame || 'geo';
     const date = new Date(G.launchRealTime + metSec * 1000);
-    // sun light & sprite toward real sun direction
-    const dE = G.planetLon(date, 'earth');
-    const dM = G.planetLon(date, 'mars');
-    const sv = new THREE.Vector3(-Math.cos(dE), 0.12, Math.sin(dE)).normalize();
+    /* real 3D positions (ecliptic metres -> scene axes) */
+    const pE = G.planetPos(date, 'earth'), pM = G.planetPos(date, 'mars'), pMoon = G.moonPos(date);
+    const sE = G.eclToScene(pE), sM = G.eclToScene(pM), sMoon = G.eclToScene(pMoon);
+    /* sun direction from whichever body the current frame is centred on */
+    const sunFromEarth = sE.clone().negate().normalize();
+    const sunFromMars = sM.clone().negate().normalize();
     /* in the heliocentric frame the origin IS the Sun: the light must come from
        the Sun toward the ship, and the sun sprite sits at the origin (it used to
        stay at the geocentric 2e5 offset and blow the cruise frame white) */
     const shipP = m.view && m.view.pos ? m.view.pos : null;
     const sunScene = (frame === 'helio' && shipP && shipP.lengthSq() > 1e-6)
-      ? shipP.clone().normalize().negate() : sv;
+      ? shipP.clone().normalize().negate() : (frame === 'mars' ? sunFromMars : sunFromEarth);
     spaceLights.sun.position.copy(sunScene).multiplyScalar(9000);
     if (frame === 'helio') spaceSunSprite.position.set(0, 0, 0);
-    else spaceSunSprite.position.copy(sv).multiplyScalar(2.0e5);
+    else spaceSunSprite.position.copy(sunScene).multiplyScalar(2.0e5);
     if (spaceSunDisc) spaceSunDisc.position.copy(spaceSunSprite.position);
     // Earth spin (real rate) + clouds drift
     if (earthGroup) {
-      const rot = G.planetLon(date, 'earth');
+      const rot = Math.atan2(pE.y, pE.x);
       earthGroup.getObjectByName('earth').rotation.y = -rot;
       earthGroup.getObjectByName('clouds').rotation.y = -rot + metSec * 1e-5;
       const sd = spaceLights.sun.position.clone().normalize();
@@ -7451,39 +7495,38 @@ G.world = (() => {
         if (o && o.material && o.material.uniforms && o.material.uniforms.uReal) o.material.uniforms.uReal.value = performance.now() * 0.001;
       }
     }
-    const lm = m.moonLon(metSec);
     const moon = scenes.space.getObjectByName('moon');
     const mars = scenes.space.getObjectByName('mars');
     if (frame === 'geo') {
       earthGroup.scale.setScalar(1);
       if (moon) moon.scale.setScalar(1);
       earthGroup.position.set(0, 0, 0);
-      if (moon) moon.position.set(Math.cos(lm) * cfg.R_MOON / 1000, 0, -Math.sin(lm) * cfg.R_MOON / 1000);
+      if (moon) moon.position.copy(sMoon).divideScalar(1000);
       if (mars) { // true elongation direction, render-capped range
-        const ex = Math.cos(dE) * 149.6e6, ey = Math.sin(dE) * 149.6e6;
-        const mx2 = Math.cos(dM) * 227.9e6, my2 = Math.sin(dM) * 227.9e6;
-        const dx = mx2 - ex, dy = my2 - ey, dd = Math.hypot(dx, dy);
+        const dv = sM.clone().sub(sE);
+        const dd = dv.length();
         const cap = Math.min(dd, 1.35e6);
-        mars.position.set(dx / dd * cap, 0, -dy / dd * cap);
+        mars.position.copy(dv.normalize().multiplyScalar(cap));
         mars.scale.setScalar(Math.max(0.06, cap / dd));
       }
     } else if (frame === 'helio') {
       /* this frame is 1u = 1000 km: the body meshes (authored at 1u = 1 km) must shrink */
       earthGroup.scale.setScalar(0.001);
-      earthGroup.position.set(Math.cos(dE) * 149600, 0, -Math.sin(dE) * 149600);
-      if (moon) { moon.scale.setScalar(0.001); moon.position.set(Math.cos(dE) * 149600 + Math.cos(lm) * 384400 / 1000, 0, -Math.sin(dE) * 149600 - Math.sin(lm) * 384400 / 1000); }
-      if (mars) { mars.position.set(Math.cos(dM) * 227900, 0, -Math.sin(dM) * 227900); mars.scale.setScalar(0.001); }
+      earthGroup.position.copy(sE).divideScalar(1e6);
+      if (moon) { moon.scale.setScalar(0.001); moon.position.copy(earthGroup.position).add(sMoon.clone().divideScalar(1e6)); }
+      if (mars) { mars.position.copy(sM).divideScalar(1e6); mars.scale.setScalar(0.001); }
     } else if (frame === 'mars') {
       earthGroup.scale.setScalar(1);
       if (moon) moon.scale.setScalar(1);
       if (mars) { mars.position.set(0, 0, 0); mars.scale.setScalar(1); mars.rotation.y = -metSec * 2.98e-5; }
-      const dx = Math.cos(dE) * 149.6e6 - Math.cos(dM) * 227.9e6, dy = Math.sin(dE) * 149.6e6 - Math.sin(dM) * 227.9e6;
-      const dd = Math.hypot(dx, dy), cap = Math.min(dd, 1.4e6);
-      earthGroup.position.set(dx / dd * cap, 0, dy / dd * cap);
-      if (moon) moon.position.set(dx / dd * cap + 384400 * Math.cos(lm), 0, dy / dd * cap - 384400 * Math.sin(lm));
+      const dv = sE.clone().sub(sM);
+      const dd = dv.length(), cap = Math.min(dd, 1.4e6);
+      /* Earth as seen FROM Mars is the reverse of Mars-from-Earth; the scene mapping is shared */
+      earthGroup.position.copy(dv.normalize().multiplyScalar(cap));
+      if (moon) moon.position.copy(earthGroup.position).add(sMoon.clone().divideScalar(1000));
     }
     // moon/mars globes slow spin in their frames
-    if (moon && frame !== 'mars') moon.rotation.y = -lm;
+    if (moon && frame !== 'mars') moon.rotation.y = -Math.atan2(pMoon.y, pMoon.x);
     /* thin Mars cloud shell drifts slowly */
     if (W._marsClouds) W._marsClouds.rotation.y = metSec * 2e-6;
     /* dust devil drifts across the Mars plain for ~24 s every 90 s */
@@ -8782,9 +8825,7 @@ G.rocket = (() => {
       else if (/ShipAftFlap_pivot/.test(n)) bucket = flaps.shipAft;
       if (!bucket) return;
       const wp = o.getWorldPosition(new THREE.Vector3());
-      const base = wp.clone();
-      const radial = wp.clone().sub(base); radial.y = 0;
-      radial.set(wp.x - 0, 0, wp.z - 0);
+      const radial = new THREE.Vector3(wp.x, 0, wp.z);
       if (radial.lengthSq() < 1e-6) radial.set(1, 0, 0);
       radial.normalize();
       const axis = new THREE.Vector3().crossVectors(up, radial).normalize();
@@ -9306,7 +9347,6 @@ G.cams = (() => {
     /* M is mission state: {pos,quat,len,scaleUnits,burn,viewBias,dist, altM, vel} */
     update(dt, M) {
       const cam = G.world.cam;
-      const hint = G.mission.viewHint || {};
       const scale = M.scaleUnits;                       // meters per scene unit
       let L = M.len;                                  // vehicle length in scene units
       const t = performance.now() * 0.001;
@@ -9818,29 +9858,61 @@ G.mission = (() => {
     const t0 = M.metOrbit0, n = M.orb.n;
     const lamAt = t => M.orb.lam + n * (t - t0);
     if (M.route === 'moon') {
-      const T = cfg.COAST_MOON_T;
-      const el = G.kepler.tliEllipse(T, cfg.RE + cfg.PARK_ALT);
-      M.tliEl = el;
-      const lamM0 = moonLonAt(0);
-      // solve tb: lamMoon(tb+T) - lamAt(tb) = el.nuArr  (mod 2pi)
-      const f = tb => U.wrap2pi((lamM0 + cfg.N_MOON * (tb + T)) - (M.orb.lam + n * (tb - t0)) - el.nuArr);
-      let found = t0 + 3600, bd = 9;
-      for (let cand = t0 + 120; cand < t0 + 3 * 86400; cand += 30) {
-        const v = f(cand), d = Math.min(v, U.TAU - v);
-        if (d < bd) { bd = d; found = cand; }
+      const rp = cfg.RE + cfg.PARK_ALT;
+      /* pick the departure window with the classic planar solve (nominal TOF) */
+      let el = G.kepler.tliEllipse(cfg.COAST_MOON_T, rp, cfg.R_MOON);
+      let found = t0 + 3600;
+      for (let pass = 0; pass < 2; pass++) {
+        const T = el.tArr;
+        // solve tb: lamMoon(tb+T) - lamAt(tb) = el.nuArr  (mod 2pi)
+        const f = tb => U.wrap2pi(moonLonAt(tb + T) - (M.orb.lam + n * (tb - t0)) - el.nuArr);
+        let bd = 9; found = t0 + 3600;
+        for (let cand = t0 + 120; cand < t0 + 3 * 86400; cand += 30) {
+          const v = f(cand), d = Math.min(v, U.TAU - v);
+          if (d < bd) { bd = d; found = cand; }
+        }
+        if (pass === 0) {
+          const D = moonPosAt(found + el.tArr).length();
+          el = G.kepler.tliEllipse(cfg.COAST_MOON_T, rp, D - (cfg.RM + 150000));   // aim at a 150 km perilune
+        }
       }
+      M.tliEl = el;
       M.tliT = Math.max(t0 + 150, found);
-      M.tArrT = found + el.tArr;
+      /* exact 3D transfer in the plane of departure and the Moon's real position,
+         arriving 150 km above its surface (it used to aim at the Moon's centre).
+         For a candidate departure the flight time T is solved for the best rendezvous. */
+      const hAt = (tbt, TT) => {
+        const lamDt = M.orb.lam + n * (tbt - t0);
+        const r1t = new THREE.Vector3(Math.cos(lamDt), Math.sin(lamDt), 0).multiplyScalar(rp);
+        const mp = moonPosAt(tbt + TT);
+        const r2v = mp.clone().multiplyScalar(1 - (cfg.RM + 150000) / mp.length());
+        const s = G.kepler.transferAngle(r1t, r2v, MU);
+        return { h: s.clamped ? -1e9 : s.T - TT, tr: s };
+      };
+      const maxHAt = tbt => {
+        let lo = 3 * 86400, hi = 7 * 86400;
+        for (let i = 0; i < 60; i++) {
+          const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+          if (hAt(tbt, m1).h < hAt(tbt, m2).h) lo = m1; else hi = m2;
+        }
+        const TT = (lo + hi) / 2, r = hAt(tbt, TT);
+        return { h: r.h, T: TT, tr: r.tr };
+      };
+      let bestTb = M.tliT, bestRes = maxHAt(M.tliT);
+      for (let dtt = 30; dtt <= 600; dtt += 30) {
+        for (const sg of [1, -1]) {
+          const res = maxHAt(M.tliT + sg * dtt);
+          if (Math.abs(res.h) < Math.abs(bestRes.h)) { bestRes = res; bestTb = M.tliT + sg * dtt; }
+        }
+      }
+      M.tliT = bestTb;
+      const tr = bestRes.tr;
+      M.tli3 = tr; M.tli3.t0 = M.tliT;
+      M.tArrT = M.tliT + bestRes.T;
       schedAt(M.tliT, () => startBurn('TLI', 170, cfg.TLI_DV, () => {
         logEvent(M.met, 'TRANSLUNAR INJECTION COMPLETE — C3 ' + (-cfg.MU_E / el.a / 1e6).toFixed(1) + ' km²/s²', true);
         M.sayIf('Translunar injection complete. Coast to the Moon, four days ahead.');
         M.phase = 'tliCoast';
-        M.tliEl0 = G.kepler.elements(
-          Math.cos(lamAt(M.tliT)) * (cfg.RE + cfg.PARK_ALT), Math.sin(lamAt(M.tliT)) * (cfg.RE + cfg.PARK_ALT),
-          -Math.sin(lamAt(M.tliT)) * 7280, Math.cos(lamAt(M.tliT)) * 7280, MU);
-        M.tliEl0.t0 = M.tliT; M.tliEl0.argp += 0; M.tliEl0.M0 = 0.02; M.tliEl0.a = el.a; M.tliEl0.e = el.e;
-        M.tliEl0.n = Math.sqrt(MU / el.a ** 3);
-        M.tliEl0.argp = lamAt(M.tliT);
       }));
       schedAt(M.tArrT, () => startBurn('LOI', 300, cfg.LOI_DV, () => {
         logEvent(M.met, 'LUNAR ORBIT INSERTED — 150 KM CIRCULAR', true);
@@ -9863,19 +9935,43 @@ G.mission = (() => {
       const hoh = G.kepler.hohmannMars();
       const lamE = t => G.planetLon(new Date(launchRT + t * 1000), 'earth');
       const lamMa = t => G.planetLon(new Date(launchRT + t * 1000), 'mars');
-      const phaseGap = () => U.wrap2pi(lamMa(t0) - lamE(t0));
-      let tmi = t0 + 240 * 60, Tcoast = hoh.halfT, class_ = 'HOHMANN', dv = cfg.TMI_DV;
-      // wait for phase angle 43.5 deg ahead of Earth
-      const want = cfg.MOON_PHASE_HOHM; // reuse name = 43.5deg
-      const rate = cfg.N_MARS_S - cfg.N_EARTH_S; // negative
-      let d0 = U.wrap2pi(phaseGap() - want);
-      let wait = d0 / -rate; // time until gap closes to want
-      if (wait > 60 * 86400) {
-        // direct-ascent window now
-        const sol = solveDirect(t0);
-        if (sol) { Tcoast = sol.T; dv = sol.dv; class_ = 'DIRECT (NON-HOHMANN)'; tmi = t0 + 30 * 60; }
-        else { tmi = t0 + wait; } // long wait, warp through it
-      } else tmi = t0 + Math.max(wait, 25 * 60);
+      /* Hohmann ellipse from Earth's real radius to Mars's real radius at arrival;
+         the transfer time follows Mars's actual (eccentric) distance */
+      const transferSolve = tDep => {
+        const r1 = G.planetPos(new Date(launchRT + tDep * 1000), 'earth').length();
+        let r2 = cfg.A_MARS, T = hoh.halfT;
+        for (let k = 0; k < 5; k++) {
+          T = Math.PI * Math.sqrt(((r1 + r2) / 2) ** 3 / cfg.MU_S);
+          r2 = G.planetPos(new Date(launchRT + (tDep + T) * 1000), 'mars').length();
+        }
+        return { T, r1, r2 };
+      };
+      /* rendezvous condition: Mars's true direction at arrival == the aphelion direction.
+         Scan the synodic window for the sign change, then bisect. */
+      const missAt = tDep => {
+        const dAng = lamMa(tDep + transferSolve(tDep).T) - lamE(tDep) - Math.PI;
+        return Math.atan2(Math.sin(dAng), Math.cos(dAng));
+      };
+      let Tcoast = hoh.halfT, class_ = 'HOHMANN', dv = cfg.TMI_DV;
+      let tmi = t0 + 240 * 60;
+      {
+        const tStart = t0 + 240 * 60;
+        let pT = tStart, pM = missAt(pT), root = -1;
+        for (let cand = tStart + 43200; cand < tStart + 800 * 86400; cand += 43200) {
+          const mm = missAt(cand);
+          if (Math.sign(mm) !== Math.sign(pM) && Math.abs(mm - pM) < Math.PI) {
+            let lo = pT, hi = cand, mlo = pM;
+            for (let i = 0; i < 45; i++) {
+              const mid = (lo + hi) / 2, m2 = missAt(mid);
+              if (Math.sign(m2) === Math.sign(mlo)) lo = mid; else hi = mid;
+            }
+            root = (lo + hi) / 2; break;
+          }
+          pT = cand; pM = mm;
+        }
+        if (root > 0) tmi = root;
+      }
+      Tcoast = transferSolve(tmi).T;
       M.tmiT = tmi;
       schedAt(M.tmiT, () => startBurn('TMI', 240, dv, () => {
         logEvent(M.met, 'TRANS-MARS INJECTION COMPLETE — ' + class_, true);
@@ -9883,6 +9979,10 @@ G.mission = (() => {
         M.phase = 'heliCruise';
         M.viewFrame = 'helio';
         M.depLam = lamE(M.met);
+        /* Hohmann ellipse from Earth's REAL radius to Mars's REAL radius at arrival */
+        const ts = transferSolve(M.met);
+        Tcoast = ts.T;
+        const r1 = ts.r1, r2 = ts.r2;
         M.cruiseT0 = M.met; M.cruiseT = Tcoast;
         const oldArr = M.arriveT;
         M.arriveT = M.met + Tcoast;
@@ -9890,18 +9990,17 @@ G.mission = (() => {
         const dArr = M.arriveT - oldArr;
         if (Math.abs(dArr) > 1) for (const ev of sched) if (!ev.done && ev.t >= oldArr - 86400) ev.t += dArr;
         G.world.switchTo('space', 0.05, 4.0e5, false);
-        M.helio = G.kepler.elements(Math.cos(M.depLam) * cfg.AU, Math.sin(M.depLam) * cfg.AU,
+        M.helio = G.kepler.elements(Math.cos(M.depLam) * r1, Math.sin(M.depLam) * r1,
           -Math.sin(M.depLam) * 29780, Math.cos(M.depLam) * 29780, cfg.MU_S);
-        M.helio.t0 = M.met;
-        // correct to transfer ellipse:
-        const vp = 29780 + dv;
-        const r1 = cfg.AU;
-        const energy = vp * vp / 2 - cfg.MU_S / r1;
-        M.helio.a = -cfg.MU_S / (2 * energy);
+        M.helio.a = (r1 + r2) / 2;
         M.helio.e = 1 - r1 / M.helio.a;
         M.helio.n = Math.sqrt(cfg.MU_S / M.helio.a ** 3);
-        M.helio.M0 = 0.01; M.helio.t0 = M.met;
+        M.helio.M0 = 0; M.helio.t0 = M.met;
         M.helio.argp = M.depLam;
+        /* final 3D touch: Mars sits up to ~7M km off the ecliptic; tilt the transfer
+           plane about the departure radius so the aphelion meets Mars's real z */
+        const pmArr = G.planetPos(new Date(launchRT + (M.met + Tcoast) * 1000), 'mars');
+        M.helioTilt = { ang: Math.asin(U.clamp(pmArr.z / r2, -1, 1)), depLam: M.depLam };
         G.world.switchTo('space', 0.02, 4.4e5, false);
         M.buildPlannedLine();
         G.cams.snap();
@@ -9948,47 +10047,10 @@ G.mission = (() => {
     }
   }
 
-  function moonLonAt(t) { // mean longitude of Moon at met (rad), real epoch linear
-    const d = (launchRT + t * 1000 - G.cfg.J2000) / 86400000;
-    return U.wrap2pi(G.util.deg(218.316 + 13.176396 * d));
-  }
-  function solveDirect(t0) {
-    /* The arrival-longitude error wraps many times over the v_inf range, so a plain
-       bisection diverges (it used to march to a 5-year transfer). Scan for sign changes,
-       then bisect each bracket. */
-    const lamE0 = G.planetLon(new Date(launchRT + t0 * 1000), 'earth');
-    const evalAt = vi => {
-      const r1 = cfg.AU, vp = 29780 + vi;
-      const en = vp * vp / 2 - cfg.MU_S / r1;
-      if (en >= 0) return null;
-      const a = -cfg.MU_S / (2 * en), e = 1 - r1 / a;
-      if (a * (1 + e) < cfg.A_MARS) return null;
-      const nuA = Math.acos(U.clamp((a * (1 - e * e) / cfg.A_MARS - 1) / e, -1, 1));
-      const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nuA / 2), Math.sqrt(1 + e) * Math.cos(nuA / 2));
-      const Mm = E - e * Math.sin(E);
-      const T = U.TAU * Math.sqrt(a ** 3 / cfg.MU_S);
-      const tArr = t0 + Mm / U.TAU * T;
-      const arrLam = U.wrap2pi(lamE0 + nuA);
-      const lamM = G.planetLon(new Date(launchRT + tArr * 1000), 'mars');
-      return { err: Math.atan2(Math.sin(lamM - arrLam), Math.cos(lamM - arrLam)), T: tArr - t0, dv: vi, vi };
-    };
-    let prev = null, best = null;
-    for (let vi = 2600; vi <= 15000; vi += 50) {
-      const cur = evalAt(vi);
-      if (cur && (!best || Math.abs(cur.err) < Math.abs(best.err))) best = { ...cur };
-      if (prev && cur && Math.sign(prev.err) !== Math.sign(cur.err) && Math.abs(prev.err - cur.err) < Math.PI) {
-        let lo = prev.vi, hi = vi;
-        for (let i = 0; i < 40; i++) {
-          const mid = (lo + hi) / 2, m = evalAt(mid);
-          if (!m) break;
-          if (Math.sign(m.err) === Math.sign(prev.err)) lo = mid; else hi = mid;
-          if (!best || Math.abs(m.err) < Math.abs(best.err)) best = { ...m };
-        }
-      }
-      prev = cur ? { err: cur.err, vi } : null;
-    }
-    if (best && Math.abs(best.err) < 0.004 && best.T < 430 * 86400 && best.dv < 13500) return best;
-    return null;
+  function moonPosAt(t) { return G.moonPos(new Date(launchRT + t * 1000)); }
+  function moonLonAt(t) { // projected true longitude of the Moon at met (rad)
+    const p = moonPosAt(t);
+    return U.wrap2pi(Math.atan2(p.y, p.x));
   }
 
   /* ========================================================= */
@@ -10164,13 +10226,17 @@ G.mission = (() => {
         }
         S.shipLevel = 0.75 + 0.25 * Math.sin(met * 0.3); S.shipMask.fill(1);
         if (G.world.active === 'space') {
-          /* geo frame: the ship's radial distance from the Moon must clear its rendered globe */
-          const lm = moonLonAt(met), rr = (cfg.R_MOON - (cfg.RM + h)) / 1000;
-          M.view.pos.set(Math.cos(lm) * rr, 0, -Math.sin(lm) * rr);
+          /* geo frame: sit (RM+h) above the Moon along the real Earth->Moon direction */
+          const mp = moonPosAt(met);
+          const D = mp.length();
+          const k = (D - (cfg.RM + h)) / D;
+          const px = mp.x * k, py = mp.y * k, pz = mp.z * k;
+          M.view.pos.set(px / 1000, pz / 1000, -py / 1000);
+          const lm = Math.atan2(mp.y, mp.x);
           M.view.quat.copy(G.rocket.attitude(
             new THREE.Vector3(-Math.sin(lm), 0, -Math.cos(lm)),
             new THREE.Vector3(-Math.cos(lm), 0, Math.sin(lm))));
-          G.rocket.setShip(Math.cos(lm) * rr, 0, -Math.sin(lm) * rr, M.view.quat);
+          G.rocket.setShip(px / 1000, pz / 1000, -py / 1000, M.view.quat);
           M.view.len = 0.122; M.view.scaleUnits = 1000;
         } else {
           /* fixed ground camera watching the ship come down (was an offset that
@@ -10195,18 +10261,20 @@ G.mission = (() => {
       case 'heliCruise': {
         const el = M.helio;
         const st = G.kepler.propagate(el, met);
-        setSpaceOrbitPose(st.x, st.y, Math.atan2(st.y, st.x), Math.hypot(st.vx, st.vy));
+        const h3 = tiltHelio(st.x, st.y);
+        setSpaceOrbitPose(h3.x, h3.y, Math.atan2(st.y, st.x), Math.hypot(st.vx, st.vy), undefined, h3.z);
         const rm = Math.hypot(st.x, st.y);
         M.T.alt = Math.max(0, rm - cfg.AU); M.T.vel = Math.hypot(st.vx, st.vy);   // radial gain over Earth's orbit (never negative)
         M.T.a = el.a; M.T.e = el.e;
         const lamE = G.planetLon(new Date(launchRT + met * 1000), 'earth');
         const lamM = G.planetLon(new Date(launchRT + met * 1000), 'mars');
         /* distance from Earth along the transfer replaces the parking-orbit downrange */
-        M.T.dr = Math.hypot(st.x - Math.cos(lamE) * cfg.AU, st.y - Math.sin(lamE) * cfg.AU);
+        const pE3 = G.planetPos(new Date(launchRT + met * 1000), 'earth');
+        const pM3 = G.planetPos(new Date(launchRT + met * 1000), 'mars');
+        M.T.dr = Math.hypot(h3.x - pE3.x, h3.y - pE3.y, h3.z - pE3.z);
         M.T.vvel = (st.x * st.vx + st.y * st.vy) / Math.max(1, rm);
         M.T.orbits = 0;
-        const mx = Math.cos(lamM) * 2.279e11, my = Math.sin(lamM) * 2.279e11;
-        M.T.targetRange = Math.hypot(st.x - mx, st.y - my);
+        M.T.targetRange = Math.hypot(h3.x - pM3.x, h3.y - pM3.y, h3.z - pM3.z);
         M.T.eta = Math.max(0, M.arriveT - met);
         break;
       }
@@ -10301,6 +10369,20 @@ G.mission = (() => {
     G.audio.engine(S.shLevel + S.shipLevel, S.altM, 1);
     G.audio.wind(M.T.q || 0);
   };
+  /* rotate an ecliptic-plane point about the departure-radius-perpendicular axis so the
+     transfer plane carries the ship to Mars's real 3D position */
+  function tiltHelio(x, y) {
+    const tl = M.helioTilt;
+    if (!tl || !tl.ang) return { x, y, z: 0 };
+    const c = Math.cos(tl.ang), s = Math.sin(tl.ang);
+    const cd = Math.cos(tl.depLam), sd = Math.sin(tl.depLam);
+    const tv = -sd * x + cd * y;
+    return {
+      x: x * c - sd * tv * (1 - c),
+      y: y * c + cd * tv * (1 - c),
+      z: (-sd * y - cd * x) * s,
+    };
+  }
   function interp(table, col, t) {
     if (t <= table[0][0]) return table[0][col];
     for (let i = 1; i < table.length; i++)
@@ -10326,17 +10408,17 @@ G.mission = (() => {
     if (dtSep > 4 && Math.random() < 0.10)
       G.fx.spark(p.x, p.y + 0.04, p.z, { vx: (Math.random() - .5) * 0.04, vy: 0.01, vz: (Math.random() - .5) * 0.04, size: 0.02, grow: 0.02, life: 2.5, alpha: 0.5, grav: 0, drag: 0.2, col: [1, 0.65, 0.25] });
   }
-  function setSpaceOrbitPose(xm, ym, lam, v, belly) {
+  function setSpaceOrbitPose(xm, ym, lam, v, belly, zm = 0) {
     const UN = M.viewFrame === 'helio' ? 1e6 : 1000;   // meters -> scene units
     const V = M.view;
-    V.pos.set(xm / UN, 0, -ym / UN);
+    V.pos.set(xm / UN, zm / UN, -ym / UN);
     V.downAz = lam + Math.PI / 2;
     V.posKm = Math.hypot(xm, ym) / 1000;
     const tang = new THREE.Vector3(-Math.sin(lam), 0, Math.cos(lam));
     const bW = belly || new THREE.Vector3(0, 1, 0);
     V.quat.copy(G.rocket.attitude(tang, bW));
-    G.rocket.setStack(xm / UN, 0, -ym / UN, V.quat);
-    G.rocket.setShip(xm / UN, 0, -ym / UN, V.quat);
+    G.rocket.setStack(xm / UN, zm / UN, -ym / UN, V.quat);
+    G.rocket.setShip(xm / UN, zm / UN, -ym / UN, V.quat);
     poseBoosterSep(lam, xm / UN, -ym / UN);
     V.scaleUnits = 1000;
     V.len = M.viewFrame === 'helio' ? 400 : 0.122;
@@ -10347,51 +10429,52 @@ G.mission = (() => {
   function parkSim(met) {
     const lam = M.orb.lam + M.orb.n * (met - M.metOrbit0);
     M.T.orbits = Math.floor((lam - M.orb.lam) / U.TAU);
-    setSpaceOrbitPose(Math.cos(lam) * M.orb.r, Math.sin(lam) * M.orb.r, lam, 7280);
-    M.T.alt = M.orb.alt; M.T.vel = 7280; M.T.a = M.orb.r; M.T.e = 0; M.T.vvel = 0;
-    M.T.c3 = (7280 * 7280 - 2 * MU / M.orb.r) / 1e6;   // km²/s² (negative in a closed orbit)
+    const vCirc = Math.sqrt(MU / M.orb.r);          // circular speed of the 250 km orbit
+    setSpaceOrbitPose(Math.cos(lam) * M.orb.r, Math.sin(lam) * M.orb.r, lam, vCirc);
+    M.T.alt = M.orb.alt; M.T.vel = vCirc; M.T.a = M.orb.r; M.T.e = 0; M.T.vvel = 0;
+    M.T.c3 = (vCirc * vCirc - 2 * MU / M.orb.r) / 1e6;   // km²/s² (= -mu/r for a circular orbit)
     M.T.dr = lam * RE;
     if (M.route === 'moon') { M.T.targetRange = moonRange(met); M.T.eta = Math.max(0, (M.tArrT || 0) - met); }
     else { M.T.targetRange = marsRange(met); M.T.eta = Math.max(0, (M.tmiT || 0) - met); }
     if (!M.burn) G.cams.setMode(M.userViewLocked ? G.cams.mode : 'track');
   }
   function coastSim(met) {
-    const el = M.tliEl0;
-    if (!el) return;
-    const st = G.kepler.propagate(el, met);
-    const rm = Math.hypot(st.x, st.y);
-    const lam = Math.atan2(st.y, st.x);
-    const v = Math.sqrt(Math.max(100, 2 * MU / rm - MU / el.a));
-    setSpaceOrbitPose(st.x, st.y, lam, v);
-    M.T.alt = rm - RE; M.T.vel = v; M.T.dr = lam * RE;
-    M.T.vvel = (st.x * st.vx + st.y * st.vy) / rm;
-    M.T.a = el.a; M.T.e = el.e;
-    const lm = moonLonAt(met);
-    const rmoon = Math.hypot(st.x - Math.cos(lm) * cfg.R_MOON, st.y - Math.sin(lm) * cfg.R_MOON);
+    const tr = M.tli3;
+    if (!tr) return;
+    const el2 = M.tli3El || (M.tli3El = { a: tr.a, e: tr.e, argp: 0, M0: 0, n: Math.sqrt(MU / tr.a ** 3), mu: MU, t0: tr.t0 });
+    const st = G.kepler.propagate(el2, met);
+    const u = tr.u, w = tr.w;
+    const px = u.x * st.x + w.x * st.y, py = u.y * st.x + w.y * st.y, pz = u.z * st.x + w.z * st.y;
+    const vx = u.x * st.vx + w.x * st.vy, vy = u.y * st.vx + w.y * st.vy, vz = u.z * st.vx + w.z * st.vy;
+    const rm = Math.hypot(px, py, pz), v = Math.hypot(vx, vy, vz);
+    setSpaceOrbitPose(px, py, Math.atan2(py, px), v, undefined, pz);
+    M.T.alt = rm - RE; M.T.vel = v; M.T.dr = Math.atan2(py, px) * RE;
+    M.T.vvel = (px * vx + py * vy + pz * vz) / rm;
+    M.T.a = tr.a; M.T.e = tr.e;
+    const mp = moonPosAt(met);
+    const rmoon = Math.hypot(px - mp.x, py - mp.y, pz - mp.z);
     if (!M._soiMoon && rmoon < cfg.SOI_MOON) {
       M._soiMoon = true;
       logEvent(met, 'LUNAR SOI ENTRY — ' + Math.round(rmoon / 1000).toLocaleString() + ' KM FROM THE MOON', true);
       M.sayIf('Entering the Moon sphere of influence.');
     }
-    M.T.targetRange = moonRange(met); M.T.eta = Math.max(0, M.tArrT - met);
-    M.T.c3 = Math.max(0, st.vx * st.vx + st.vy * st.vy - 2 * MU / rm) / 1e6;
+    M.T.targetRange = rmoon; M.T.eta = Math.max(0, M.tArrT - met);
+    M.T.c3 = Math.max(0, v * v - 2 * MU / rm) / 1e6;
   }
   function lunSim(met) {
     const o = M.lunOrb;
-    const lm = moonLonAt(met);
+    const mp = moonPosAt(met);
     const lam = o.lam0 + o.n * (met - o.t0);
-    setSpaceOrbitPose(Math.cos(lam) * o.r + Math.cos(lm) * cfg.R_MOON,
-      Math.sin(lam) * o.r + Math.sin(lm) * cfg.R_MOON, lam, 1320);
-    M.T.alt = o.r - cfg.RM; M.T.vel = 1320;
+    const vL = Math.sqrt(cfg.MU_M / o.r);           // circular speed of the 150 km lunar orbit
+    setSpaceOrbitPose(Math.cos(lam) * o.r + mp.x, Math.sin(lam) * o.r + mp.y, lam, vL, undefined, mp.z);
+    M.T.alt = o.r - cfg.RM; M.T.vel = vL;
     M.T.a = o.r; M.T.e = 0;
     M.T.orbits = Math.floor(o.n * (met - o.t0) / U.TAU);
     M.T.targetRange = 0; M.T.eta = Math.max(0, (M.deorbt || 0) - met);
   }
   function marsRange(t) {
-    const le = G.planetLon(new Date(launchRT + t * 1000), 'earth');
-    const lm = G.planetLon(new Date(launchRT + t * 1000), 'mars');
-    return Math.hypot(Math.cos(le) * 1.496e11 - Math.cos(lm) * 2.279e11,
-      Math.sin(le) * 1.496e11 - Math.sin(lm) * 2.279e11);
+    const dt = new Date(launchRT + t * 1000);
+    return G.planetPos(dt, 'earth').distanceTo(G.planetPos(dt, 'mars'));
   }
   const _ray = new THREE.Raycaster(), _down = new THREE.Vector3(0, -1, 0);
   const _gc = new THREE.Vector3(150, 6, 100);
@@ -10422,52 +10505,37 @@ G.mission = (() => {
   }
 
   function moonRange(t = M.met) {
-    const lm = moonLonAt(t);
-    return Math.hypot(M.view.pos.x * 1000 - Math.cos(lm) * cfg.R_MOON, M.view.pos.z * -1000 - Math.sin(lm) * cfg.R_MOON);
+    const mp = moonPosAt(t), V = M.view.pos;
+    /* scene -> ecliptic: x = X*1000, y = -Z*1000, z = Y*1000 */
+    return Math.hypot(V.x * 1000 - mp.x, -V.z * 1000 - mp.y, V.y * 1000 - mp.z);
   }
-  function placeMoon() {
-    const lm = moonLonAt(M.met);
-    const s = G.world.scenes.space;
-    const moon = s.getObjectByName('moon');
-    if (moon) moon.position.set(Math.cos(lm) * cfg.R_MOON / 1000, 0, -Math.sin(lm) * cfg.R_MOON / 1000);
-  }
-  function placeHeliBodies(ex, ey, mx, my) {
-    const s = G.world.scenes.space;
-    const moon = s.getObjectByName('moon');
-    const e = s.getObjectByName('earth');
-    const ma = s.getObjectByName('mars');
-    if (moon) moon.position.set(ex / 1000 + 384, 0, -ey / 1000 - 120);
-    if (e) e.parent.position.set(ex / 1000, 0, -ey / 1000);
-    if (ma) ma.position.set(mx / 1000, 0, -my / 1000);
-  }
-
   /* trajectory lines */
   M.buildPlannedLine = function () {
     const s = G.world.scenes.space;
     if (M.plannedLine) { s.remove(M.plannedLine); M.plannedLine = null; }
     const pts = [];
-    if (M.route === 'moon' && M.tliEl && M.tliT) {
+    if (M.route === 'moon' && M.tli3) {
       const tStart = Math.max(M.met, M.metOrbit0);
       for (let i = 0; i <= 90; i++) {
         const t = tStart + (M.tliT - tStart) * i / 90;
         const lam = M.orb.lam + M.orb.n * (t - M.metOrbit0);
         pts.push(new THREE.Vector3(Math.cos(lam) * M.orb.r / 1000, 0, -Math.sin(lam) * M.orb.r / 1000));
       }
-      const lamP = M.orb.lam + M.orb.n * (M.tliT - M.metOrbit0);
-      const a = M.tliEl.a;
-      const elp = { a, e: M.tliEl.e, n: Math.sqrt(MU / a ** 3), t0: M.tliT, M0: 0.02, argp: lamP, mu: MU };
-      M.tliElPlan = elp;
+      const tr = M.tli3;
+      const el2 = { a: tr.a, e: tr.e, argp: 0, M0: 0, n: Math.sqrt(MU / tr.a ** 3), mu: MU, t0: tr.t0 };
       for (let i = 0; i <= 240; i++) {
-        const t = M.tliT + (M.tArrT - M.tliT) * i / 240;
-        const st = G.kepler.propagate(elp, t);
-        if (st) pts.push(new THREE.Vector3(st.x, 0, -st.y));
+        const st = G.kepler.propagate(el2, tr.t0 + tr.T * i / 240);
+        if (st) pts.push(new THREE.Vector3(
+          (tr.u.x * st.x + tr.w.x * st.y) / 1000,
+          (tr.u.z * st.x + tr.w.z * st.y) / 1000,
+          -(tr.u.y * st.x + tr.w.y * st.y) / 1000));
       }
       M._plannedFrame = 'geo';
     } else if (M.helio) {
       for (let i = 0; i <= 320; i++) {
         const t = M.cruiseT0 + M.cruiseT * i / 320;
         const st = G.kepler.propagate(M.helio, t);
-        if (st) pts.push(new THREE.Vector3(st.x / 1000, 0, -st.y / 1000));
+        if (st) { const h3 = tiltHelio(st.x, st.y); pts.push(new THREE.Vector3(h3.x / 1e6, h3.z / 1e6, -h3.y / 1e6)); }   // m -> 1000 km
       }
       M._plannedFrame = 'helio';
     } else return;
@@ -10863,16 +10931,11 @@ G.hud = (() => {
       x.strokeStyle = 'rgba(56,189,248,.3)';
       x.beginPath(); x.arc(cx, cy, 384400 * scale, 0, 7); x.stroke();
       dot(cx, cy, 7, '#2f7fd4'); x.fillStyle = '#9fc6f2'; x.font = '8px monospace'; x.fillText('EARTH', cx - 12, cy + 16);
-      const lm = G.mission.moonLon(t);
-      const mx = cx + Math.cos(lm) * 384400 * scale, my = cy - Math.sin(lm) * 384400 * scale;
+      const mp = G.moonPos(new Date(G.launchRealTime + t * 1000));
+      const mx = cx + mp.x / 1000 * scale, my = cy - mp.y / 1000 * scale;
       dot(mx, my, 3.4, '#cfd4da'); x.fillText('MOON', mx + 5, my - 4);
       /* ship */
       if (m.view.posKm) {
-        const r = phase === 'parking' || (m.burn && m.burn.phaseStart === 'parking') ?
-          m.orb.lam + m.orb.n * (t - m.metOrbit0) : m._lastLam;
-        if (phase === 'parking' || phase === 'lunarOrbit') { }
-        const rr = Math.min(384400, (m.T.alt + cfg.RE)) ;
-        const ang = m._lastLam ?? 0;
         let sx, sy;
         if (phase === 'parking' || (m.burn && m.burn.phaseStart === 'parking')) {
           sx = cx + Math.cos(m.orb.lam + m.orb.n * (t - m.metOrbit0)) * 9;
@@ -10886,13 +10949,17 @@ G.hud = (() => {
         dot(sx, sy, 2.4, '#ffcc44');
       }
       /* planned */
-      if (m.tliT && m.tArrT) {
+      if (m.tli3) {
+        const tr = m.tli3;
+        const el2 = { a: tr.a, e: tr.e, argp: 0, M0: 0, n: Math.sqrt(cfg.MU_E / tr.a ** 3), mu: cfg.MU_E, t0: tr.t0 };
         x.setLineDash([3, 3]);
         const pts = [];
         for (let i = 0; i <= 60; i++) {
-          const tt = m.tliT + (m.tArrT - m.tliT) * i / 60;
-          const st = G.kepler.propagate(m.tliEl0 || m.tliElPlan, tt);
-          if (st) pts.push([cx + st.x / 1000 * scale, cy - st.y / 1000 * scale]);
+          const st = G.kepler.propagate(el2, tr.t0 + tr.T * i / 60);
+          if (st) {
+            const px = tr.u.x * st.x + tr.w.x * st.y, py = tr.u.y * st.x + tr.w.y * st.y;
+            pts.push([cx + px / 1000 * scale, cy - py / 1000 * scale]);
+          }
         }
         lineP(pts, 'rgba(56,189,248,.55)');
         x.setLineDash([]);
