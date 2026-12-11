@@ -216,6 +216,11 @@
 </style>
 </head>
 <body>
+  <noscript>
+    <div style="position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:#020610;color:#9fd0f5;font-family:monospace;font-size:14px;text-align:center;padding:24px;line-height:1.8">
+      STARSHIP ODYSSEY needs JavaScript and WebGL2.<br>Please enable JavaScript and reload.
+    </div>
+  </noscript>
   <div id="glhost"></div>
   <div id="vignette" aria-hidden="true"></div>
   <div id="fade" aria-hidden="true"></div>
@@ -311,7 +316,7 @@
     <h4>EVENT LOG — STARBASE FLIGHT CONTROL</h4>
     <div id="log"></div>
     <canvas id="minimap" width="284" height="150" aria-label="Mission map"></canvas>
-    <div id="progwrap"><div id="prog"><i></i></div><div id="prog-label">PHASE 1/4 · ASCENT</div></div>
+    <div id="progwrap"><div id="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><div id="prog-label">PHASE 1/4 · ASCENT</div></div>
   </div>
   <div id="captions" aria-live="polite"></div>
   <div id="countdown" aria-live="polite"></div>
@@ -6490,6 +6495,22 @@ G.planetLon = function (date, which) {
   const p = G.planetPos(date, which);
   return G.util.wrap2pi(Math.atan2(p.y, p.x));
 };
+/* topocentric alt/az (rad) of a geocentric ecliptic position vector.
+   Site frame is x east, y up, z north (the pad scene convention). Az from north. */
+G.eclAltAz = function (date, pEcl, latDeg, lonDeg) {
+  const U = G.util, eps = U.deg(23.4392911);
+  /* ecliptic -> equatorial (shared equinox) */
+  const x = pEcl.x, y = pEcl.y * Math.cos(eps) - pEcl.z * Math.sin(eps), z = pEcl.y * Math.sin(eps) + pEcl.z * Math.cos(eps);
+  const d = G.daysSinceJ2000(date);
+  const th = U.deg(280.46061837 + 360.98564736629 * d) + U.deg(lonDeg);   // local sidereal angle
+  const lat = U.deg(latDeg), R = Math.hypot(x, y, z) || 1;
+  const dx = x / R, dy = y / R, dz = z / R;
+  const ct = Math.cos(th), stq = Math.sin(th), cl = Math.cos(lat), sl = Math.sin(lat);
+  const up = dx * cl * ct + dy * cl * stq + dz * sl;
+  const east = -dx * stq + dy * ct;
+  const north = -dx * sl * ct - dy * sl * stq + dz * cl;
+  return { alt: Math.asin(U.clamp(up, -1, 1)), az: U.wrap2pi(Math.atan2(east, north)) };
+};
 
 /* ---------- procedural canvas textures ---------- */
 G.tex = (() => {
@@ -7257,6 +7278,26 @@ G.world = (() => {
     padLights.sunHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffe0b0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
     padLights.sunHalo.scale.setScalar(700);
     s.add(padLights.sunDisc, padLights.sunHalo);
+    /* the Moon in the night sky: the star field is the real catalog, so the
+       brightest real object must be there too (position + phase from ephemeris).
+       Basic material + a phase mask: the lit limb keeps the full surface
+       brightness while the dark side falls to earthshine. */
+    const moonSun = new THREE.Vector3(1, 0, 0);
+    const moonMat = new THREE.MeshBasicMaterial({
+      map: G.assets && G.assets.moonMap ? new THREE.TextureLoader().load(G.assets.moonMap) : G.tex.moonGround,
+      fog: false,
+    });
+    moonMat.onBeforeCompile = sh => {
+      sh.uniforms.uSunDir = { value: moonSun };
+      sh.vertexShader = 'varying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvWN = normalize(mat3(modelMatrix) * position);');
+      sh.fragmentShader = 'varying vec3 vWN; uniform vec3 uSunDir;\n' + sh.fragmentShader.replace('#include <dithering_fragment>',
+        '#include <dithering_fragment>\nfloat ph = smoothstep(-0.06, 0.10, dot(normalize(vWN), uSunDir));\ngl_FragColor.rgb *= (0.06 + 0.94 * ph);');
+    };
+    padLights.moon = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 26), moonMat);
+    padLights.moon.name = 'padMoon'; padLights.moon.visible = false;
+    padLights.moonSun = moonSun;
+    s.add(padLights.moon);
     padLights.hemi = new THREE.HemisphereLight(0x9db8d6, 0x8a7a58, 0.6);
     s.add(padLights.hemi);
     padLights.floodA = new THREE.PointLight(0xcfe6ff, 0, 900, 1.6); padLights.floodA.position.set(60, 90, -60);
@@ -7278,12 +7319,28 @@ G.world = (() => {
       const sp = G.sunPos(date || new Date(), cfg.SITE_LAT, cfg.SITE_LON);
       alt = sp.alt; az = sp.az;
     } else {
-      const presets = { day: [42 * Math.PI / 180, 200 * Math.PI / 180], golden: [11 * Math.PI / 180, 250 * Math.PI / 180], dusk: [1.5 * Math.PI / 180, 262 * Math.PI / 180], night: [-9 * Math.PI / 180, 100 * Math.PI / 180] };
+      /* azimuths are mirrored from the old (z-flipped) convention so the approved
+         preset look is unchanged; see the sunDir mapping below */
+      const presets = { day: [42 * Math.PI / 180, 160 * Math.PI / 180], golden: [11 * Math.PI / 180, 110 * Math.PI / 180], dusk: [1.5 * Math.PI / 180, 98 * Math.PI / 180], night: [-9 * Math.PI / 180, 260 * Math.PI / 180] };
       [alt, az] = presets[mode] || presets.day;
     }
-    sunDirV.set(Math.cos(alt) * Math.sin(az), Math.sin(alt), -Math.cos(alt) * Math.cos(az)).normalize();
+    /* az is the real azimuth from NORTH; the pad scene is x east, z north, so
+       the direction is (sin az, ., cos az). (It used -cos az, which mirrored the
+       sun north-south against the real map - AUTO lighting put the sun on the
+       wrong side.) */
+    sunDirV.set(Math.cos(alt) * Math.sin(az), Math.sin(alt), Math.cos(alt) * Math.cos(az)).normalize();
     const sun = padLights.sun;
     sun.position.copy(sunDirV).multiplyScalar(2400);
+    /* the real Moon (position and phase), shown when it is up in a dark sky */
+    if (padLights.moon) {
+      const mdate = date || new Date();
+      const ma = G.eclAltAz(mdate, G.moonPos(mdate), cfg.SITE_LAT, cfg.SITE_LON);
+      const md = new THREE.Vector3(Math.cos(ma.alt) * Math.sin(ma.az), Math.sin(ma.alt), Math.cos(ma.alt) * Math.cos(ma.az));
+      padLights.moon.position.copy(md).multiplyScalar(24000);
+      padLights.moon.scale.setScalar(24000 * Math.tan(0.259 * Math.PI / 180));   // 0.52 deg disc
+      if (padLights.moonSun) padLights.moonSun.copy(sunDirV);                      // phase mask
+      padLights.moon.visible = ma.alt > 0.02 && alt < 0.03;
+    }
     /* disc + corona follow the real sun direction */
     if (padLights.sunDisc) {
       const sp = sunDirV.clone().multiplyScalar(7000);
@@ -7378,9 +7435,9 @@ G.world = (() => {
           /* warm band along the terminator */
           col += vec3(1.0,0.38,0.13) * exp(-pow(d*3.4,2.0)) * 0.09;
           vec3 nit = texture2D(nightMap, vUv).rgb * vec3(1.35,1.18,0.85);
-          col += nit * (1.0-dayMix) * 1.4;
+          col += nit * (1.0-dayMix) * 2.0;
           /* faint earthshine so the night hemisphere reads (not just city dots) */
-          col += vec3(0.012,0.020,0.045) * (1.0-dayMix) * (0.45 + 0.55*fres);
+          col += vec3(0.020,0.032,0.060) * (1.0-dayMix) * (0.45 + 0.55*fres);
           /* thunderstorm flashes inside night-side clouds (real-time, warp independent) */
           vec2 cell = floor(vUv * vec2(200.0, 100.0)) + floor(uReal * 1.7);
           float lh = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
@@ -7502,7 +7559,7 @@ G.world = (() => {
           float f=pow(1.0-abs(dot(N,V)),3.0); float d=max(0.0,dot(N,sunDir));
           /* airglow: the thin green emission layer right at the limb */
           float ag=pow(1.0-abs(dot(N,V)),14.0);
-          vec3 col=vec3(0.32,0.52,1.0)*f*(0.25+0.75*d)*1.4 + vec3(0.22,0.75,0.40)*ag*0.45;
+          vec3 col=vec3(0.32,0.52,1.0)*f*(0.25+0.75*d)*1.4 + vec3(0.22,0.75,0.40)*ag*0.6;
           gl_FragColor=vec4(col, f*(0.3+0.7*d) + ag*0.3); }`,
       transparent: true, blending: THREE.AdditiveBlending, side: THREE.FrontSide, depthWrite: false,
     }));
@@ -7519,7 +7576,9 @@ G.world = (() => {
 
     // Mars globe
     const marsTexUri = G.assets?.marsMap;
-    const marsMat = new THREE.MeshPhongMaterial({ color: 0xb08a72, map: marsTexUri ? new THREE.TextureLoader().load(marsTexUri) : fallbackPlanet('#b45a33', () => Math.random() < 0.5 ? '150,80,45' : '210,140,90'), shininess: 6, specular: 0x331d12, emissive: 0x211009 });
+    /* albedo tuned by measurement: at 130 km the disc clipped 73% of the frame
+       white; this multiplier keeps the mean at 185 with 0% clipped (was 0xb08a72) */
+    const marsMat = new THREE.MeshPhongMaterial({ color: 0x7a5a44, map: marsTexUri ? new THREE.TextureLoader().load(marsTexUri) : fallbackPlanet('#b45a33', () => Math.random() < 0.5 ? '150,80,45' : '210,140,90'), shininess: 6, specular: 0x331d12, emissive: 0x211009 });
     marsMesh = new THREE.Mesh(new THREE.SphereGeometry(cfg.RMARS / 1000, 128, 80), marsMat);
     marsMesh.name = 'mars';
     s.add(marsMesh);
@@ -7561,19 +7620,20 @@ G.world = (() => {
       s.add(burn); s.userData.landLight = burn;
       // Earth in the sky: ~2.6 deg across (real from the Moon is ~1.9 deg)
       const et = G.assets?.earthDay ? new THREE.TextureLoader().load(G.assets.earthDay) : fallbackEarth();
-      const earth = new THREE.Mesh(new THREE.SphereGeometry(55, 48, 32), new THREE.MeshPhongMaterial({ map: et, color: 0x9a9a9a, shininess: 4, specular: 0x111111 }));
+      const earth = new THREE.Mesh(new THREE.SphereGeometry(55, 48, 32), new THREE.MeshPhongMaterial({ map: et, color: 0xc4c4c4, shininess: 4, specular: 0x111111 }));
       earth.position.set(1000, 400, -2040); earth.name = 'earthSky';
       s.add(earth);
-      const rimE = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0x4d86ff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending }));
-      rimE.scale.setScalar(150); rimE.position.copy(earth.position); s.add(rimE);
+      const rimE = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0x4d86ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending }));
+      rimE.scale.setScalar(150); rimE.position.copy(earth.position); rimE.name = 'earthSkyGlow'; s.add(rimE);
+      s.userData.earthSky = earth; s.userData.earthSkyGlow = rimE;
     } else {
       s.background = new THREE.Color(0x000000);
       // martian gradient sky dome
       const sunDirM = new THREE.Vector3(2400, 1600, -2800).normalize();
       const dome = new THREE.Mesh(new THREE.SphereGeometry(30000, 32, 24), new THREE.ShaderMaterial({
-        uniforms: { sunDir: { value: sunDirM.clone() } },
+        uniforms: { sunDir: { value: sunDirM.clone() }, uDusk: { value: 0 } },
         vertexShader: `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-        fragmentShader: `varying vec3 vP; uniform vec3 sunDir;
+        fragmentShader: `varying vec3 vP; uniform vec3 sunDir; uniform float uDusk;
           void main(){ vec3 d=normalize(vP); float h=clamp(d.y,0.0,1.0);
             vec3 low=vec3(0.86,0.42,0.18), high=mix(vec3(0.56,0.30,0.16),vec3(0.42,0.32,0.30),pow(h,0.55));
             vec3 col=mix(low,high,pow(h,0.40));
@@ -7585,6 +7645,9 @@ G.world = (() => {
             col += vec3(1.00,0.72,0.46)*pow(sd,3.0)*0.05;
             float below=1.0-smoothstep(-0.06, 0.0, d.y);
             col = mix(col, vec3(0.58,0.32,0.19), below);
+            /* sunset epilogue: dim the dome, keep a warm band on the horizon */
+            col *= mix(1.0, 0.30, uDusk);
+            col += vec3(0.90,0.32,0.10) * uDusk * pow(max(0.0, 1.0-h), 5.0) * 0.8;
             gl_FragColor=vec4(col,1.0); }`,
         side: THREE.BackSide, depthWrite: false,
       }));
@@ -7603,11 +7666,13 @@ G.world = (() => {
       sun.shadow.camera.top = 900; sun.shadow.camera.bottom = -900;
       sun.shadow.camera.far = 6000; sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.5;
       s.add(sun, sun.target);
-      s.add(new THREE.AmbientLight(0x5a3a26, 0.55));
+      const ambM = new THREE.AmbientLight(0x5a3a26, 0.55); s.add(ambM);
       const mrim = new THREE.DirectionalLight(0x7fa4e8, 2.0); mrim.position.set(-2200, 500, 2600); s.add(mrim);
       /* landing-burn key light (same reason as the lunar scene) */
       const burn = new THREE.PointLight(0xff9550, 0, 1500, 2); burn.name = 'LandingBurnLight';
       s.add(burn); s.userData.landLight = burn;
+      s.userData.marsSun = sun; s.userData.marsAmb = ambM; s.userData.marsRim = mrim;
+      s.userData.marsDome = dome.material; s.userData.sunDir0 = sunDirM.clone();
       s.fog = new THREE.FogExp2(0x9a5c36, 3.0e-5);
       /* dust devil: a drifting translucent funnel (design easter egg) */
       const dd = new THREE.Group(); dd.name = 'DustDevil';
@@ -7720,6 +7785,7 @@ G.world = (() => {
     sunSprite.scale.setScalar(kind === 'moon' ? 222 : 150);
     sunSprite.material.color.setRGB(kind === 'moon' ? 4 : 2, kind === 'moon' ? 4 : 1.9, kind === 'moon' ? 3.8 : 1.7);
     s.add(sunSprite);
+    if (kind === 'mars') s.userData.sunSprite = sunSprite;
     s.userData.body = { radius: body, kind, ground };
     return s;
   }
@@ -7746,6 +7812,47 @@ G.world = (() => {
   };
 
   /* ---------- per-frame ---------- */
+  /* post-landing epilogue scenes promised by the design: Earthrise on the Moon,
+     sunset on Mars. Driven by the wall clock over ~6 s after touchdown. */
+  W.startEpilogue = function (kind) { W.epi = { kind, t0: performance.now(), dur: 5000 }; W.epiRuns = (W.epiRuns || 0) + 1; };
+  const _ec1 = new THREE.Color(0x9a5c36), _ec2 = new THREE.Color(0x2a1410);
+  function epilogueStep() {
+    const E = W.epi;
+    if (!E) return;
+    const p = U.clamp((performance.now() - E.t0) / E.dur, 0, 1), k = U.smooth(p);
+    if (E.kind === 'moon') {
+      /* the Earth clears the lunar horizon */
+      const sc = scenes.moon, e = sc.userData.earthSky, gl = sc.userData.earthSkyGlow;
+      const y = U.lerp(-320, 400, k);
+      if (e) e.position.y = y;
+      if (gl) gl.position.y = y;
+    } else {
+      const sc = scenes.mars, d0 = sc.userData.sunDir0;
+      if (d0 && sc.userData.marsDome) {
+        /* the sun sinks to the horizon: same azimuth, lower elevation */
+        const el0 = Math.asin(U.clamp(d0.y, -1, 1)), az = Math.atan2(d0.x, d0.z);
+        const el = U.lerp(el0, -0.06, k);
+        const dir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+        sc.userData.marsDome.uniforms.sunDir.value.copy(dir);
+        sc.userData.marsDome.uniforms.uDusk.value = k;
+        if (W._marsClouds && W._marsClouds.material.uniforms.sunDir) W._marsClouds.material.uniforms.sunDir.value.copy(dir);
+        if (sc.userData.marsSun) {
+          sc.userData.marsSun.position.copy(dir).multiplyScalar(4200);
+          sc.userData.marsSun.intensity = 3.4 * (1 - 0.95 * k);
+        }
+        if (sc.userData.marsAmb) sc.userData.marsAmb.intensity = 0.55 * (1 - 0.6 * k);
+        if (sc.userData.marsRim) sc.userData.marsRim.intensity = 2.0 * (1 - 0.75 * k);
+        if (sc.userData.sunSprite) {
+          sc.userData.sunSprite.position.copy(dir).multiplyScalar(24000);
+          sc.userData.sunSprite.material.color.setRGB(2 * (1 - 0.25 * k), 1.9 * (1 - 0.55 * k), 1.7 * (1 - 0.8 * k));
+        }
+        if (sc.fog) sc.fog.color.lerpColors(_ec1, _ec2, k);
+        if (sc.userData.landLight) sc.userData.landLight.intensity = 0;
+      }
+    }
+    if (p >= 1) W.epi = null;
+  }
+
   W.update = function (metSec) {
     const m = G.mission, phase = m.phase, frame = m.viewFrame || 'geo';
     const date = new Date(G.launchRealTime + metSec * 1000);
@@ -7834,6 +7941,7 @@ G.world = (() => {
         });
       }
     }
+    epilogueStep();
   };
   return W;
 })();
@@ -9152,8 +9260,58 @@ G.rocket = (() => {
     }
   })();
 
+  /* Fallback vehicle when rocket_stack.glb cannot be loaded/parsed (the design
+     contract: "procedural backup model when no GLB"). Authored in METRES, Y-up,
+     engine exit plane at y=0, with the node names the engine looks up
+     (Ship_01 for staging, ShipTileSeams_01 for the belly axis). */
+  function proceduralStack() {
+    const g = new THREE.Group(); g.name = 'ProceduralStack';
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.85, roughness: 0.36 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2d31, metalness: 0.6, roughness: 0.6 });
+    const tile = new THREE.MeshStandardMaterial({ color: 0x17191c, metalness: 0.15, roughness: 0.85 });
+    const add = (parent, geo, mat, x, y, z, name) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+      if (name) m.name = name; parent.add(m); return m;
+    };
+    /* Super Heavy: 9 m barrel, 71 m tall */
+    add(g, new THREE.CylinderGeometry(4.5, 4.5, 71, 32, 1, true), steel, 0, 35.5, 0, 'StackBoosterSkin_01');
+    add(g, new THREE.CylinderGeometry(4.5, 4.5, 3, 32, 1, true), dark, 0, 1.5, 0);
+    add(g, new THREE.CylinderGeometry(4.5, 4.5, 4, 32, 1, true), steel, 0, 69, 0);
+    for (let i = 0; i < 4; i++) {   // four grid fins at 90 deg
+      const a = i / 4 * Math.PI * 2 + Math.PI / 4;
+      const fin = add(g, new THREE.BoxGeometry(2.6, 4.2, 0.35), dark, Math.cos(a) * 5.2, 64, Math.sin(a) * 5.2, 'GridFin_' + i);
+      fin.rotation.y = -a;
+    }
+    for (let i = 0; i < 13; i++) {  // engine bells (visual only)
+      const a = i / 13 * Math.PI * 2, r = i < 3 ? 1.0 : 2.3;
+      add(g, new THREE.ConeGeometry(0.45, 1.6, 10), dark, Math.cos(a) * r, 0.8, Math.sin(a) * r).rotation.x = Math.PI;
+    }
+    /* Ship (50 m incl. nose) as its own node: splitStage/setShip move it independently */
+    const ship = new THREE.Group(); ship.name = 'Ship_01'; ship.position.y = 71; g.add(ship);
+    add(ship, new THREE.CylinderGeometry(4.5, 4.5, 38, 32, 1, true), steel, 0, 19, 0, 'ShipSkin_01');
+    add(ship, new THREE.CylinderGeometry(3.4, 4.5, 6, 32, 1, true), steel, 0, 41, 0);
+    add(ship, new THREE.ConeGeometry(3.4, 6, 32), steel, 0, 47, 0);
+    /* heat-shield tiles on +X (the belly side), with the seam node that sets bellyAxis */
+    add(ship, new THREE.CylinderGeometry(4.52, 4.52, 36, 24, 1, true, 0, Math.PI), tile, 0, 20, 0);
+    const seams = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 4), tile);
+    seams.name = 'ShipTileSeams_01'; seams.position.set(4.6, 20, 0); ship.add(seams);
+    for (const [z, y, h, w] of [[4.6, 8, 7, 3.2], [-4.6, 8, 7, 3.2], [3.6, 40, 5, 2.4], [-3.6, 40, 5, 2.4]]) {
+      const fl = add(ship, new THREE.BoxGeometry(0.4, h, w), tile, 4.4, y, z);
+      fl.rotation.y = z > 0 ? 0.5 : -0.5;
+    }
+    return g;
+  }
+
   async function load() {
-    stackGLB = await G.loadGLB('rocket_stack');
+    try {
+      if (location.search.includes('noglb')) throw new Error('GLB disabled by ?noglb');
+      stackGLB = await G.loadGLB('rocket_stack');
+    } catch (e) {
+      /* a broken/absent GLB must not kill the game: fly the procedural stand-in */
+      console.warn('vehicle GLB unavailable - using the procedural fallback:', e && e.message || e);
+      stackGLB = { scene: proceduralStack() };
+      R.fallback = true;
+    }
     // belly direction: center of ShipTileSeams verts vs axis
     try {
       const skel = stackGLB.scene;
@@ -9601,15 +9759,19 @@ G.fx = (() => {
       bGroup.add(p); wrap.shPlumes.push(p);
     });
     wrap.model.add(bGroup);
-    const ship = bGroup; // ship group attaches to Ship_01 below
+    /* Ship_01 lives under the GLB's millimetre root (a baked 0.001). The ship FX
+       group must undo whatever scale hierarchy the model has, so that inside it
+       one unit is one metre - for the shipped GLB and for the procedural fallback
+       alike. (Hard-coding 1000 left the fallback 1000x off.) */
+    wrap.root.updateMatrixWorld(true);
+    const rootS = wrap.root.getWorldScale(new THREE.Vector3()).x;
+    let shipFx = null;
     wrap.model.traverse(o => {
       if (o.name === 'Ship_01') {
         const sg = new THREE.Group(); sg.name = 'plumes_ship';
-        /* Ship_01 lives in the GLB's millimetre space (its root node carries a
-           baked 0.001): without this the ship plumes/plasma were 1000x too small
-           (a 0.5 mm flame instead of a 50 m one). Scale the FX group back to
-           metres so it matches the booster plumes, which hang off the model root. */
-        sg.scale.setScalar(1000);
+        const shipS = o.getWorldScale(new THREE.Vector3()).x;
+        sg.scale.setScalar(shipS > 0 ? rootS / shipS : 1);
+        shipFx = sg;
         wrap.shipPlumes = [];
         anchors.shipSL.forEach((a, i) => {
           const p = plumeMesh(0.6, 40 + i); p.position.set(a.x, a.y - 0.1, a.z);
@@ -9639,9 +9801,8 @@ G.fx = (() => {
     glowSH.scale.setScalar(40); glowSH.position.y = 3;
     wrap.model.add(glowSH); wrap.glowSH = glowSH;
     const glowShip = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffa860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    /* Ship_01 is millimetre space: 30 m glow = 30,000 mm, 0.5 m above the engine plane */
-    wrap.model.traverse(o => { if (o.name === 'Ship_01') { glowShip.position.y = 500; o.add(glowShip); } });
-    glowShip.scale.setScalar(30000); wrap.glowShip = glowShip;
+    if (shipFx) { glowShip.position.y = 0.5; glowShip.scale.setScalar(30); shipFx.add(glowShip); }
+    wrap.glowShip = glowShip;
   }
 
   function updatePlumes(wrap, dt) {
@@ -9697,6 +9858,8 @@ G.fx = (() => {
    ============================================================ */
 G.cams = (() => {
   const U = G.util;
+  /* honour the OS reduced-motion setting for the 3D shake (CSS covers the HUD) */
+  const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let mode = 'pad';
   let trauma = 0, yawOff = 0, pitchOff = 0, zoom = 1, dragging = false;
   let lastDrag = 0, px = 0, py = 0;
@@ -9889,14 +10052,14 @@ G.cams = (() => {
 
       /* shake */
       trauma = Math.max(0, trauma - dt * 0.75);
-      const s = trauma * trauma;
+      const s = trauma * trauma * (REDUCED ? 0.15 : 1);
       const unit = scale === 1 ? 0.34 : 0.00016 * dist;
       const sx = Math.sin(t * 37.1) * 0.6 + Math.sin(t * 61.7) * 0.4;
       const sy = Math.sin(t * 44.3) * 0.6 + Math.sin(t * 53.9) * 0.4;
       const sz = Math.sin(t * 29.7) * 0.5 + Math.sin(t * 71.3) * 0.3;
       /* engine rumble micro-shake while thrusting in cockpit */
       let rumble = 0;
-      if (mode === 'cockpit' && G.mission.burningNow) rumble = 0.06 * (scale === 1 ? 1 : 0.0006 * dist * 4);
+      if (mode === 'cockpit' && G.mission.burningNow) rumble = 0.06 * (scale === 1 ? 1 : 0.0006 * dist * 4) * (REDUCED ? 0.2 : 1);
       cam.position.copy(camPos);
       if (unit > 0) {
         cam.position.x += (sx * s * unit) + Math.sin(t * 83) * rumble * 0.5;
@@ -10672,7 +10835,8 @@ G.mission = (() => {
           const tang = new THREE.Vector3(-Math.sin(lamD) * u.x + Math.cos(lamD) * w.x,
             -Math.sin(lamD) * u.y + Math.cos(lamD) * w.y, -Math.sin(lamD) * u.z + Math.cos(lamD) * w.z).normalize();
           const nose = tang.lerp(dir.clone(), fk);
-          M.view.quat.copy(G.rocket.attitude(nose.normalize(),
+          /* nose is built in the ecliptic frame: map it into the scene */
+          M.view.quat.copy(G.rocket.attitude(G.eclToScene(nose.normalize()),
             new THREE.Vector3(-Math.cos(lm), 0, Math.sin(lm))));
           G.rocket.setShip(px / 1000, pz / 1000, -py / 1000, M.view.quat);
           M.view.len = 0.122; M.view.scaleUnits = 1000;
@@ -10791,9 +10955,11 @@ G.mission = (() => {
     }
     /* hints must be set BEFORE the camera consumes them, not one frame late */
     M.viewHint.burn = M.burningNow;
-    /* coast & orbit beats: put the planet behind the vehicle so the ship reads as a silhouette */
+    /* coast & orbit beats: put the planet behind the vehicle so the ship reads as a silhouette.
+       Ascent/hot staging run in the space scene too (from 42 km on) and had no planet in frame. */
     M.viewHint.viewBias = (M.phase === 'parking' || M.phase === 'tliCoast' || M.phase === 'lunarOrbit' ||
       M.phase === 'heliCruise' || M.phase === 'marsApproach' || M.phase === 'moonDescent' ||
+      M.phase === 'ascent' || M.phase === 'hotstage' ||
       M.phase === 'burn') ? 'planet' : '';
     M.viewHint.dist = M.phase === 'moonDescent'
       ? (G.world.active === 'space' ? 6 : 0.45)
@@ -10831,7 +10997,7 @@ G.mission = (() => {
     if (!(dtSep >= 0 && dtSep < 26 && M.viewFrame === 'geo' && !M.present)) { w.root.visible = false; return; }
     w.root.visible = true;
     const k = U.smooth(U.clamp(dtSep / 26, 0, 1));
-    const fwd = new THREE.Vector3(-Math.sin(lam), 0, Math.cos(lam));
+    const fwd = new THREE.Vector3(-Math.sin(lam), 0, -Math.cos(lam));   // scene-space prograde
     const p = new THREE.Vector3(px, 0, pz).addScaledVector(fwd, -(0.08 + k * 2.2));
     p.y -= 0.05 + k * k * 1.2;
     w.root.position.copy(p);
@@ -10847,7 +11013,8 @@ G.mission = (() => {
     V.pos.set(xm / UN, zm / UN, -ym / UN);
     V.downAz = lam + Math.PI / 2;
     V.posKm = Math.hypot(xm, ym) / 1000;
-    const tang = tang3 ? tang3.clone().normalize() : new THREE.Vector3(-Math.sin(lam), 0, Math.cos(lam));
+    /* tang3 is a SCENE-space velocity direction (callers map ecliptic vectors) */
+    const tang = tang3 ? tang3.clone().normalize() : new THREE.Vector3(-Math.sin(lam), 0, -Math.cos(lam));
     const bW = belly || new THREE.Vector3(0, 1, 0);
     V.quat.copy(G.rocket.attitude(tang, bW));
     G.rocket.setStack(xm / UN, zm / UN, -ym / UN, V.quat);
@@ -10867,8 +11034,9 @@ G.mission = (() => {
     const u = M.plane.u, w = M.plane.w;
     const cl = Math.cos(lam), sl = Math.sin(lam);
     const px = (cl * u.x + sl * w.x) * M.orb.r, py = (cl * u.y + sl * w.y) * M.orb.r, pz = (cl * u.z + sl * w.z) * M.orb.r;
-    const tang = new THREE.Vector3(-sl * u.x + cl * w.x, -sl * u.y + cl * w.y, -sl * u.z + cl * w.z);
-    setSpaceOrbitPose(px, py, lam, vCirc, undefined, pz, tang);
+    /* tangent in the ecliptic frame, then into the scene's (x, z, -y) frame */
+    const tangE = new THREE.Vector3(-sl * u.x + cl * w.x, -sl * u.y + cl * w.y, -sl * u.z + cl * w.z);
+    setSpaceOrbitPose(px, py, lam, vCirc, undefined, pz, G.eclToScene(tangE));
     M.T.alt = M.orb.alt; M.T.vel = vCirc; M.T.a = M.orb.r; M.T.e = 0; M.T.vvel = 0;
     if (!M.burn) M.T.accel = 0;                     // free fall between burns
     M.T.c3 = (vCirc * vCirc - 2 * MU / M.orb.r) / 1e6;   // km²/s² (= -mu/r for a circular orbit)
@@ -10886,7 +11054,7 @@ G.mission = (() => {
     const px = u.x * st.x + w.x * st.y, py = u.y * st.x + w.y * st.y, pz = u.z * st.x + w.z * st.y;
     const vx = u.x * st.vx + w.x * st.vy, vy = u.y * st.vx + w.y * st.vy, vz = u.z * st.vx + w.z * st.vy;
     const rm = Math.hypot(px, py, pz), v = Math.hypot(vx, vy, vz);
-    setSpaceOrbitPose(px, py, Math.atan2(py, px), v, undefined, pz);
+    setSpaceOrbitPose(px, py, Math.atan2(py, px), v, undefined, pz, G.eclToScene(new THREE.Vector3(vx, vy, vz)));
     M.T.alt = rm - RE; M.T.vel = v; M.T.dr = Math.atan2(py, px) * RE;
     M.T.vvel = (px * vx + py * vy + pz * vz) / rm;
     M.T.a = tr.a; M.T.e = tr.e;
@@ -10963,7 +11131,10 @@ G.mission = (() => {
     const u = M.tli3 ? M.tli3.u : new THREE.Vector3(1, 0, 0);
     const w = M.tli3 ? M.tli3.w : new THREE.Vector3(0, 1, 0);
     const co = Math.cos(lam) * o.r, si = Math.sin(lam) * o.r;
-    setSpaceOrbitPose(mp.x + u.x * co + w.x * si, mp.y + u.y * co + w.y * si, lam, vL, undefined, mp.z + u.z * co + w.z * si);
+    /* prograde tangent in the ecliptic frame, mapped into the scene */
+    const tangE = new THREE.Vector3(-Math.sin(lam) * u.x + Math.cos(lam) * w.x,
+      -Math.sin(lam) * u.y + Math.cos(lam) * w.y, -Math.sin(lam) * u.z + Math.cos(lam) * w.z);
+    setSpaceOrbitPose(mp.x + u.x * co + w.x * si, mp.y + u.y * co + w.y * si, lam, vL, undefined, mp.z + u.z * co + w.z * si, G.eclToScene(tangE));
     /* camera on the outward side of the Moon (the inherited azimuth could point through it) */
     const ms0 = new THREE.Vector3(mp.x, mp.z, -mp.y).divideScalar(1000);
     M.view.downAz = Math.atan2(M.view.pos.x - ms0.x, M.view.pos.z - ms0.z);
@@ -11020,8 +11191,8 @@ G.mission = (() => {
     const rm = RE + A.h;
     const lam = (M.lam0 || 0.9) + A.s / RE;
     const u = M.plane.u, w = M.plane.w, cl = Math.cos(lam), sl = Math.sin(lam);
-    const tang = new THREE.Vector3(-sl * u.x + cl * w.x, -sl * u.y + cl * w.y, -sl * u.z + cl * w.z);
-    setSpaceOrbitPose((cl * u.x + sl * w.x) * rm, (cl * u.y + sl * w.y) * rm, lam, A.v, undefined, (cl * u.z + sl * w.z) * rm, tang);
+    const tangE = new THREE.Vector3(-sl * u.x + cl * w.x, -sl * u.y + cl * w.y, -sl * u.z + cl * w.z);
+    setSpaceOrbitPose((cl * u.x + sl * w.x) * rm, (cl * u.y + sl * w.y) * rm, lam, A.v, undefined, (cl * u.z + sl * w.z) * rm, G.eclToScene(tangE));
   }
   function stackPosePadIdle() {
     const V = M.view;
@@ -11110,6 +11281,9 @@ G.mission = (() => {
     if (epiKind === 'moon' || epiKind === 'mars') {
       const kind = epiKind;
       const y = groundY(kind);
+      /* epilogue scene (Earthrise / Mars sunset) plays after a short hero beat,
+         then the summary panel opens once it has finished */
+      setTimeout(() => { if (G.world.startEpilogue) G.world.startEpilogue(kind); }, 3000);
       /* hero 3/4 pose: lander low-left third, sky and (Moon) Earth in the upper frame.
          The camera sits on the anti-sun side for a rim-lit silhouette, but the belly
          (black thermal tiles) must face AWAY from it or the ship is black-on-black. */
@@ -11155,7 +11329,8 @@ G.mission = (() => {
       utcStart: M.launchUTC().toUTCString(),
       utcNow: new Date(launchRT + M.met * 1000).toUTCString(),
     };
-    setTimeout(() => G.hud.showEnd(M.summary), 6000);
+    /* hero (0-3 s) → epilogue scene (3-9 s) → summary */
+    setTimeout(() => G.hud.showEnd(M.summary), 10000);
   };
 
   schedAscent();
@@ -11175,7 +11350,7 @@ G.mission = (() => {
 G.hud = (() => {
   const U = G.util, cfg = G.cfg, M = () => G.mission;
   const $ = id => document.getElementById(id);
-  let route = 'moon', lastLogSeq = 0, capKey = '', warpBtns = [], viewBtns = [];
+  let route = 'moon', lastLogSeq = 0, capKey = '', warpBtns = [], viewBtns = [], helpOpener = null;
   const fmtW = w => w >= 1e6 ? (w / 1e6) + 'M' : w >= 1000 ? (w / 1000) + 'K' : '' + w;
   const H = { get route() { return route; } };
 
@@ -11242,14 +11417,20 @@ G.hud = (() => {
     const toggleHelp = on => {
       const h = $('help');
       const show = on === undefined ? !h.classList.contains('on') : on;
+      if (show && !h.classList.contains('on')) helpOpener = document.activeElement;
       h.classList.toggle('on', show);
       if (show) $('btn-help-close').focus();
+      else if (helpOpener && helpOpener.focus) { helpOpener.focus(); helpOpener = null; }
     };
     H.toggleHelp = toggleHelp;
     $('btn-help').onclick = () => toggleHelp();
     $('btn-help2').onclick = () => toggleHelp();
     $('btn-help-close').onclick = () => toggleHelp(false);
     $('help').onclick = e => { if (e.target.id === 'help') toggleHelp(false); };
+    /* one focusable control in the dialog: keep Tab inside it */
+    $('help').addEventListener('keydown', e => {
+      if (e.key === 'Tab') { e.preventDefault(); $('btn-help-close').focus(); }
+    });
     $('btn-restart').onclick = () => location.reload();
     $('btn-replay').onclick = () => location.reload();
     $('btn-log').onclick = () => G.main.saveLog();
@@ -11307,9 +11488,14 @@ G.hud = (() => {
       G.world.switchTo('pad', 0.3, 60000, false);
     };
     /* site clock */
+    let siteFmt = null;
+    try {
+      siteFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    } catch (e) { }
     setInterval(() => {
-      const t = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date());
-      $('sitclock').textContent = 'STARBASE LOCAL ' + t + ' CT';
+      let t = '';
+      try { t = siteFmt ? siteFmt.format(new Date()) : new Date().toLocaleTimeString(); } catch (e) { }
+      $('sitclock').textContent = t ? 'STARBASE LOCAL ' + t + ' CT' : 'STARBASE';
     }, 1000);
     /* build warp UI defaults */
     $('met').textContent = 'T+00:00:00';
@@ -11440,6 +11626,7 @@ G.hud = (() => {
     /* progress */
     const f = phaseFrac();
     $('prog').firstElementChild.style.width = (f * 100).toFixed(1) + '%';
+    $('prog').setAttribute('aria-valuenow', Math.round(f * 100));
     $('prog-label').textContent = 'PHASE ' + (pi + 1) + '/' + pN + ' · ' + label;
     /* viewbtn on-state */
     viewBtns.forEach(b => b.classList.toggle('on', b.dataset.view === G.cams.mode));
@@ -11588,6 +11775,7 @@ G.hud = (() => {
       'DEPARTED ' + s.utcStart + '<br>ARRIVED ' + s.utcNow + '<br>' +
       'SUPER HEAVY RECOVERED · MECHAZILLA CATCH ✓';
     $('end-screen').style.display = 'flex';
+    $('btn-replay').focus();
   };
   return H;
 })();
@@ -11875,7 +12063,7 @@ G.main = (() => {
         await stepUntil('marsLanding', 30000); await vprobe('marsLanding');
         await stepUntil('marsLanded', 30000); await vprobe('marsLanded');
       }
-      await sleep(9000);                                    // end-screen shows 6s after touchdown
+      await sleep(13000);                                    // end-screen shows 13 s after touchdown (hero + epilogue)
       await vprobe('endscreen');
     };
 
@@ -12067,6 +12255,9 @@ G.main = (() => {
         aFrame('moon-landed-frame', 35, 250);
         ay('moon-touchdown', !!m().desc && m().desc.y === 0 && Math.hypot(m().desc.vx, m().desc.vy) < 5,
           m().desc ? Math.round(Math.hypot(m().desc.vx, m().desc.vy)) + ' m/s' : 'no desc');
+        await sleep(11000);                        // epilogue 3-8 s, summary at 10 s
+        ay('epilogue', (G.world.epiRuns || 0) > 0, 'runs ' + (G.world.epiRuns || 0));
+        ay('end-screen', getComputedStyle($('end-screen')).display === 'flex', $('end-title').textContent);
       } else {
         await until('marsApproach');
         /* at the SOI the planet is still a distant dot; check the frame deeper in */
@@ -12078,6 +12269,9 @@ G.main = (() => {
         aFrame('mars-landed-frame', 35, 250);
         ay('mars-touchdown', !!m().desc && m().desc.y === 0 && Math.hypot(m().desc.vx, m().desc.vy) < 5,
           m().desc ? Math.round(Math.hypot(m().desc.vx, m().desc.vy)) + ' m/s' : 'no desc');
+        await sleep(11000);                        // epilogue 3-8 s, summary at 10 s
+        ay('epilogue', (G.world.epiRuns || 0) > 0, 'runs ' + (G.world.epiRuns || 0));
+        ay('end-screen', getComputedStyle($('end-screen')).display === 'flex', $('end-title').textContent);
         const hel = m().helio, tA = m().arriveT;
         if (hel) {
           const s2 = G.kepler.propagate(hel, tA);
