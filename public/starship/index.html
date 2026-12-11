@@ -271,6 +271,7 @@
         <b>M</b><span>mute</span>
         <b>R</b><span>reset camera</span>
         <b>P</b><span>save frame</span>
+        <b>H / ?</b><span>controls help</span>
         <b>TAP SCREEN</b><span>show / hide HUD</span>
       </div>
       <button id="btn-help-close">CLOSE</button>
@@ -7554,6 +7555,10 @@ G.world = (() => {
       /* camera-side fill: the hero pose looks toward the sun, so without this the
          lander is a black silhouette on a black sky and contributes no pixels */
       const mrim = new THREE.DirectionalLight(0xa8c4ff, 2.8); mrim.position.set(-1300, 260, 1500); s.add(mrim);
+      /* landing-burn key light: from the ground the ship's underside faces away
+         from the sun, so the powered descent was a black frame without it */
+      const burn = new THREE.PointLight(0xffb070, 0, 1500, 2); burn.name = 'LandingBurnLight';
+      s.add(burn); s.userData.landLight = burn;
       // Earth in the sky: ~2.6 deg across (real from the Moon is ~1.9 deg)
       const et = G.assets?.earthDay ? new THREE.TextureLoader().load(G.assets.earthDay) : fallbackEarth();
       const earth = new THREE.Mesh(new THREE.SphereGeometry(55, 48, 32), new THREE.MeshPhongMaterial({ map: et, color: 0x9a9a9a, shininess: 4, specular: 0x111111 }));
@@ -7600,6 +7605,9 @@ G.world = (() => {
       s.add(sun, sun.target);
       s.add(new THREE.AmbientLight(0x5a3a26, 0.55));
       const mrim = new THREE.DirectionalLight(0x7fa4e8, 2.0); mrim.position.set(-2200, 500, 2600); s.add(mrim);
+      /* landing-burn key light (same reason as the lunar scene) */
+      const burn = new THREE.PointLight(0xff9550, 0, 1500, 2); burn.name = 'LandingBurnLight';
+      s.add(burn); s.userData.landLight = burn;
       s.fog = new THREE.FogExp2(0x9a5c36, 3.0e-5);
       /* dust devil: a drifting translucent funnel (design easter egg) */
       const dd = new THREE.Group(); dd.name = 'DustDevil';
@@ -9789,6 +9797,13 @@ G.cams = (() => {
         const alt = Math.max(0, M.altM);
         const rise = U.sstep(0, 2600, alt);
         const padLook = new THREE.Vector3(0, G.rocket.deckY + 45 + rise * alt * 0.9, 0);
+        /* Mechazilla catch cut: the booster starts ~300 m up, outside this wide
+           shot. At ground-level alt (the cut reports 0) tilt the look after it,
+           smoothly, so the descent is on screen from the start. */
+        if (alt < 1 && M.pos && M.pos.y > 100) {
+          const k = U.sstep(100, 180, M.pos.y);
+          padLook.y = U.lerp(padLook.y, M.pos.y, k);
+        }
         if (G.world.active !== 'pad') padLook.set(0, (G.rocket.deckY + 45 + rise * alt * 0.9) / 1000, 0);   // space scene is km-scaled
         wantLook = padLook;
         wantPos = new THREE.Vector3(118 + rise * 26, 26 + rise * 40, 148);
@@ -10406,7 +10421,6 @@ G.mission = (() => {
         /* the arrival chain was registered from the pre-burn nominal estimate */
         const dArr = M.arriveT - oldArr;
         if (Math.abs(dArr) > 1) for (const ev of sched) if (!ev.done && ev.t >= oldArr - 86400) ev.t += dArr;
-        G.world.switchTo('space', 0.05, 4.0e5, false);
         M.helio = G.kepler.elements(Math.cos(M.depLam) * r1, Math.sin(M.depLam) * r1,
           -Math.sin(M.depLam) * 29780, Math.cos(M.depLam) * 29780, cfg.MU_S);
         M.helio.a = (r1 + r2) / 2;
@@ -10418,7 +10432,8 @@ G.mission = (() => {
            out of plane so the aphelion meets Mars's real z */
         const pmArr = G.planetPos(new Date(launchRT + (M.met + Tcoast) * 1000), 'mars');
         M.helioTilt = { zArr: pmArr.z, depLam: M.depLam };
-        G.world.switchTo('space', 0.02, 4.4e5, false);
+        /* far plane must reach the star shell (5.5e5) or the helio sky loses its stars */
+        G.world.switchTo('space', 0.02, 6.0e5, false);
         M.buildPlannedLine();
         G.cams.snap();
         M.warpCapPhase();
@@ -10551,6 +10566,13 @@ G.mission = (() => {
         G.rocket.wrappers[kind].root.visible = false;
         G.rocket.setShip(0, y, 0, V.quat);
       } else G.rocket.setStack(0, y, 0, V.quat);
+      /* landing-burn light under the engines: from the ground the ship's
+         underside is in its own shadow, so this is what makes the descent read */
+      const ll = G.world.scenes[kind].userData.landLight;
+      if (ll) {
+        ll.position.set(0, y - 8, 0);
+        ll.intensity = Math.max(0, S.shipLevel) * (kind === 'moon' ? 9 : 7);
+      }
       V.scaleUnits = 1; V.len = 122;
     }
     V.len = M.viewFrame === 'helio' ? 400 : (G.world.active === 'space' ? 0.122 : 122);
@@ -10655,8 +10677,13 @@ G.mission = (() => {
           G.rocket.setShip(px / 1000, pz / 1000, -py / 1000, M.view.quat);
           M.view.len = 0.122; M.view.scaleUnits = 1000;
         } else {
-          /* fixed ground camera watching the ship come down */
-          M.view.groundCam = _gc.set(150, _gyCache + 6, 100);
+          /* fixed ground camera watching the ship come down: back off with
+             altitude so the terrain (not just black sky) frames the ship, and
+             stand on the sunlit side so the ground in view is front-lit */
+          const camD = U.clamp(h * 3, 220, 1200);
+          const cx = camD * 0.92, cz = -camD * 0.39;
+          const cy = G.world.dispAt && G.world.dispAt.moon ? G.world.dispAt.moon(cx, cz) : _gyCache;
+          M.view.groundCam = _gc.set(cx, cy + 6, cz);
           if (h < 500 && Math.random() < dt * 34) {
             G.fx.dust((Math.random() - .5) * 90, gyOf() + 2, (Math.random() - .5) * 90,
               { vx: (Math.random() - .5) * 130, vz: (Math.random() - .5) * 130, vy: 8 + Math.random() * 22, size: 2 + Math.random() * 5, grow: 0.5, life: 45, alpha: 0.35, grav: -1.62, drag: 0.02, col: [0.62, 0.62, 0.6] });
@@ -10728,6 +10755,7 @@ G.mission = (() => {
       }
       case 'marsLanding': {
         descendSim(dt);
+        S.plasma = Math.max(0, S.plasma - dt * 0.5);   // entry sheath burns off below the interface
         const h = Math.max(0, DESC.y);
         M.T.targetRange = h;
         S.shipMask.fill(1); S.shipLevel = DESC.active ? 0.8 : 0;
@@ -11982,6 +12010,15 @@ G.main = (() => {
       ay('launch-plane', isMars ? Math.abs(m().plane.incEq * 180 / Math.PI - 23.44) < 0.5
         : (m().plane.incEq * 180 / Math.PI > 15 && m().plane.incEq * 180 / Math.PI < 35),
         (m().plane.incEq * 180 / Math.PI).toFixed(1) + ' deg to equator');
+      /* the ship FX hang off Ship_01, which lives in the GLB's millimetre space:
+         their world scale must match the scene's (this was 1000x too small) */
+      const sw = G.rocket.wrappers.space;
+      if (sw && sw.shipPlumes && sw.shipPlumes.length) {
+        sw.root.updateMatrixWorld(true);
+        const fxS = sw.shipPlumes[0].getWorldScale(new THREE.Vector3()).x;
+        const scS = sw.root.getWorldScale(new THREE.Vector3()).x;
+        ay('ship-fx-scale', scS > 0 && Math.abs(fxS / scS - 1) < 0.01, (fxS / scS).toExponential(2) + ' of scene scale');
+      }
       const until = async (ph, maxF = 900000) => {
         let n = 0;
         while (m().phase !== ph && n < maxF) { m().setWarpIdx(9); MAIN.frame(0.05); n++; if (n % 500 === 0) await sleep(0); }
