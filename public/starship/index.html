@@ -9918,10 +9918,16 @@ G.fx = (() => {
     if (!sc) return null;
     let best = null, bd = 1e18;
     sc.traverse(o => {
-      if (o.isMesh && /earth|moon|mars/i.test(o.name || '')) {
-        const d = o.getWorldPosition ? o.getWorldPosition(new THREE.Vector3()).distanceTo(p) : 1e18;
-        if (d > 1 && d < bd) { bd = d; best = o.getWorldPosition(new THREE.Vector3()); }
-      }
+      if (!(o.isMesh && /earth|moon|mars/i.test(o.name || ''))) return;
+      /* planet-scale globes only. The pad's Moon billboard and the local
+         scenes' Earth-in-the-sky are a few tens of units across, and they used
+         to win this search right after liftoff - the chase camera then anchored
+         itself between the ship and the sky decoration and ended up hundreds of
+         metres UNDER the pad, looking up. */
+      const r = o.geometry && o.geometry.parameters ? o.geometry.parameters.radius : 0;
+      if (!(r > 1000)) return;
+      const d = o.getWorldPosition ? o.getWorldPosition(new THREE.Vector3()).distanceTo(p) : 1e18;
+      if (d > 1 && d < bd) { bd = d; best = o.getWorldPosition(new THREE.Vector3()); }
     });
     return best;
   }
@@ -10437,6 +10443,9 @@ G.mission = (() => {
     let dg = (pt - A.gam) * (1 - Math.exp(-dt * 1.6));
     A.gam = U.clamp(A.gam + dg, -0.05, Math.PI / 2);
     A.h += A.v * Math.sin(A.gam) * dt;
+    /* hold-down clamps: the ignition ramp starts below weight, so without this
+       the stack sank ~11 m into the launch mount during the first seconds */
+    if (!A.stageDone && A.h < 0) { A.h = 0; if (A.v < 0) A.v = 0; }
     A.s += (A.v * Math.cos(A.gam) / (1 + A.h / RE)) * dt;
     M.burningNow = T_ > 1e5;
     /* engine FX level */
