@@ -7396,9 +7396,11 @@ G.world = (() => {
       padLights.sunDisc.position.copy(sp); padLights.sunHalo.position.copy(sp);
       padLights.sunDisc.visible = padLights.sunHalo.visible = showSun;
       padLights.sunDisc.material.opacity = showSun ? U.lerp(0.8, 1.0, lowSun) : 0;
-      padLights.sunHalo.material.opacity = showSun ? U.lerp(0.22, 0.65, lowSun) : 0;
+      /* the corona used to be 450-950 units wide (7.8 deg at r=7000): a saturated
+         white ball 7x the real 0.53 deg disc. Keep it as a faint bloom ring. */
+      padLights.sunHalo.material.opacity = showSun ? U.lerp(0.05, 0.16, lowSun) : 0;
       padLights.sunHalo.material.color.setHSL(0.09 - 0.03 * lowSun, 0.8, 0.7);
-      padLights.sunHalo.scale.setScalar(U.lerp(450, 950, lowSun));
+      padLights.sunHalo.scale.setScalar(U.lerp(130, 240, lowSun));
     }
     const up = U.clamp(Math.sin(alt) * 2 + 0.05, 0, 1);
     const warm = U.sstep(14 * Math.PI / 180, 1 * Math.PI / 180, Math.max(alt, 0));
@@ -8013,6 +8015,15 @@ G.world = (() => {
           c.material.opacity = (0.12 + i * 0.03) * fade;
         });
       }
+    }
+    /* the pad sun is a sky sprite fixed 7 km from the ORIGIN: once the rocket
+       climbs tens of km it reads as a sun sinking below the horizon. The sky
+       shader and the water already treat it as a direction - keep the sprite at
+       infinity too by anchoring it to the camera. */
+    if (padLights.sunDisc) {
+      const sp = sunDirV.clone().multiplyScalar(7000).add(W.cam.position);
+      padLights.sunDisc.position.copy(sp);
+      padLights.sunHalo.position.copy(sp);
     }
     epilogueStep();
   };
@@ -8718,7 +8729,14 @@ G.pad = (() => {
     const cRnd = G.util.mulberry(909);
     for (let i = 0; i < 6; i++) {
       const op0 = 0.18 + cRnd() * 0.18;
-      const cm = new THREE.MeshBasicMaterial({ map: cTex, transparent: true, opacity: op0, depthWrite: false, side: THREE.DoubleSide, color: 0xfff0dc });
+      const cm = new THREE.MeshBasicMaterial({
+        alphaMap: cTex, transparent: true, opacity: op0, depthWrite: false, side: THREE.DoubleSide, color: 0xfff0dc,
+      });
+      /* the cloud map is a JPEG: no alpha channel. Without alphaMap the gaps between
+         clouds were drawn as opaque black slabs across the sky (the whole frame got
+         DARKER with the deck visible). Density (green) now drives the alpha, and the
+         map is NOT the colour (it is a density map, mean luma 71): the tint comes
+         from material.color, so the deck brightens the sky instead of graying it. */
       const m = new THREE.Mesh(new THREE.PlaneGeometry(2600 + cRnd() * 2800, 1400 + cRnd() * 1800), cm);
       m.rotation.x = -Math.PI / 2;
       m.position.set((cRnd() - 0.5) * 16000, 1800 + cRnd() * 1600, (cRnd() - 0.5) * 16000);
@@ -8726,6 +8744,26 @@ G.pad = (() => {
       m.name = 'PadCloud' + i;
       m.userData.spd = 1.2 + cRnd() * 1.6; m.userData.op0 = op0;
       scene.add(m); padClouds.push(m);
+    }
+    /* the cloud image is bright right up to its border (bottom row mean 0.81), so a
+       plane ended in a straight-edged sheet across the sky. Feather the alpha to zero
+       at the plane border once the image is decoded. */
+    if (G.assets?.earthClouds) {
+      const cImg = new Image();
+      cImg.onload = () => {
+        const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+        const cx = cv.getContext('2d'); cx.drawImage(cImg, 0, 0, 512, 256);
+        const d = cx.getImageData(0, 0, 512, 256);
+        for (let y = 0; y < 256; y++) for (let x = 0; x < 512; x++) {
+          const i = (y * 512 + x) * 4;
+          const k = Math.min(1, Math.min(x, 511 - x) / 40, Math.min(y, 255 - y) / 30);
+          d.data[i + 1] = Math.round(d.data[i + 1] * k * k * (3 - 2 * k));
+        }
+        cx.putImageData(d, 0, 0);
+        const ft = new THREE.CanvasTexture(cv);
+        for (const c of padClouds) { c.material.alphaMap = ft; c.material.needsUpdate = true; }
+      };
+      cImg.src = G.assets.earthClouds;
     }
 
     /* ---- sea-bird flock: living detail over the coastal plain ---- */
