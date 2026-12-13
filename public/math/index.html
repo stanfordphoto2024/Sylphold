@@ -133479,7 +133479,13 @@ box.appendChild(h('div', { class: 'grow' }));
 box.appendChild(h('button', {
 class: 'iconbtn', type: 'button', title: 'read the question again', 'aria-label': 'Read the question aloud',
 html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 9.5v5a.5.5 0 0 0 .5.5H8l4.5 3.6a.5.5 0 0 0 .8-.4V5.8a.5.5 0 0 0-.8-.4L8 9H4.5a.5.5 0 0 0-.5.5z" fill="currentColor"/><path d="M16 8.6a4.6 4.6 0 0 1 0 6.8M18.4 6a8 8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-on: { click: function () { if (!speechOn()) { toast('Reading aloud is switched off in Report → Settings'); return; } speak(speechText(S.item), 'read'); } }
+on: {
+click: function () {
+if (!speechOn()) { toast('Reading aloud is switched off in Report → Settings'); return; }
+if (VOICE.saying) return;
+speak(speechText(S.item), 'read');
+}
+}
 }));
 } else {
 var wrong = S.lastRec && !S.lastRec.ok;
@@ -135087,7 +135093,7 @@ resampled: 0, outRate: 0,
 
 warm: { ahead: 0, predicted: 0, made: 0, stored: 0, hits: 0, live: 0, evict: 0 }
 };
-var AC = null, PLAYER = null;                                     
+var VOICE = root.__mathpathVoice || (root.__mathpathVoice = { ac: null, player: null, token: 0, saying: false });
 
 
 var PCACHE = {}, PKEYS = [], PCAP = 60, PWARM = [], PWARMING = false, PCAP_PHONE = 40;
@@ -135112,14 +135118,14 @@ warmSoon();
 }
 function warmSoon() {
 if (!PWARM.length || PWARMING) return;
-if (PLAYER) { setTimeout(warmDrain, 700); return; }        
+if (VOICE.player) { setTimeout(warmDrain, 700); return; }
 if (win.requestIdleCallback) { try { win.requestIdleCallback(warmDrain, { timeout: 1200 }); return; } catch (e) { } }
 setTimeout(warmDrain, 250);
 }
 
 function warmDrain() {
 if (PWARMING || !PWARM.length) return;
-if (PLAYER) { setTimeout(warmDrain, 700); return; }
+if (VOICE.player) { setTimeout(warmDrain, 700); return; }
 if (!NEURAL.tts || NEURAL.st !== 'ready' || !speechOn()) return;
 var g = null;
 while (PWARM.length) { g = PWARM.shift(); if (!PCACHE[pcmKey(g)]) break; g = null; }
@@ -135166,7 +135172,6 @@ function pcmCopy(o) { var out = {}, k; for (k in o) if (Object.prototype.hasOwnP
 function pcmStats() { return { entries: PKEYS.length, cap: pcmCap(), queued: PWARM.length, busy: PWARMING }; }
 var IMPORTER = null;
 try { IMPORTER = new Function('u', 'return import(u)'); } catch (e) { IMPORTER = null; }
-var SAY_TOKEN = 0;                    
 
 var SAYSYM = {
 '<': 'less than', '>': 'greater than', '=': 'equal to', '≤': 'less than or equal to',
@@ -135189,13 +135194,13 @@ neural: STATS.neural, ms: STATS.ms, rtf: STATS.rtf, resampled: STATS.resampled, 
 warm: pcmCopy(STATS.warm), cache: pcmStats(),
 samples: STATS.samples, last: STATS.last, state: NEURAL.st,
 
-playing: !!PLAYER,
+playing: !!VOICE.player,
 
 peak: STATS.peak, clipped: STATS.clipped, bad: STATS.bad, spikes: STATS.spikes,
 edge: STATS.edge,
 build: NEURAL.dev ? NEURAL.dev + '/' + NEURAL.dtype : '',
 
-audio: (AC && AC.state) || 'none'
+audio: (VOICE.ac && VOICE.ac.state) || 'none'
 };
 }
 function voiceStatus() {
@@ -135209,20 +135214,21 @@ return 'Starting the neural voice…';
 }
 
 function hush() {
-try { if (PLAYER) { PLAYER.stop(); PLAYER.disconnect(); } } catch (e) { }
-PLAYER = null;
+try { if (VOICE.player) { VOICE.player.stop(); VOICE.player.disconnect(); } } catch (e) { }
+VOICE.player = null;
+VOICE.saying = false;
 try { if (win.speechSynthesis) win.speechSynthesis.cancel(); } catch (e) { }
 }
-function stopSpeech() { SAY_TOKEN++; hush(); }
+function stopSpeech() { VOICE.token++; hush(); }
 
 
 function audioCtx() {
 
-if (AC) { try { if (AC.state === 'suspended' && AC.resume) AC.resume(); } catch (e) {} return AC; }
+if (VOICE.ac) { try { if (VOICE.ac.state === 'suspended' && VOICE.ac.resume) VOICE.ac.resume(); } catch (e) {} return VOICE.ac; }
 var C = win.AudioContext || win.webkitAudioContext;
 if (!C) return null;
-try { AC = new C(); } catch (e) { AC = null; }
-return AC;
+try { VOICE.ac = new C(); } catch (e) { VOICE.ac = null; }
+return VOICE.ac;
 }
 
 var NEURAL_TRIES = ['phonon'];
@@ -135393,8 +135399,8 @@ src.connect(g); g.connect(ac.destination);
 if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }
 STATS.neural++;
 STATS.samples += f.length;                 
-PLAYER = src;
-src.onended = function () { if (PLAYER === src) PLAYER = null; };
+VOICE.player = src;
+src.onended = function () { if (VOICE.player === src) VOICE.player = null; };
 try { src.start(0); } catch (e) { return false; }
 return true;
 }
@@ -135523,7 +135529,7 @@ if (NEURAL.st !== 'ready' || !NEURAL.tts) {
 if (NEURAL.st === 'off') loadNeural();        
 return;                                       
 }
-var token = ++SAY_TOKEN;                        
+var token = ++VOICE.token;
 STATS.cards++;
 hush();
 speakNeural(words, emo, token);
@@ -135535,7 +135541,9 @@ var groups = breathGroups(words);
 if (!groups.length) return;
 
 if (STATS.rtf > 1.0 && groups.length > 2 && emo.gap > 200 && !groupsEvery(groups)) return;
+VOICE.saying = true;
 var i = 0, next = null;
+function done() { if (VOICE.token === token) VOICE.saying = false; }
 
 function synth(g) {
 var hit = pcmGet(g);
@@ -135556,11 +135564,11 @@ return raw; });
 function onError(e) {
 NEURAL.errs++;
 NEURAL.why = (e && e.message ? e.message : String(e)).slice(0, 160);
-
 if (NEURAL.errs >= 3) NEURAL.st = 'failed';
+done();
 }
 function play(raw) {
-if (token !== SAY_TOKEN) return;
+if (token !== VOICE.token) return;
 var p;
 try { p = (i + 1 < groups.length) ? synth(groups[i + 1]) : null; } catch (e) { p = null; }
 if (p) p.catch(function () { });                 
@@ -135570,16 +135578,19 @@ if (!playNeural(raw, emo, raw && raw.__ms)) {
 
 NEURAL.errs++;
 if (NEURAL.errs >= 3) NEURAL.st = 'failed';
+done();
 return;
 }
-if (PLAYER) PLAYER.onended = function () {
-PLAYER = null;
-if (token !== SAY_TOKEN) return;
-setTimeout(take, emo.gap || 120);              
+var src = VOICE.player;
+if (src) src.onended = function () {
+if (VOICE.player === src) VOICE.player = null;
+if (token !== VOICE.token) return;
+setTimeout(take, emo.gap || 120);
 };
 }
 function take() {
-if (token !== SAY_TOKEN || i >= groups.length) return;
+if (token !== VOICE.token) return;
+if (i >= groups.length) { done(); return; }
 var p = next || synth(groups[i]);
 next = null;
 p.then(play, onError);
@@ -150780,7 +150791,13 @@ box.appendChild(h('div', { class: 'grow' }));
 box.appendChild(h('button', {
 class: 'iconbtn', type: 'button', title: 'read the question again', 'aria-label': 'Read the question aloud',
 html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 9.5v5a.5.5 0 0 0 .5.5H8l4.5 3.6a.5.5 0 0 0 .8-.4V5.8a.5.5 0 0 0-.8-.4L8 9H4.5a.5.5 0 0 0-.5.5z" fill="currentColor"/><path d="M16 8.6a4.6 4.6 0 0 1 0 6.8M18.4 6a8 8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-on: { click: function () { if (!speechOn()) { toast('Reading aloud is switched off in Report → Settings'); return; } speak(speechText(S.item), 'read'); } }
+on: {
+click: function () {
+if (!speechOn()) { toast('Reading aloud is switched off in Report → Settings'); return; }
+if (VOICE.saying) return;
+speak(speechText(S.item), 'read');
+}
+}
 }));
 } else {
 var wrong = S.lastRec && !S.lastRec.ok;
@@ -152388,7 +152405,7 @@ resampled: 0, outRate: 0,
 
 warm: { ahead: 0, predicted: 0, made: 0, stored: 0, hits: 0, live: 0, evict: 0 }
 };
-var AC = null, PLAYER = null;                                     
+var VOICE = root.__mathpathVoice || (root.__mathpathVoice = { ac: null, player: null, token: 0, saying: false });
 
 
 var PCACHE = {}, PKEYS = [], PCAP = 60, PWARM = [], PWARMING = false, PCAP_PHONE = 40;
@@ -152413,14 +152430,14 @@ warmSoon();
 }
 function warmSoon() {
 if (!PWARM.length || PWARMING) return;
-if (PLAYER) { setTimeout(warmDrain, 700); return; }        
+if (VOICE.player) { setTimeout(warmDrain, 700); return; }
 if (win.requestIdleCallback) { try { win.requestIdleCallback(warmDrain, { timeout: 1200 }); return; } catch (e) { } }
 setTimeout(warmDrain, 250);
 }
 
 function warmDrain() {
 if (PWARMING || !PWARM.length) return;
-if (PLAYER) { setTimeout(warmDrain, 700); return; }
+if (VOICE.player) { setTimeout(warmDrain, 700); return; }
 if (!NEURAL.tts || NEURAL.st !== 'ready' || !speechOn()) return;
 var g = null;
 while (PWARM.length) { g = PWARM.shift(); if (!PCACHE[pcmKey(g)]) break; g = null; }
@@ -152467,7 +152484,6 @@ function pcmCopy(o) { var out = {}, k; for (k in o) if (Object.prototype.hasOwnP
 function pcmStats() { return { entries: PKEYS.length, cap: pcmCap(), queued: PWARM.length, busy: PWARMING }; }
 var IMPORTER = null;
 try { IMPORTER = new Function('u', 'return import(u)'); } catch (e) { IMPORTER = null; }
-var SAY_TOKEN = 0;                    
 
 var SAYSYM = {
 '<': 'less than', '>': 'greater than', '=': 'equal to', '≤': 'less than or equal to',
@@ -152490,13 +152506,13 @@ neural: STATS.neural, ms: STATS.ms, rtf: STATS.rtf, resampled: STATS.resampled, 
 warm: pcmCopy(STATS.warm), cache: pcmStats(),
 samples: STATS.samples, last: STATS.last, state: NEURAL.st,
 
-playing: !!PLAYER,
+playing: !!VOICE.player,
 
 peak: STATS.peak, clipped: STATS.clipped, bad: STATS.bad, spikes: STATS.spikes,
 edge: STATS.edge,
 build: NEURAL.dev ? NEURAL.dev + '/' + NEURAL.dtype : '',
 
-audio: (AC && AC.state) || 'none'
+audio: (VOICE.ac && VOICE.ac.state) || 'none'
 };
 }
 function voiceStatus() {
@@ -152510,20 +152526,21 @@ return 'Starting the neural voice…';
 }
 
 function hush() {
-try { if (PLAYER) { PLAYER.stop(); PLAYER.disconnect(); } } catch (e) { }
-PLAYER = null;
+try { if (VOICE.player) { VOICE.player.stop(); VOICE.player.disconnect(); } } catch (e) { }
+VOICE.player = null;
+VOICE.saying = false;
 try { if (win.speechSynthesis) win.speechSynthesis.cancel(); } catch (e) { }
 }
-function stopSpeech() { SAY_TOKEN++; hush(); }
+function stopSpeech() { VOICE.token++; hush(); }
 
 
 function audioCtx() {
 
-if (AC) { try { if (AC.state === 'suspended' && AC.resume) AC.resume(); } catch (e) {} return AC; }
+if (VOICE.ac) { try { if (VOICE.ac.state === 'suspended' && VOICE.ac.resume) VOICE.ac.resume(); } catch (e) {} return VOICE.ac; }
 var C = win.AudioContext || win.webkitAudioContext;
 if (!C) return null;
-try { AC = new C(); } catch (e) { AC = null; }
-return AC;
+try { VOICE.ac = new C(); } catch (e) { VOICE.ac = null; }
+return VOICE.ac;
 }
 
 var NEURAL_TRIES = ['phonon'];
@@ -152694,8 +152711,8 @@ src.connect(g); g.connect(ac.destination);
 if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }
 STATS.neural++;
 STATS.samples += f.length;                 
-PLAYER = src;
-src.onended = function () { if (PLAYER === src) PLAYER = null; };
+VOICE.player = src;
+src.onended = function () { if (VOICE.player === src) VOICE.player = null; };
 try { src.start(0); } catch (e) { return false; }
 return true;
 }
@@ -152824,7 +152841,7 @@ if (NEURAL.st !== 'ready' || !NEURAL.tts) {
 if (NEURAL.st === 'off') loadNeural();        
 return;                                       
 }
-var token = ++SAY_TOKEN;                        
+var token = ++VOICE.token;
 STATS.cards++;
 hush();
 speakNeural(words, emo, token);
@@ -152836,7 +152853,9 @@ var groups = breathGroups(words);
 if (!groups.length) return;
 
 if (STATS.rtf > 1.0 && groups.length > 2 && emo.gap > 200 && !groupsEvery(groups)) return;
+VOICE.saying = true;
 var i = 0, next = null;
+function done() { if (VOICE.token === token) VOICE.saying = false; }
 
 function synth(g) {
 var hit = pcmGet(g);
@@ -152857,11 +152876,11 @@ return raw; });
 function onError(e) {
 NEURAL.errs++;
 NEURAL.why = (e && e.message ? e.message : String(e)).slice(0, 160);
-
 if (NEURAL.errs >= 3) NEURAL.st = 'failed';
+done();
 }
 function play(raw) {
-if (token !== SAY_TOKEN) return;
+if (token !== VOICE.token) return;
 var p;
 try { p = (i + 1 < groups.length) ? synth(groups[i + 1]) : null; } catch (e) { p = null; }
 if (p) p.catch(function () { });                 
@@ -152871,16 +152890,19 @@ if (!playNeural(raw, emo, raw && raw.__ms)) {
 
 NEURAL.errs++;
 if (NEURAL.errs >= 3) NEURAL.st = 'failed';
+done();
 return;
 }
-if (PLAYER) PLAYER.onended = function () {
-PLAYER = null;
-if (token !== SAY_TOKEN) return;
-setTimeout(take, emo.gap || 120);              
+var src = VOICE.player;
+if (src) src.onended = function () {
+if (VOICE.player === src) VOICE.player = null;
+if (token !== VOICE.token) return;
+setTimeout(take, emo.gap || 120);
 };
 }
 function take() {
-if (token !== SAY_TOKEN || i >= groups.length) return;
+if (token !== VOICE.token) return;
+if (i >= groups.length) { done(); return; }
 var p = next || synth(groups[i]);
 next = null;
 p.then(play, onError);
@@ -168081,7 +168103,13 @@ box.appendChild(h('div', { class: 'grow' }));
 box.appendChild(h('button', {
 class: 'iconbtn', type: 'button', title: 'read the question again', 'aria-label': 'Read the question aloud',
 html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 9.5v5a.5.5 0 0 0 .5.5H8l4.5 3.6a.5.5 0 0 0 .8-.4V5.8a.5.5 0 0 0-.8-.4L8 9H4.5a.5.5 0 0 0-.5.5z" fill="currentColor"/><path d="M16 8.6a4.6 4.6 0 0 1 0 6.8M18.4 6a8 8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-on: { click: function () { if (!speechOn()) { toast('Reading aloud is switched off in Report → Settings'); return; } speak(speechText(S.item), 'read'); } }
+on: {
+click: function () {
+if (!speechOn()) { toast('Reading aloud is switched off in Report → Settings'); return; }
+if (VOICE.saying) return;
+speak(speechText(S.item), 'read');
+}
+}
 }));
 } else {
 var wrong = S.lastRec && !S.lastRec.ok;
@@ -169689,7 +169717,7 @@ resampled: 0, outRate: 0,
 
 warm: { ahead: 0, predicted: 0, made: 0, stored: 0, hits: 0, live: 0, evict: 0 }
 };
-var AC = null, PLAYER = null;                                     
+var VOICE = root.__mathpathVoice || (root.__mathpathVoice = { ac: null, player: null, token: 0, saying: false });
 
 
 var PCACHE = {}, PKEYS = [], PCAP = 60, PWARM = [], PWARMING = false, PCAP_PHONE = 40;
@@ -169714,14 +169742,14 @@ warmSoon();
 }
 function warmSoon() {
 if (!PWARM.length || PWARMING) return;
-if (PLAYER) { setTimeout(warmDrain, 700); return; }        
+if (VOICE.player) { setTimeout(warmDrain, 700); return; }
 if (win.requestIdleCallback) { try { win.requestIdleCallback(warmDrain, { timeout: 1200 }); return; } catch (e) { } }
 setTimeout(warmDrain, 250);
 }
 
 function warmDrain() {
 if (PWARMING || !PWARM.length) return;
-if (PLAYER) { setTimeout(warmDrain, 700); return; }
+if (VOICE.player) { setTimeout(warmDrain, 700); return; }
 if (!NEURAL.tts || NEURAL.st !== 'ready' || !speechOn()) return;
 var g = null;
 while (PWARM.length) { g = PWARM.shift(); if (!PCACHE[pcmKey(g)]) break; g = null; }
@@ -169768,7 +169796,6 @@ function pcmCopy(o) { var out = {}, k; for (k in o) if (Object.prototype.hasOwnP
 function pcmStats() { return { entries: PKEYS.length, cap: pcmCap(), queued: PWARM.length, busy: PWARMING }; }
 var IMPORTER = null;
 try { IMPORTER = new Function('u', 'return import(u)'); } catch (e) { IMPORTER = null; }
-var SAY_TOKEN = 0;                    
 
 var SAYSYM = {
 '<': 'less than', '>': 'greater than', '=': 'equal to', '≤': 'less than or equal to',
@@ -169791,13 +169818,13 @@ neural: STATS.neural, ms: STATS.ms, rtf: STATS.rtf, resampled: STATS.resampled, 
 warm: pcmCopy(STATS.warm), cache: pcmStats(),
 samples: STATS.samples, last: STATS.last, state: NEURAL.st,
 
-playing: !!PLAYER,
+playing: !!VOICE.player,
 
 peak: STATS.peak, clipped: STATS.clipped, bad: STATS.bad, spikes: STATS.spikes,
 edge: STATS.edge,
 build: NEURAL.dev ? NEURAL.dev + '/' + NEURAL.dtype : '',
 
-audio: (AC && AC.state) || 'none'
+audio: (VOICE.ac && VOICE.ac.state) || 'none'
 };
 }
 function voiceStatus() {
@@ -169811,20 +169838,21 @@ return 'Starting the neural voice…';
 }
 
 function hush() {
-try { if (PLAYER) { PLAYER.stop(); PLAYER.disconnect(); } } catch (e) { }
-PLAYER = null;
+try { if (VOICE.player) { VOICE.player.stop(); VOICE.player.disconnect(); } } catch (e) { }
+VOICE.player = null;
+VOICE.saying = false;
 try { if (win.speechSynthesis) win.speechSynthesis.cancel(); } catch (e) { }
 }
-function stopSpeech() { SAY_TOKEN++; hush(); }
+function stopSpeech() { VOICE.token++; hush(); }
 
 
 function audioCtx() {
 
-if (AC) { try { if (AC.state === 'suspended' && AC.resume) AC.resume(); } catch (e) {} return AC; }
+if (VOICE.ac) { try { if (VOICE.ac.state === 'suspended' && VOICE.ac.resume) VOICE.ac.resume(); } catch (e) {} return VOICE.ac; }
 var C = win.AudioContext || win.webkitAudioContext;
 if (!C) return null;
-try { AC = new C(); } catch (e) { AC = null; }
-return AC;
+try { VOICE.ac = new C(); } catch (e) { VOICE.ac = null; }
+return VOICE.ac;
 }
 
 var NEURAL_TRIES = ['phonon'];
@@ -169995,8 +170023,8 @@ src.connect(g); g.connect(ac.destination);
 if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }
 STATS.neural++;
 STATS.samples += f.length;                 
-PLAYER = src;
-src.onended = function () { if (PLAYER === src) PLAYER = null; };
+VOICE.player = src;
+src.onended = function () { if (VOICE.player === src) VOICE.player = null; };
 try { src.start(0); } catch (e) { return false; }
 return true;
 }
@@ -170125,7 +170153,7 @@ if (NEURAL.st !== 'ready' || !NEURAL.tts) {
 if (NEURAL.st === 'off') loadNeural();        
 return;                                       
 }
-var token = ++SAY_TOKEN;                        
+var token = ++VOICE.token;
 STATS.cards++;
 hush();
 speakNeural(words, emo, token);
@@ -170137,7 +170165,9 @@ var groups = breathGroups(words);
 if (!groups.length) return;
 
 if (STATS.rtf > 1.0 && groups.length > 2 && emo.gap > 200 && !groupsEvery(groups)) return;
+VOICE.saying = true;
 var i = 0, next = null;
+function done() { if (VOICE.token === token) VOICE.saying = false; }
 
 function synth(g) {
 var hit = pcmGet(g);
@@ -170158,11 +170188,11 @@ return raw; });
 function onError(e) {
 NEURAL.errs++;
 NEURAL.why = (e && e.message ? e.message : String(e)).slice(0, 160);
-
 if (NEURAL.errs >= 3) NEURAL.st = 'failed';
+done();
 }
 function play(raw) {
-if (token !== SAY_TOKEN) return;
+if (token !== VOICE.token) return;
 var p;
 try { p = (i + 1 < groups.length) ? synth(groups[i + 1]) : null; } catch (e) { p = null; }
 if (p) p.catch(function () { });                 
@@ -170172,16 +170202,19 @@ if (!playNeural(raw, emo, raw && raw.__ms)) {
 
 NEURAL.errs++;
 if (NEURAL.errs >= 3) NEURAL.st = 'failed';
+done();
 return;
 }
-if (PLAYER) PLAYER.onended = function () {
-PLAYER = null;
-if (token !== SAY_TOKEN) return;
-setTimeout(take, emo.gap || 120);              
+var src = VOICE.player;
+if (src) src.onended = function () {
+if (VOICE.player === src) VOICE.player = null;
+if (token !== VOICE.token) return;
+setTimeout(take, emo.gap || 120);
 };
 }
 function take() {
-if (token !== SAY_TOKEN || i >= groups.length) return;
+if (token !== VOICE.token) return;
+if (i >= groups.length) { done(); return; }
 var p = next || synth(groups[i]);
 next = null;
 p.then(play, onError);
