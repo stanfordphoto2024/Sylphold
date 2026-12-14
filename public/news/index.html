@@ -3654,11 +3654,24 @@
   }
   if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = onVoicesChanged;
 
+  let preloadingNeural = false;
+  function preloadNeural() {
+    if (preloadingNeural) return;
+    preloadingNeural = true;
+    const english = loadPhonon().catch(() => {});
+    // 英文先開始；最多等 20 秒就讓中文並行載入，避免英文卡住時中文永遠不載。
+    Promise.race([english, sleep(20000)])
+      .then(() => loadKokoro())
+      .catch(() => {})
+      .finally(() => { preloadingNeural = false; });
+  }
+
   $('#castRate').value = String(castRate());
   renderLangSwitch();
   renderOrigToggle();
   renderVoiceOptions();
   probeNeural();
+  preloadNeural();
 
   /* ================= 主播稿（文章抓取與改寫） ================= */
   const LLM_URL = 'https://text.pollinations.ai/openai';
