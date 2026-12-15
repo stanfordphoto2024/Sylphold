@@ -690,6 +690,18 @@ select.lvlpick { min-height: 44px; }
 .bond .whole { color: var(--on-accent); }
 
 .modal-card { max-width: 460px; }
+
+#legal { display: flex; flex-direction: column; }
+#legal .legal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#legal h1 { margin-bottom: 6px; }
+#legal h2 { font-size: 14px; font-weight: 700; margin: 14px 0 3px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+#legal .legal-body :first-child { margin-top: 0; }
+#legal p { margin: 0 0 8px; }
+#legal .agree { position: static; margin: 8px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); }
+#legal .agree input { width: 20px; height: 20px; margin: 1px 0 0; }
+#legal .modal-foot { position: static; margin-top: 10px; padding-top: 0; }
+#legal .modal-foot .btn { min-height: 44px; font-size: 15px; }
+
 @media (hover: none) and (pointer: coarse) {
 
 .bar-in { flex-wrap: wrap; }
@@ -700,24 +712,9 @@ select.lvlpick { min-width: 96px; }
 .agree { position: sticky; bottom: 64px; background: var(--card); padding-top: 8px; }
 .modal-foot { position: sticky; bottom: 0; background: var(--card); padding-top: 8px; }
 
-#legal {
-max-height: 38dvh; overflow: auto; overscroll-behavior-y: contain;
-width: min(100% - 24px, 460px); margin: auto;
-border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
-padding: 10px 14px calc(8px + env(safe-area-inset-bottom));
-}
-
-#legal h1 { font-size: 10.5px; margin: 0 0 2px; }
-#legal h3 { font-size: 8px; margin: 4px 0 0; letter-spacing: .05em; }
-#legal p { font-size: 7.5px; line-height: 1.22; margin: 0; }
-#legal .agree { position: sticky; bottom: 42px; background: var(--card); margin: 5px 0 0; gap: 6px; align-items: center; font-size: 7.5px; line-height: 1.24; }
-#legal .agree input { width: 13px; height: 13px; margin: 0; }
-#legal .modal-foot { position: sticky; bottom: 0; background: var(--card); margin-top: 4px; }
-#legal .modal-foot .btn { min-height: 30px; font-size: 11px; padding: 5px 12px; }
-}
-
-@media (hover: none) and (pointer: coarse) and (max-width: 360px) {
-#legal { max-height: 52dvh; }
+#legal { max-height: 86vh; max-height: 86dvh; }
+#legal .agree input { width: 24px; height: 24px; }
+#legal .modal-foot .btn { min-height: 48px; }
 }
 .coins .coin, .tape .seg { text-shadow: 0 1px 1.5px rgba(0, 0, 0, .55); }
 
@@ -784,6 +781,7 @@ padding: 2px 2px 0; margin-top: 4px;
 </footer>
 <dialog class="modal-card" id="legal" closedby="any" aria-labelledby="legal-title">
     <h1 id="legal-title">Privacy &amp; Disclaimer</h1>
+    <div class="legal-body">
     <h2>Privacy</h2>
     <p>Sylphold Math is a non-commercial educational tool. We do not collect, store, sell, or share any personal
     information about children or users: there are no accounts, no cookies, no analytics, and no advertising. A
@@ -799,6 +797,7 @@ those downloads are the only network requests this app makes, and they carry not
     non-infringement. It is not affiliated with, endorsed by, or a substitute for any school, school district,
     curriculum authority, or the professional judgement of a teacher. Curriculum alignments and generated questions
     are offered for practice and may contain errors; a learner&rsquo;s school records remain the authority.</p>
+    </div>
     <label class="agree" for="legal-ck">
       <input type="checkbox" id="legal-ck" autofocus>
       <span>I have read and accept the Privacy and Disclaimer terms above.</span>
@@ -135030,7 +135029,7 @@ hint: { gain: 0.96, gap: 170 }
 };
 
 var PRAISE = ['That is right.', 'Yes — exactly right.', 'Well done.', 'That is it. Nice work.', 'Yes.'];
-var NEURAL = { st: 'off', why: '', pct: 0, errs: 0, tts: null, dev: '', dtype: '' };  
+var NEURAL = win.__mpNeural || (win.__mpNeural = { st: 'off', why: '', pct: 0, errs: 0, tts: null, dev: '', dtype: '' });   /* one voice for the whole page: the UI script is carried in layers, and three private copies meant three model loads */  
 
 var STATS = {
 cards: 0, neural: 0, ms: 0, samples: 0, last: '', audio: 'none',
@@ -135202,10 +135201,85 @@ for (var i = 0; i < groups.length; i++) if (!pcmGet(groups[i])) return false;
 return true;
 }
 
+/* The page keeps the voice's files between visits. The worker is a data: URL
+ * and has no Cache API of its own, but this page does, and phonon-tts already
+ * writes every download there - so reading them back here and handing them to
+ * the worker skips the whole download on a return visit. */
+var VOICE_CACHE = 'phonon-tts-v1';
+function tidyCacheKeys() {
+try {
+if (!win.caches || !win.caches.open || win.__mpCacheTidy) return;
+win.__mpCacheTidy = 1;
+var open = win.caches.open.bind(win.caches);
+win.caches.open = function (name) {
+return open(name).then(function (c) {
+return new Proxy(c, { get: function (t, p) {
+var v = t[p];
+if (typeof v !== 'function') return v;
+if (p === 'match' || p === 'put' || p === 'delete') return function (u, x) {
+try { u = String(u && u.url || u).split('?')[0]; } catch (e) { }   /* the signed query changes every visit */
+return v.call(t, u, x);
+};
+return v.bind(t);
+} });
+});
+};
+} catch (e) { }
+}
+function warmVoiceFiles() {
+try {
+tidyCacheKeys();
+if (!win.caches || !win.caches.open) return Promise.resolve(null);
+return win.caches.open(VOICE_CACHE).then(function (store) {
+return store.keys().then(function (reqs) {
+var seen = {}, out = [], chain = Promise.resolve();
+reqs.forEach(function (req) {
+var key = String(req.url).split('?')[0];
+chain = chain.then(function () {
+return store.match(req).then(function (res) { return res ? res.arrayBuffer() : null; }).then(function (b) {
+if (b && b.byteLength && !seen[key]) { seen[key] = 1; out.push({ k: key, b: b }); }
+});
+}).catch(function () { });
+});
+return chain.then(function () { return out.length ? out : null; });
+});
+}).catch(function () { return null; });
+} catch (e) { return Promise.resolve(null); }
+}
+function handWarm(files, run) {
+if (!files || !files.length || !win.Worker) return run();
+var Real = win.Worker;
+win.Worker = function (u, o) {
+var w = new Real(u, o);
+win.Worker = Real;
+try { w.postMessage({ __mpFiles: files }, files.map(function (f) { return f.b; })); } catch (e) { }
+return w;
+};
+var p;
+try { p = run(); } catch (e) { win.Worker = Real; throw e; }
+return p.then(function (v) { win.Worker = Real; return v; }, function (e) { win.Worker = Real; throw e; });
+}
+function warmWorkerShim() {
+var f = new Map(), real = self.fetch.bind(self);
+try { void self.caches; } catch (e) { try { Object.defineProperty(self, 'caches', { configurable: true, value: undefined }); } catch (x) { } }
+self.fetch = function (u, o) {
+var k = '';
+try { k = String((u && u.url) || u).split('?')[0]; } catch (e) { }
+var b = f.get(k);
+return b ? Promise.resolve(new Response(b, { headers: { 'content-length': String(b.byteLength) } })) : real(u, o);
+};
+self.addEventListener('message', function (e) {
+var d = e.data && e.data.__mpFiles; if (!d) return;
+d.forEach(function (x) { f.set(x.k, x.b); });
+if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+});
+}
+var WARM_WORKER = '(' + String(warmWorkerShim) + ')();\n';
 function loadNeural(force) {
 if (!IMPORTER || NEURAL.st === 'loading' || NEURAL.st === 'ready' || NEURAL.st === 'failed') return;
 if (!speechOn()) return;                       
-NEURAL.st = 'loading'; NEURAL.pct = 0; NEURAL.why = '';
+NEURAL.st = 'loading'; NEURAL.pct = 0; NEURAL.why = ''; NEURAL.left = null; NEURAL.deadline = null; NEURAL.t99 = 0; NEURAL.t0 = Date.now();
+try { NEURAL.eta = +win.localStorage.getItem('mathpath.voice.secs') || 0; } catch (e) { NEURAL.eta = 0; }
 
 
 if (!force && win.navigator && win.navigator.connection && win.navigator.connection.saveData) {
@@ -135216,6 +135290,7 @@ try {
 var q = String((win.location && win.location.search) || '');
 if (/tts=(off|none)/i.test(q)) { NEURAL.st = 'off'; NEURAL.why = 'declined with ?tts=off'; return; }
 } catch (e) { }
+var warmBox = warmVoiceFiles();
 var attempts = [];
 function one(i) {
 if (i >= tries.length) {
@@ -135235,12 +135310,19 @@ if (!r.ok) throw new Error('the worker did not arrive');
 return r.text();
 }).then(function (wt) {
 var w = wt.split("from './").join("from '" + PHONON.files + '/').split("import('./").join("import('" + PHONON.files + '/').split("new URL('./").join("new URL('" + PHONON.files + '/');
-return 'data:text/javascript;charset=utf-8,' + encodeURIComponent(w);
-}).then(function (workerUrl) {
-return mod.PhononTTS.load({ model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl: workerUrl, cache: false, wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm', threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
+return warmBox.then(function (files) {
+warmBox = Promise.resolve(null);                 /* a retry downloads normally */
+w = WARM_WORKER + w;
+if (files && files.length) NEURAL.pct = 99;
+return { w: w, files: files };
+});
+}).then(function (job) {
+return handWarm(job.files, function () {
+return mod.PhononTTS.load({ model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl: 'data:text/javascript;charset=utf-8,' + encodeURIComponent(job.w), cache: true, wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm', threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
 onProgress: function (p) {
 if (p && p.status === 'progress' && p.total) NEURAL.pct = Math.max(NEURAL.pct, Math.min(99, Math.round(p.loaded / p.total * 100)));
 }
+});
 });
 }).then(function (tts) {
 if (!tts || !tts.synth || !tts.addVoice) throw new Error('the voice never initialised');
@@ -135248,7 +135330,9 @@ return tts.addVoice(PHONON.voice, PHONON.voiceUrl).then(function () { return tts
 });
 }).then(function (tts) {
 NEURAL.tts = tts; NEURAL.st = 'ready'; NEURAL.pct = 100; NEURAL.why = ''; NEURAL.errs = 0;
-      if (LEGAL_HELD && !LEGAL_UP) { var heldLegal = LEGAL_HELD; LEGAL_HELD = null; speak(heldLegal[0], heldLegal[1]); }
+try { var took = Math.max(3, Math.round((Date.now() - NEURAL.t0) / 1000)); if (took > (+win.localStorage.getItem('mathpath.voice.secs') || 0)) win.localStorage.setItem('mathpath.voice.secs', String(took)); } catch (e) { }   /* the countdown's estimate for the next cold load */
+      var notice = doc.getElementById('legal');
+      if (win.__mpHeld && !(notice && notice.open)) { var heldLegal = win.__mpHeld; win.__mpHeld = null; speak(heldLegal[0], heldLegal[1]); }
 NEURAL.dev = 'phonon'; NEURAL.dtype = 'q8'; STATS.build = 'phonon/q8';
 
 if (S && S.view === 'report') render();
@@ -135477,7 +135561,8 @@ var words = humanWords(txt);
 if (!words) return;
 STATS.asked++;                                  
 STATS.mood = emotion || 'read'; STATS.words = words;
-if (LEGAL_UP) { LEGAL_HELD = [words, emotion || 'read']; return; }
+var notice = doc.getElementById('legal');
+if (notice && notice.open) { win.__mpHeld = [words, emotion || 'read']; return; }   /* one held slot for the whole page: the copy that speaks is not always the one that bound the notice */
 if (NEURAL.st !== 'ready' || !NEURAL.tts) {
 if (NEURAL.st === 'off') loadNeural();        
 return;                                       
@@ -135684,7 +135769,8 @@ d.showModal();
 
 function keys(ev) {
 if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-if (LEGAL_UP) { if (ev.key === 'Escape') legalHide(); return; }
+var notice = doc.getElementById('legal');
+if (LEGAL_UP || (notice && notice.open)) { if (ev.key === 'Escape') legalHide(); return; }   /* an open notice owns the keys, whichever copy bound this handler */
 var tag = (ev.target && ev.target.tagName || '').toLowerCase();
 if (S.view !== 'practice' && S.view !== 'diag') return;
 if (ev.key === 'Enter') {
@@ -135705,7 +135791,7 @@ if (!hb) add($('#view #feedback') || $('#view'), h('div', { class: 'hintbox', ht
 }
 
 var LEGAL_KEY = 'mathpath.legal.v1';
-var LEGAL_UP = false, LEGAL_HELD = null, LEGAL_SHOWN = false, LEGAL_OK = false;
+var LEGAL_UP = false, LEGAL_SHOWN = false, LEGAL_OK = false;
 function legalSeen() { try { return !!win.localStorage.getItem(LEGAL_KEY); } catch (e) { return false; } }
 function legalRemember() { try { win.localStorage.setItem(LEGAL_KEY, '1'); return true; } catch (e) { return false; } }
 function legalShow() { var m = $('#legal'); if (m && !m.open) m.showModal(); }
@@ -135713,21 +135799,48 @@ function legalHide() { var m = $('#legal'); if (m && m.open) m.close(''); }
 function legalInit() {
 var m = $('#legal'); if (!m) return;
 if (m.__legalBound) return; m.__legalBound = true;   /* boot can run twice: bind once, or the second pass reads a cleared returnValue and thinks it was dismissed */
-var ck = $('#legal-ck'), ok = $('#legal-ok');
-if (ck && ok) {
-ck.addEventListener('change', function () { ok.disabled = !ck.checked; });
-ok.addEventListener('click', function () { LEGAL_OK = true; });   /* the button, not the backdrop */
+var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
+/* The notice is also the waiting room: the first card may not speak before the
+   neural voice is ready, so I Agree shows the countdown and opens only when the
+   voice is actually in. The number is an estimate that never goes up and starts
+   at 18 at most; the load itself decides, however long it takes. */
+var AGREE = 'I Agree \u2014 Continue';
+function voiceDone() { return NEURAL.st !== 'loading'; }
+function gate() { if (ok) ok.disabled = !(ck && ck.checked) || !voiceDone(); }
+function waitTick() {
+if (!m.open || !ok) { stopWait(); return; }
+if (NEURAL.st !== 'loading') { ok.textContent = AGREE; gate(); stopWait(); return; }
+var now = Date.now();
+if (!NEURAL.t0) NEURAL.t0 = now;
+var el = (now - NEURAL.t0) / 1000, pct = NEURAL.pct || 0;
+var est;
+if (pct >= 99) { if (!NEURAL.t99) NEURAL.t99 = now; est = Math.ceil(10 - (now - NEURAL.t99) / 1000); }   /* files are in: what is left is starting the model */
+else if (pct >= 5 && el >= 1) est = Math.ceil(el * (100 - pct) / pct);   /* seconds left at the rate seen so far */
+else est = Math.ceil((NEURAL.eta || 45) - el);   /* no progress reported: this device's last measured load */
+if (!(est > 0)) est = 0;
+var dl = now + est * 1000;
+if (NEURAL.deadline == null) dl = now + Math.min(est, 18) * 1000;
+if (NEURAL.deadline == null || dl < NEURAL.deadline) NEURAL.deadline = dl;
+NEURAL.left = Math.max(0, Math.ceil((NEURAL.deadline - now) / 1000));
+ok.textContent = AGREE + ' (' + NEURAL.left + ')';
+gate();
 }
-m.addEventListener('toggle', function () {               /* covers the footer button too */
-LEGAL_UP = m.open;
-if (m.open && ck) { ck.checked = legalSeen(); if (ok) ok.disabled = !ck.checked; }
-});
+function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
+function stopWait() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
+if (ck && ok) {
+ck.addEventListener('change', gate);
+ok.addEventListener('click', function () { LEGAL_OK = true; });   /* the button, not the backdrop */
+if (ok.form) ok.form.addEventListener('submit', function () { LEGAL_OK = true; });   /* Enter in the tick submits too */
+ck.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ok && !ok.disabled) { ev.preventDefault(); ok.click(); } });   /* the tick sits outside the form: Enter would go nowhere */
+}
+doc.addEventListener('click', function (ev) { var t = ev.target && ev.target.closest ? ev.target.closest('[data-legal]') : null; if (t) legalShow(); });   /* the footer button where commandfor is not supported */
+m.addEventListener('toggle', function () { LEGAL_UP = m.open; if (m.open) startWait(); else stopWait(); });   /* the tick is the user's: nothing here writes it back */
 m.addEventListener('close', function () {
 if (!LEGAL_OK) { m.returnValue = ''; legalShow(); return; }   /* dismissed, not agreed: it asks again */
 LEGAL_OK = false;
 m.returnValue = '';
 legalRemember();
-if (LEGAL_HELD && NEURAL.st === 'ready' && NEURAL.tts) { var held = LEGAL_HELD; LEGAL_HELD = null; speak(held[0], held[1]); }
+if (win.__mpHeld && NEURAL.st === 'ready' && NEURAL.tts) { var held = win.__mpHeld; win.__mpHeld = null; speak(held[0], held[1]); }
 });
 if (!LEGAL_SHOWN && !legalSeen()) {                     /* the app loaded itself behind this; nothing waits */
 LEGAL_SHOWN = true;                                   /* first visit only: a second boot must not re-ask
@@ -152349,7 +152462,7 @@ hint: { gain: 0.96, gap: 170 }
 };
 
 var PRAISE = ['That is right.', 'Yes — exactly right.', 'Well done.', 'That is it. Nice work.', 'Yes.'];
-var NEURAL = { st: 'off', why: '', pct: 0, errs: 0, tts: null, dev: '', dtype: '' };  
+var NEURAL = win.__mpNeural || (win.__mpNeural = { st: 'off', why: '', pct: 0, errs: 0, tts: null, dev: '', dtype: '' });   /* one voice for the whole page: the UI script is carried in layers, and three private copies meant three model loads */  
 
 var STATS = {
 cards: 0, neural: 0, ms: 0, samples: 0, last: '', audio: 'none',
@@ -152521,10 +152634,85 @@ for (var i = 0; i < groups.length; i++) if (!pcmGet(groups[i])) return false;
 return true;
 }
 
+/* The page keeps the voice's files between visits. The worker is a data: URL
+ * and has no Cache API of its own, but this page does, and phonon-tts already
+ * writes every download there - so reading them back here and handing them to
+ * the worker skips the whole download on a return visit. */
+var VOICE_CACHE = 'phonon-tts-v1';
+function tidyCacheKeys() {
+try {
+if (!win.caches || !win.caches.open || win.__mpCacheTidy) return;
+win.__mpCacheTidy = 1;
+var open = win.caches.open.bind(win.caches);
+win.caches.open = function (name) {
+return open(name).then(function (c) {
+return new Proxy(c, { get: function (t, p) {
+var v = t[p];
+if (typeof v !== 'function') return v;
+if (p === 'match' || p === 'put' || p === 'delete') return function (u, x) {
+try { u = String(u && u.url || u).split('?')[0]; } catch (e) { }   /* the signed query changes every visit */
+return v.call(t, u, x);
+};
+return v.bind(t);
+} });
+});
+};
+} catch (e) { }
+}
+function warmVoiceFiles() {
+try {
+tidyCacheKeys();
+if (!win.caches || !win.caches.open) return Promise.resolve(null);
+return win.caches.open(VOICE_CACHE).then(function (store) {
+return store.keys().then(function (reqs) {
+var seen = {}, out = [], chain = Promise.resolve();
+reqs.forEach(function (req) {
+var key = String(req.url).split('?')[0];
+chain = chain.then(function () {
+return store.match(req).then(function (res) { return res ? res.arrayBuffer() : null; }).then(function (b) {
+if (b && b.byteLength && !seen[key]) { seen[key] = 1; out.push({ k: key, b: b }); }
+});
+}).catch(function () { });
+});
+return chain.then(function () { return out.length ? out : null; });
+});
+}).catch(function () { return null; });
+} catch (e) { return Promise.resolve(null); }
+}
+function handWarm(files, run) {
+if (!files || !files.length || !win.Worker) return run();
+var Real = win.Worker;
+win.Worker = function (u, o) {
+var w = new Real(u, o);
+win.Worker = Real;
+try { w.postMessage({ __mpFiles: files }, files.map(function (f) { return f.b; })); } catch (e) { }
+return w;
+};
+var p;
+try { p = run(); } catch (e) { win.Worker = Real; throw e; }
+return p.then(function (v) { win.Worker = Real; return v; }, function (e) { win.Worker = Real; throw e; });
+}
+function warmWorkerShim() {
+var f = new Map(), real = self.fetch.bind(self);
+try { void self.caches; } catch (e) { try { Object.defineProperty(self, 'caches', { configurable: true, value: undefined }); } catch (x) { } }
+self.fetch = function (u, o) {
+var k = '';
+try { k = String((u && u.url) || u).split('?')[0]; } catch (e) { }
+var b = f.get(k);
+return b ? Promise.resolve(new Response(b, { headers: { 'content-length': String(b.byteLength) } })) : real(u, o);
+};
+self.addEventListener('message', function (e) {
+var d = e.data && e.data.__mpFiles; if (!d) return;
+d.forEach(function (x) { f.set(x.k, x.b); });
+if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+});
+}
+var WARM_WORKER = '(' + String(warmWorkerShim) + ')();\n';
 function loadNeural(force) {
 if (!IMPORTER || NEURAL.st === 'loading' || NEURAL.st === 'ready' || NEURAL.st === 'failed') return;
 if (!speechOn()) return;                       
-NEURAL.st = 'loading'; NEURAL.pct = 0; NEURAL.why = '';
+NEURAL.st = 'loading'; NEURAL.pct = 0; NEURAL.why = ''; NEURAL.left = null; NEURAL.deadline = null; NEURAL.t99 = 0; NEURAL.t0 = Date.now();
+try { NEURAL.eta = +win.localStorage.getItem('mathpath.voice.secs') || 0; } catch (e) { NEURAL.eta = 0; }
 
 
 if (!force && win.navigator && win.navigator.connection && win.navigator.connection.saveData) {
@@ -152535,6 +152723,7 @@ try {
 var q = String((win.location && win.location.search) || '');
 if (/tts=(off|none)/i.test(q)) { NEURAL.st = 'off'; NEURAL.why = 'declined with ?tts=off'; return; }
 } catch (e) { }
+var warmBox = warmVoiceFiles();
 var attempts = [];
 function one(i) {
 if (i >= tries.length) {
@@ -152554,12 +152743,19 @@ if (!r.ok) throw new Error('the worker did not arrive');
 return r.text();
 }).then(function (wt) {
 var w = wt.split("from './").join("from '" + PHONON.files + '/').split("import('./").join("import('" + PHONON.files + '/').split("new URL('./").join("new URL('" + PHONON.files + '/');
-return 'data:text/javascript;charset=utf-8,' + encodeURIComponent(w);
-}).then(function (workerUrl) {
-return mod.PhononTTS.load({ model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl: workerUrl, cache: false, wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm', threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
+return warmBox.then(function (files) {
+warmBox = Promise.resolve(null);                 /* a retry downloads normally */
+w = WARM_WORKER + w;
+if (files && files.length) NEURAL.pct = 99;
+return { w: w, files: files };
+});
+}).then(function (job) {
+return handWarm(job.files, function () {
+return mod.PhononTTS.load({ model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl: 'data:text/javascript;charset=utf-8,' + encodeURIComponent(job.w), cache: true, wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm', threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
 onProgress: function (p) {
 if (p && p.status === 'progress' && p.total) NEURAL.pct = Math.max(NEURAL.pct, Math.min(99, Math.round(p.loaded / p.total * 100)));
 }
+});
 });
 }).then(function (tts) {
 if (!tts || !tts.synth || !tts.addVoice) throw new Error('the voice never initialised');
@@ -152567,7 +152763,9 @@ return tts.addVoice(PHONON.voice, PHONON.voiceUrl).then(function () { return tts
 });
 }).then(function (tts) {
 NEURAL.tts = tts; NEURAL.st = 'ready'; NEURAL.pct = 100; NEURAL.why = ''; NEURAL.errs = 0;
-      if (LEGAL_HELD && !LEGAL_UP) { var heldLegal = LEGAL_HELD; LEGAL_HELD = null; speak(heldLegal[0], heldLegal[1]); }
+try { var took = Math.max(3, Math.round((Date.now() - NEURAL.t0) / 1000)); if (took > (+win.localStorage.getItem('mathpath.voice.secs') || 0)) win.localStorage.setItem('mathpath.voice.secs', String(took)); } catch (e) { }   /* the countdown's estimate for the next cold load */
+      var notice = doc.getElementById('legal');
+      if (win.__mpHeld && !(notice && notice.open)) { var heldLegal = win.__mpHeld; win.__mpHeld = null; speak(heldLegal[0], heldLegal[1]); }
 NEURAL.dev = 'phonon'; NEURAL.dtype = 'q8'; STATS.build = 'phonon/q8';
 
 if (S && S.view === 'report') render();
@@ -152796,7 +152994,8 @@ var words = humanWords(txt);
 if (!words) return;
 STATS.asked++;                                  
 STATS.mood = emotion || 'read'; STATS.words = words;
-if (LEGAL_UP) { LEGAL_HELD = [words, emotion || 'read']; return; }
+var notice = doc.getElementById('legal');
+if (notice && notice.open) { win.__mpHeld = [words, emotion || 'read']; return; }   /* one held slot for the whole page: the copy that speaks is not always the one that bound the notice */
 if (NEURAL.st !== 'ready' || !NEURAL.tts) {
 if (NEURAL.st === 'off') loadNeural();        
 return;                                       
@@ -153003,7 +153202,8 @@ d.showModal();
 
 function keys(ev) {
 if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-if (LEGAL_UP) { if (ev.key === 'Escape') legalHide(); return; }
+var notice = doc.getElementById('legal');
+if (LEGAL_UP || (notice && notice.open)) { if (ev.key === 'Escape') legalHide(); return; }   /* an open notice owns the keys, whichever copy bound this handler */
 var tag = (ev.target && ev.target.tagName || '').toLowerCase();
 if (S.view !== 'practice' && S.view !== 'diag') return;
 if (ev.key === 'Enter') {
@@ -153024,7 +153224,7 @@ if (!hb) add($('#view #feedback') || $('#view'), h('div', { class: 'hintbox', ht
 }
 
 var LEGAL_KEY = 'mathpath.legal.v1';
-var LEGAL_UP = false, LEGAL_HELD = null, LEGAL_SHOWN = false, LEGAL_OK = false;
+var LEGAL_UP = false, LEGAL_SHOWN = false, LEGAL_OK = false;
 function legalSeen() { try { return !!win.localStorage.getItem(LEGAL_KEY); } catch (e) { return false; } }
 function legalRemember() { try { win.localStorage.setItem(LEGAL_KEY, '1'); return true; } catch (e) { return false; } }
 function legalShow() { var m = $('#legal'); if (m && !m.open) m.showModal(); }
@@ -153032,21 +153232,48 @@ function legalHide() { var m = $('#legal'); if (m && m.open) m.close(''); }
 function legalInit() {
 var m = $('#legal'); if (!m) return;
 if (m.__legalBound) return; m.__legalBound = true;   /* boot can run twice: bind once, or the second pass reads a cleared returnValue and thinks it was dismissed */
-var ck = $('#legal-ck'), ok = $('#legal-ok');
-if (ck && ok) {
-ck.addEventListener('change', function () { ok.disabled = !ck.checked; });
-ok.addEventListener('click', function () { LEGAL_OK = true; });   /* the button, not the backdrop */
+var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
+/* The notice is also the waiting room: the first card may not speak before the
+   neural voice is ready, so I Agree shows the countdown and opens only when the
+   voice is actually in. The number is an estimate that never goes up and starts
+   at 18 at most; the load itself decides, however long it takes. */
+var AGREE = 'I Agree \u2014 Continue';
+function voiceDone() { return NEURAL.st !== 'loading'; }
+function gate() { if (ok) ok.disabled = !(ck && ck.checked) || !voiceDone(); }
+function waitTick() {
+if (!m.open || !ok) { stopWait(); return; }
+if (NEURAL.st !== 'loading') { ok.textContent = AGREE; gate(); stopWait(); return; }
+var now = Date.now();
+if (!NEURAL.t0) NEURAL.t0 = now;
+var el = (now - NEURAL.t0) / 1000, pct = NEURAL.pct || 0;
+var est;
+if (pct >= 99) { if (!NEURAL.t99) NEURAL.t99 = now; est = Math.ceil(10 - (now - NEURAL.t99) / 1000); }   /* files are in: what is left is starting the model */
+else if (pct >= 5 && el >= 1) est = Math.ceil(el * (100 - pct) / pct);   /* seconds left at the rate seen so far */
+else est = Math.ceil((NEURAL.eta || 45) - el);   /* no progress reported: this device's last measured load */
+if (!(est > 0)) est = 0;
+var dl = now + est * 1000;
+if (NEURAL.deadline == null) dl = now + Math.min(est, 18) * 1000;
+if (NEURAL.deadline == null || dl < NEURAL.deadline) NEURAL.deadline = dl;
+NEURAL.left = Math.max(0, Math.ceil((NEURAL.deadline - now) / 1000));
+ok.textContent = AGREE + ' (' + NEURAL.left + ')';
+gate();
 }
-m.addEventListener('toggle', function () {               /* covers the footer button too */
-LEGAL_UP = m.open;
-if (m.open && ck) { ck.checked = legalSeen(); if (ok) ok.disabled = !ck.checked; }
-});
+function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
+function stopWait() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
+if (ck && ok) {
+ck.addEventListener('change', gate);
+ok.addEventListener('click', function () { LEGAL_OK = true; });   /* the button, not the backdrop */
+if (ok.form) ok.form.addEventListener('submit', function () { LEGAL_OK = true; });   /* Enter in the tick submits too */
+ck.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ok && !ok.disabled) { ev.preventDefault(); ok.click(); } });   /* the tick sits outside the form: Enter would go nowhere */
+}
+doc.addEventListener('click', function (ev) { var t = ev.target && ev.target.closest ? ev.target.closest('[data-legal]') : null; if (t) legalShow(); });   /* the footer button where commandfor is not supported */
+m.addEventListener('toggle', function () { LEGAL_UP = m.open; if (m.open) startWait(); else stopWait(); });   /* the tick is the user's: nothing here writes it back */
 m.addEventListener('close', function () {
 if (!LEGAL_OK) { m.returnValue = ''; legalShow(); return; }   /* dismissed, not agreed: it asks again */
 LEGAL_OK = false;
 m.returnValue = '';
 legalRemember();
-if (LEGAL_HELD && NEURAL.st === 'ready' && NEURAL.tts) { var held = LEGAL_HELD; LEGAL_HELD = null; speak(held[0], held[1]); }
+if (win.__mpHeld && NEURAL.st === 'ready' && NEURAL.tts) { var held = win.__mpHeld; win.__mpHeld = null; speak(held[0], held[1]); }
 });
 if (!LEGAL_SHOWN && !legalSeen()) {                     /* the app loaded itself behind this; nothing waits */
 LEGAL_SHOWN = true;                                   /* first visit only: a second boot must not re-ask
@@ -169668,7 +169895,7 @@ hint: { gain: 0.96, gap: 170 }
 };
 
 var PRAISE = ['That is right.', 'Yes — exactly right.', 'Well done.', 'That is it. Nice work.', 'Yes.'];
-var NEURAL = { st: 'off', why: '', pct: 0, errs: 0, tts: null, dev: '', dtype: '' };  
+var NEURAL = win.__mpNeural || (win.__mpNeural = { st: 'off', why: '', pct: 0, errs: 0, tts: null, dev: '', dtype: '' });   /* one voice for the whole page: the UI script is carried in layers, and three private copies meant three model loads */  
 
 var STATS = {
 cards: 0, neural: 0, ms: 0, samples: 0, last: '', audio: 'none',
@@ -169840,10 +170067,85 @@ for (var i = 0; i < groups.length; i++) if (!pcmGet(groups[i])) return false;
 return true;
 }
 
+/* The page keeps the voice's files between visits. The worker is a data: URL
+ * and has no Cache API of its own, but this page does, and phonon-tts already
+ * writes every download there - so reading them back here and handing them to
+ * the worker skips the whole download on a return visit. */
+var VOICE_CACHE = 'phonon-tts-v1';
+function tidyCacheKeys() {
+try {
+if (!win.caches || !win.caches.open || win.__mpCacheTidy) return;
+win.__mpCacheTidy = 1;
+var open = win.caches.open.bind(win.caches);
+win.caches.open = function (name) {
+return open(name).then(function (c) {
+return new Proxy(c, { get: function (t, p) {
+var v = t[p];
+if (typeof v !== 'function') return v;
+if (p === 'match' || p === 'put' || p === 'delete') return function (u, x) {
+try { u = String(u && u.url || u).split('?')[0]; } catch (e) { }   /* the signed query changes every visit */
+return v.call(t, u, x);
+};
+return v.bind(t);
+} });
+});
+};
+} catch (e) { }
+}
+function warmVoiceFiles() {
+try {
+tidyCacheKeys();
+if (!win.caches || !win.caches.open) return Promise.resolve(null);
+return win.caches.open(VOICE_CACHE).then(function (store) {
+return store.keys().then(function (reqs) {
+var seen = {}, out = [], chain = Promise.resolve();
+reqs.forEach(function (req) {
+var key = String(req.url).split('?')[0];
+chain = chain.then(function () {
+return store.match(req).then(function (res) { return res ? res.arrayBuffer() : null; }).then(function (b) {
+if (b && b.byteLength && !seen[key]) { seen[key] = 1; out.push({ k: key, b: b }); }
+});
+}).catch(function () { });
+});
+return chain.then(function () { return out.length ? out : null; });
+});
+}).catch(function () { return null; });
+} catch (e) { return Promise.resolve(null); }
+}
+function handWarm(files, run) {
+if (!files || !files.length || !win.Worker) return run();
+var Real = win.Worker;
+win.Worker = function (u, o) {
+var w = new Real(u, o);
+win.Worker = Real;
+try { w.postMessage({ __mpFiles: files }, files.map(function (f) { return f.b; })); } catch (e) { }
+return w;
+};
+var p;
+try { p = run(); } catch (e) { win.Worker = Real; throw e; }
+return p.then(function (v) { win.Worker = Real; return v; }, function (e) { win.Worker = Real; throw e; });
+}
+function warmWorkerShim() {
+var f = new Map(), real = self.fetch.bind(self);
+try { void self.caches; } catch (e) { try { Object.defineProperty(self, 'caches', { configurable: true, value: undefined }); } catch (x) { } }
+self.fetch = function (u, o) {
+var k = '';
+try { k = String((u && u.url) || u).split('?')[0]; } catch (e) { }
+var b = f.get(k);
+return b ? Promise.resolve(new Response(b, { headers: { 'content-length': String(b.byteLength) } })) : real(u, o);
+};
+self.addEventListener('message', function (e) {
+var d = e.data && e.data.__mpFiles; if (!d) return;
+d.forEach(function (x) { f.set(x.k, x.b); });
+if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+});
+}
+var WARM_WORKER = '(' + String(warmWorkerShim) + ')();\n';
 function loadNeural(force) {
 if (!IMPORTER || NEURAL.st === 'loading' || NEURAL.st === 'ready' || NEURAL.st === 'failed') return;
 if (!speechOn()) return;                       
-NEURAL.st = 'loading'; NEURAL.pct = 0; NEURAL.why = '';
+NEURAL.st = 'loading'; NEURAL.pct = 0; NEURAL.why = ''; NEURAL.left = null; NEURAL.deadline = null; NEURAL.t99 = 0; NEURAL.t0 = Date.now();
+try { NEURAL.eta = +win.localStorage.getItem('mathpath.voice.secs') || 0; } catch (e) { NEURAL.eta = 0; }
 
 
 if (!force && win.navigator && win.navigator.connection && win.navigator.connection.saveData) {
@@ -169854,6 +170156,7 @@ try {
 var q = String((win.location && win.location.search) || '');
 if (/tts=(off|none)/i.test(q)) { NEURAL.st = 'off'; NEURAL.why = 'declined with ?tts=off'; return; }
 } catch (e) { }
+var warmBox = warmVoiceFiles();
 var attempts = [];
 function one(i) {
 if (i >= tries.length) {
@@ -169873,12 +170176,19 @@ if (!r.ok) throw new Error('the worker did not arrive');
 return r.text();
 }).then(function (wt) {
 var w = wt.split("from './").join("from '" + PHONON.files + '/').split("import('./").join("import('" + PHONON.files + '/').split("new URL('./").join("new URL('" + PHONON.files + '/');
-return 'data:text/javascript;charset=utf-8,' + encodeURIComponent(w);
-}).then(function (workerUrl) {
-return mod.PhononTTS.load({ model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl: workerUrl, cache: false, wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm', threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
+return warmBox.then(function (files) {
+warmBox = Promise.resolve(null);                 /* a retry downloads normally */
+w = WARM_WORKER + w;
+if (files && files.length) NEURAL.pct = 99;
+return { w: w, files: files };
+});
+}).then(function (job) {
+return handWarm(job.files, function () {
+return mod.PhononTTS.load({ model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl: 'data:text/javascript;charset=utf-8,' + encodeURIComponent(job.w), cache: true, wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm', threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm', threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
 onProgress: function (p) {
 if (p && p.status === 'progress' && p.total) NEURAL.pct = Math.max(NEURAL.pct, Math.min(99, Math.round(p.loaded / p.total * 100)));
 }
+});
 });
 }).then(function (tts) {
 if (!tts || !tts.synth || !tts.addVoice) throw new Error('the voice never initialised');
@@ -169886,7 +170196,9 @@ return tts.addVoice(PHONON.voice, PHONON.voiceUrl).then(function () { return tts
 });
 }).then(function (tts) {
 NEURAL.tts = tts; NEURAL.st = 'ready'; NEURAL.pct = 100; NEURAL.why = ''; NEURAL.errs = 0;
-      if (LEGAL_HELD && !LEGAL_UP) { var heldLegal = LEGAL_HELD; LEGAL_HELD = null; speak(heldLegal[0], heldLegal[1]); }
+try { var took = Math.max(3, Math.round((Date.now() - NEURAL.t0) / 1000)); if (took > (+win.localStorage.getItem('mathpath.voice.secs') || 0)) win.localStorage.setItem('mathpath.voice.secs', String(took)); } catch (e) { }   /* the countdown's estimate for the next cold load */
+      var notice = doc.getElementById('legal');
+      if (win.__mpHeld && !(notice && notice.open)) { var heldLegal = win.__mpHeld; win.__mpHeld = null; speak(heldLegal[0], heldLegal[1]); }
 NEURAL.dev = 'phonon'; NEURAL.dtype = 'q8'; STATS.build = 'phonon/q8';
 
 if (S && S.view === 'report') render();
@@ -170115,7 +170427,8 @@ var words = humanWords(txt);
 if (!words) return;
 STATS.asked++;                                  
 STATS.mood = emotion || 'read'; STATS.words = words;
-if (LEGAL_UP) { LEGAL_HELD = [words, emotion || 'read']; return; }
+var notice = doc.getElementById('legal');
+if (notice && notice.open) { win.__mpHeld = [words, emotion || 'read']; return; }   /* one held slot for the whole page: the copy that speaks is not always the one that bound the notice */
 if (NEURAL.st !== 'ready' || !NEURAL.tts) {
 if (NEURAL.st === 'off') loadNeural();        
 return;                                       
@@ -170322,7 +170635,8 @@ d.showModal();
 
 function keys(ev) {
 if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-if (LEGAL_UP) { if (ev.key === 'Escape') legalHide(); return; }
+var notice = doc.getElementById('legal');
+if (LEGAL_UP || (notice && notice.open)) { if (ev.key === 'Escape') legalHide(); return; }   /* an open notice owns the keys, whichever copy bound this handler */
 var tag = (ev.target && ev.target.tagName || '').toLowerCase();
 if (S.view !== 'practice' && S.view !== 'diag') return;
 if (ev.key === 'Enter') {
@@ -170343,7 +170657,7 @@ if (!hb) add($('#view #feedback') || $('#view'), h('div', { class: 'hintbox', ht
 }
 
 var LEGAL_KEY = 'mathpath.legal.v1';
-var LEGAL_UP = false, LEGAL_HELD = null, LEGAL_SHOWN = false, LEGAL_OK = false;
+var LEGAL_UP = false, LEGAL_SHOWN = false, LEGAL_OK = false;
 function legalSeen() { try { return !!win.localStorage.getItem(LEGAL_KEY); } catch (e) { return false; } }
 function legalRemember() { try { win.localStorage.setItem(LEGAL_KEY, '1'); return true; } catch (e) { return false; } }
 function legalShow() { var m = $('#legal'); if (m && !m.open) m.showModal(); }
@@ -170351,21 +170665,48 @@ function legalHide() { var m = $('#legal'); if (m && m.open) m.close(''); }
 function legalInit() {
 var m = $('#legal'); if (!m) return;
 if (m.__legalBound) return; m.__legalBound = true;   /* boot can run twice: bind once, or the second pass reads a cleared returnValue and thinks it was dismissed */
-var ck = $('#legal-ck'), ok = $('#legal-ok');
-if (ck && ok) {
-ck.addEventListener('change', function () { ok.disabled = !ck.checked; });
-ok.addEventListener('click', function () { LEGAL_OK = true; });   /* the button, not the backdrop */
+var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
+/* The notice is also the waiting room: the first card may not speak before the
+   neural voice is ready, so I Agree shows the countdown and opens only when the
+   voice is actually in. The number is an estimate that never goes up and starts
+   at 18 at most; the load itself decides, however long it takes. */
+var AGREE = 'I Agree \u2014 Continue';
+function voiceDone() { return NEURAL.st !== 'loading'; }
+function gate() { if (ok) ok.disabled = !(ck && ck.checked) || !voiceDone(); }
+function waitTick() {
+if (!m.open || !ok) { stopWait(); return; }
+if (NEURAL.st !== 'loading') { ok.textContent = AGREE; gate(); stopWait(); return; }
+var now = Date.now();
+if (!NEURAL.t0) NEURAL.t0 = now;
+var el = (now - NEURAL.t0) / 1000, pct = NEURAL.pct || 0;
+var est;
+if (pct >= 99) { if (!NEURAL.t99) NEURAL.t99 = now; est = Math.ceil(10 - (now - NEURAL.t99) / 1000); }   /* files are in: what is left is starting the model */
+else if (pct >= 5 && el >= 1) est = Math.ceil(el * (100 - pct) / pct);   /* seconds left at the rate seen so far */
+else est = Math.ceil((NEURAL.eta || 45) - el);   /* no progress reported: this device's last measured load */
+if (!(est > 0)) est = 0;
+var dl = now + est * 1000;
+if (NEURAL.deadline == null) dl = now + Math.min(est, 18) * 1000;
+if (NEURAL.deadline == null || dl < NEURAL.deadline) NEURAL.deadline = dl;
+NEURAL.left = Math.max(0, Math.ceil((NEURAL.deadline - now) / 1000));
+ok.textContent = AGREE + ' (' + NEURAL.left + ')';
+gate();
 }
-m.addEventListener('toggle', function () {               /* covers the footer button too */
-LEGAL_UP = m.open;
-if (m.open && ck) { ck.checked = legalSeen(); if (ok) ok.disabled = !ck.checked; }
-});
+function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
+function stopWait() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
+if (ck && ok) {
+ck.addEventListener('change', gate);
+ok.addEventListener('click', function () { LEGAL_OK = true; });   /* the button, not the backdrop */
+if (ok.form) ok.form.addEventListener('submit', function () { LEGAL_OK = true; });   /* Enter in the tick submits too */
+ck.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ok && !ok.disabled) { ev.preventDefault(); ok.click(); } });   /* the tick sits outside the form: Enter would go nowhere */
+}
+doc.addEventListener('click', function (ev) { var t = ev.target && ev.target.closest ? ev.target.closest('[data-legal]') : null; if (t) legalShow(); });   /* the footer button where commandfor is not supported */
+m.addEventListener('toggle', function () { LEGAL_UP = m.open; if (m.open) startWait(); else stopWait(); });   /* the tick is the user's: nothing here writes it back */
 m.addEventListener('close', function () {
 if (!LEGAL_OK) { m.returnValue = ''; legalShow(); return; }   /* dismissed, not agreed: it asks again */
 LEGAL_OK = false;
 m.returnValue = '';
 legalRemember();
-if (LEGAL_HELD && NEURAL.st === 'ready' && NEURAL.tts) { var held = LEGAL_HELD; LEGAL_HELD = null; speak(held[0], held[1]); }
+if (win.__mpHeld && NEURAL.st === 'ready' && NEURAL.tts) { var held = win.__mpHeld; win.__mpHeld = null; speak(held[0], held[1]); }
 });
 if (!LEGAL_SHOWN && !legalSeen()) {                     /* the app loaded itself behind this; nothing waits */
 LEGAL_SHOWN = true;                                   /* first visit only: a second boot must not re-ask
@@ -176653,11 +176994,16 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
   /* expanded-form addition of one column */
-  function expandedAdd(rng) {
+  function expandedAdd(rng, sub) {
     var a = R.int(rng, 100, 899), b = R.int(rng, 100, 899 - a), place = R.int(rng, 0, 2), pw = Math.pow(10, place);
     while (digitPlace(a, place) === 0) a += pw;
     while (digitPlace(b, place) === 0) b += pw;
     var da = digitPlace(a, place) * pw, db = digitPlace(b, place) * pw;
+    if (sub && da < db) { var q = da; da = db; db = q; }
+    if (sub) return I_num('Subtract using expanded form: ' + da + ' − ' + db + ' = ?', da - db, {
+      explain: ['Expanded form works one place at a time.', da + ' − ' + db + ' = ' + (da - db) + '.', 'So the answer is <b>' + (da - db) + '</b>.'],
+      teach: 'Subtract columns separately in expanded form.'
+    });
     return I_num('Add using expanded form: ' + da + ' + ' + db + ' = ?', da + db, {
       explain: ['Expanded form adds one place at a time.', da + ' + ' + db + ' = ' + (da + db) + '.', 'So the ' + PLACES[place] + ' column is <b>' + (da + db) + '</b>.'],
       teach: 'Add columns separately in expanded form.'
@@ -176734,6 +177080,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
        'g2-use_expanded_form_to_add_three_digit_numbers_with_regrouping',
        'g2-use_expanded_form_to_subtract_three_digit_numbers_without_regrouping',
        'g2-use_expanded_form_to_subtract_three_digit_numbers_with_regrouping'], expandedAdd);
+  G('g3-use_expanded_form_to_subtract_three_digit_numbers', function (rng) { return expandedAdd(rng, true); });
   reg(['g2-addition_with_three_digit_numbers_without_regrouping'], function (rng) { return add3(rng, false); });
   reg(['g2-addition_with_three_digit_numbers_with_regrouping'], function (rng) { return add3(rng, true); });
   reg(['g2-add_and_subtract_numbers_up_to_1000', 'g3-add_and_subtract_three_digit_numbers'], function (rng, lvl) {
@@ -177506,8 +177853,16 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
 
   /* cube trains */
-  function cubeTrains(rng) {
+  function cubeTrains(rng, mode) {
     var a = R.int(rng, 1, 6), b = R.int(rng, 1, 6);
+    if (mode === 'sentence') {
+      var right = a + ' + ' + b + ' = ' + (a + b);
+      var o = opts(rng, right, [a + ' + ' + b + ' = ' + (a + b + 1), a + ' − ' + b + ' = ' + Math.abs(a - b), (a + 1) + ' + ' + b + ' = ' + (a + b)]);
+      return I_choice('A train of ' + a + ' cubes joins a train of ' + b + ' cubes. Which sentence matches?', o, o.indexOf(right), {
+        explain: ['Joining trains means adding.', a + ' + ' + b + ' = ' + (a + b) + '.', 'So <b>' + right + '</b>.'],
+        teach: 'The two trains are the two addends.'
+      });
+    }
     return I_num('A train of ' + a + ' cubes joins a train of ' + b + ' cubes. How many cubes in all?', a + b, {
       explain: ['Joining trains means adding.', a + ' + ' + b + ' = ' + (a + b) + '.', 'There are <b>' + (a + b) + '</b> cubes.'],
       teach: 'Put the two trains end to end and count.'
@@ -177637,6 +177992,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
        'pk-build_cube_trains_to_add_up_to_10_addition_sentences', 'pk-build_cube_trains_to_add_up_to_5_words',
        'pk-build_cube_trains_to_add_up_to_5_addition_sentences', 'pk-add_with_cubes_sums_up_to_5',
        'pk-add_with_pictures_sums_up_to_5'], cubeTrains);
+  G('k-build_cube_trains_to_add_up_to_10_addition_sentences', function (rng) { return cubeTrains(rng, 'sentence'); });
   reg(['g1-addition_sentences_true_or_false', 'g1-subtraction_sentences_true_or_false'], trueFalse);
   reg(['g1-addition_sentences_which_is_true', 'g1-subtraction_sentences_which_is_true',
        'g1-addition_and_subtraction_sentences_to_10_which_is_true',
@@ -177845,11 +178201,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
 
   /* patterns */
-  function pattern(rng) {
+  function pattern(rng, mode) {
     var S = ['circle', 'square', 'triangle', 'star'], u = R.int(rng, 2, 3);
     var unit = R.shuffle(rng, S).slice(0, u), shown = [];
     for (var i = 0; i < 5; i++) shown.push(unit[i % u]);
-    if (R.chance(rng, 0.5)) {
+    if (mode === 'shape' || (!mode && R.chance(rng, 0.5))) {
       var idx = 5 % u, right = 'the same as the ' + ['first', 'second', 'third'][idx] + ' shape';
       var ch = R.shuffle(rng, ['the same as the first shape', 'the same as the second shape', 'the same as the third shape', 'a brand-new shape']);
       return I_choice('The pattern is ' + shown.join(', ') + ', ... Which shape comes next?', ch, ch.indexOf(right), {
@@ -177947,6 +178303,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
        'g1-find_the_next_row_in_a_growing_pattern', 'g1-complete_a_pattern',
        'k-find_the_next_shape_in_a_pattern', 'pk-what_comes_next', 'g1-make_a_pattern',
        'g3-which_picture_shows_more'], pattern);
+  G('g1-growing_patterns', function (rng) { return pattern(rng, 'shape'); });
+  G('g1-find_the_next_row_in_a_growing_pattern', function (rng) { return pattern(rng, 'grow'); });
   reg(['g1-compare_size_weight_and_capacity', 'g1-compare_objects_length_and_height',
        'g1-compare_shapes_using_attributes', 'k-compare_shapes_using_attributes',
        'k-compare_three_numbers_up_to_10'], compareAttrs);
