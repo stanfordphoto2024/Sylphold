@@ -239,6 +239,26 @@ kbd { font: inherit; font-size: 11px; background: rgba(0,0,0,.25); border: 1px s
   header .spacer { flex: 1 1 auto; }
 }
 
+/* ---------- phone landscape: board on the left, panels on the right ---------- */
+@media (orientation: landscape) and (max-height: 620px) {
+  html, body { overflow: hidden; }
+  .app { height: 100vh; height: 100dvh; min-height: 0; display: grid; grid-template-rows: auto 1fr; }
+  header { flex-wrap: nowrap; padding: 6px 14px; gap: 10px; }
+  .brand h1 { font-size: 15px; }
+  .brand .sub { display: none; }
+  header button { padding: 5px 10px; font-size: 12px; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 42vw);
+    gap: 12px; padding: 8px 12px 12px; min-height: 0;
+  }
+  .board-col { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .board-col > * + * { margin-top: 0; }
+  .board-col > .board-wrap { flex: 1 1 auto; min-height: 0; }
+  .board-wrap { width: 100%; margin: 0; aspect-ratio: auto; min-height: 0; }
+  .panel-col { margin-top: 0; overflow: auto; min-height: 0; padding-right: 4px; }
+  .tray { min-height: 28px; padding: 5px 10px; }
+}
+
 /* ---------- hover / motion preferences ---------- */
 @media (hover: hover) and (pointer: fine) {
   .sug:hover { transform: translateY(-2px); border-color: rgba(224,145,63,.35); }
@@ -3728,7 +3748,9 @@ const I18N = {
   function layout() {
     const wrap = $('.board-wrap');
     const avail = Math.min(wrap.clientWidth, wrap.clientHeight) || 520;
-    boardPx = Math.max(320, Math.floor(avail));
+    /* never exceed the container: the canvas' max-width/max-height would clamp one
+       side only and squash the board out of square (e.g. phone landscape) */
+    boardPx = Math.max(1, Math.floor(avail));
     pad = Math.max(22, Math.round(boardPx * (S.size >= 19 ? .052 : .07)));
     cell = (boardPx - pad * 2) / (S.size - 1 + 1);      /* grid spans pad..boardPx-pad */
     cell = (boardPx - pad * 2) / S.size;
@@ -4770,7 +4792,24 @@ const I18N = {
   $('#sw-auto').querySelector('input').onchange = e => { S.autoSuggest = e.target.checked; if (S.autoSuggest) maybeSuggest(); };
   $('#sel-size').onchange = e => { S.size = +e.target.value; layout(); newGame(); };
   $('#sel-strength').onchange = e => { S.strength = +e.target.value; };
-  window.addEventListener('resize', () => { layout(); requestAnimationFrame(draw); });
+  /* re-fit the board whenever the viewport or its column changes size (rotation,
+     mobile browser chrome, panel scrollbar, …) without rebuilding on every tick */
+  let layoutQueued = false;
+  function scheduleLayout() {
+    if (layoutQueued) return;
+    layoutQueued = true;
+    requestAnimationFrame(() => {
+      layoutQueued = false;
+      const wrap = $('.board-wrap');
+      const avail = Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight));
+      if (avail <= 0 || Math.abs(avail - boardPx) < 1) return;
+      layout(); draw();
+    });
+  }
+  window.addEventListener('resize', scheduleLayout);
+  window.addEventListener('orientationchange', scheduleLayout);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleLayout);
+  if (window.ResizeObserver) new ResizeObserver(scheduleLayout).observe($('.board-wrap'));
 
   /* =====================================================================
      BOOT
