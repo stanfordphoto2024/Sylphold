@@ -9918,7 +9918,7 @@ st.lastSkill = item.skill;
 st.lastOk = skipped ? true : !!ok;
 if (skipped) {
 st.sess.skipped = (st.sess.skipped || 0) + 1;
-st.log.push({ t: now(), id: item.skill, ok: 0, b: +item.b.toFixed(1), p: +p.toFixed(2), lvl: s.lvl, skip: 1 });
+st.log.push({ t: now(), id: item.skill, ok: 0, b: +item.b.toFixed(1), p: +p.toFixed(2), lvl: item.lvl != null ? item.lvl : s.lvl, skip: 1 });
 if (st.log.length > 4000) st.log = st.log.slice(-3000);
 return { p: p, status: statusOf(s), mastery: s.m, skipped: true };
 }
@@ -9941,7 +9941,7 @@ st.sess.streak = ok ? st.sess.streak + 1 : 0;
 st.sess.best = Math.max(st.sess.best, st.sess.streak);
 st.bestEver = Math.max(st.bestEver || 0, st.sess.streak);
 if (ok) noteDay(st);
-st.log.push({ t: now(), id: item.skill, ok: ok ? 1 : 0, b: +item.b.toFixed(1), p: +p.toFixed(2), lvl: s.lvl });
+st.log.push({ t: now(), id: item.skill, ok: ok ? 1 : 0, b: +item.b.toFixed(1), p: +p.toFixed(2), lvl: item.lvl != null ? item.lvl : s.lvl });
 if (st.log.length > 4000) st.log = st.log.slice(-3000);
 return { p: p, status: statusOf(s), mastery: s.m };
 }
@@ -10020,8 +10020,8 @@ function SK_B(id) { var s = root.SKILL_BY_ID[id]; return s ? s.b : 0; }
 function nextItem(st, rng, opts) {
 opts = opts || {};
 var pick = opts.skillId ? { id: opts.skillId, why: opts.why || 'manual' } : pickSkill(st, rng, opts);
-var sk = root.SKILL_BY_ID[pick.id], s = S(st, pick.id);
-var lvl = opts.lvl != null ? opts.lvl : chooseLvl(st, sk, s, rng);
+var sk = root.SKILL_BY_ID[pick.id];
+var lvl = opts.lvl != null ? opts.lvl : chooseLvl(st, sk);
 var item = null, tries = 0;
 while (tries++ < 6) {
 try { item = root.genFor(pick.id, rng, lvl); } catch (e) { item = null; }
@@ -10039,15 +10039,13 @@ noteCard(st, cardFp(item));
 return item;
 }
 
-function chooseLvl(st, sk, s, rng) {
-var want = st.theta + 1.0, best = s.lvl, bd = 1e9;
+function chooseLvl(st, sk) {
+var want = st.theta + 1.0, best = 3, bd = 1e9;
 for (var L = 1; L <= 5; L++) {
 var b = sk.b + (L - 3) * (sk.bStep != null ? sk.bStep : 1.2);
 var d = Math.abs(b - want);
 if (d < bd) { bd = d; best = L; }
 }
-
-if (rng() < 0.18) best = clamp(best + (rng() < 0.5 ? -1 : 1), 1, 5);
 return best;
 }
 
@@ -10280,7 +10278,7 @@ for (var pick = 0; pick < 12; pick++) {
 var sk = levelPick(st, LV, b, rng); if (!sk) return null;
 var cov = LV.cover[b] || (LV.cover[b] = {});
 cov[sk.id] = (cov[sk.id] || 0) + 1;
-var lvl = clamp(3 + (LV.streak >= 5 ? 1 : 0) - (LV.wrong > 0 ? 1 : 0), 1, 5);
+var lvl = st ? chooseLvl(st, sk) : 3;
 var wasRetry = opts.retry && LV.pin && sk.id === LV.pin && (LV.retries == null || LV.retries > 0);
 var item = null, tries = 0;
 while (!item && tries++ < 8) { try { item = root.genFor(sk.id, rng, lvl); } catch (e) { item = null; } }
@@ -43427,11 +43425,12 @@ var creating = /^create/.test(t);
 var den = R.chance(rng, 0.5) ? 8 : BC.pick(rng, [2, 4]);
 var scale = fracScale(rng, den);
 var noun = BC.pick(rng, ['jump lengths in metres', 'ribbon lengths in metres', 'hurdle heights in metres', 'apple-slice weights in kilograms']);
-function draw() {
+function draw(maxEach, maxTotal) {
 var counts = [], i, n = scale.length;
-for (i = 0; i < n; i++) counts.push(BC.int(rng, 0, lvl <= 2 ? 4 : 6));
+for (i = 0; i < n; i++) counts.push(BC.int(rng, 0, maxEach == null ? (lvl <= 2 ? 4 : 6) : maxEach));
 var nz = counts.filter(function (c) { return c > 0; });
 if (nz.length < 3) return null;
+if (maxTotal != null && total(counts) > maxTotal) return null;
 if (uniqueCounts(counts.map(function (c, ix) { return { v: scale[ix], c: c }; })).length < 3) return null;
 return { counts: counts, pairs: scale.map(function (l, ix) { return { v: l, c: counts[ix] }; }) };
 }
@@ -43469,7 +43468,10 @@ b: 0.2
 },
 function () {                       
 if (!creating) return null;
-var d = draw(); if (!d) return null;
+/* a list the learner has to count by hand: keep it short */
+var d = null, tries = 0;
+while (!d && tries++ < 25) d = draw(3, 16);
+if (!d) return null;
 var list = [];
 d.pairs.forEach(function (q) { var k = q.c; while (k-- > 0) list.push(q.v); });
 if (list.length < 4) return null;
@@ -43801,7 +43803,7 @@ b: 0.3
 function () {                       
 if (!creating) return null;
 /* small counts: the learner has to count this list by hand */
-var d = numerical ? numData(5) : catData(5);
+var d = numerical ? numData(4) : catData(4);
 if (!d) return null;
 var right = d.pairs.map(function (q) { return q.c; });
 var repeated = function (xs) { return xs.some(function (x, i) { return xs.indexOf(x) !== i; }); };
@@ -97516,7 +97518,7 @@ if (rebuilt.length && rebuilt.join(' ') !== parts.join(' ')) s = rebuilt.join(' 
 var last = sentSplit(s);
 if (last.length) {
 var li = last.length - 1, ls = last[li];
-if (/\?$/.test(ls) && COMMAND.test(ls) && !INTERROGATIVE.test(ls)) {
+if (/\?$/.test(ls) && COMMAND.test(ls) && !INTERROGATIVE.test(ls) && !/,\s*\?$/.test(ls)) {
 last[li] = ls.replace(/\?+\s*$/, '.');
 s = last.join(' ');
 }
@@ -98304,7 +98306,9 @@ var at = s.lastIndexOf(')');
 s = s.slice(0, at) + s.slice(at + 1);
 close--;
 }
-return s.replace(/\s+([,.!?])/g, '$1').replace(/\.\s*\./g, '.').replace(/\s{2,}/g, ' ').trim();
+return s.replace(/\.(?:\s*\.){2,}/g, '\u2026').replace(/\s+([,.!?])/g, function (m0, ch, off, str) {
+return ch === '?' && str.charAt(off - 1) === ',' ? m0 : ch;
+}).replace(/\.\s*\./g, '.').replace(/\u2026/g, ' ...').replace(/\s{2,}/g, ' ').trim();
 }
 DP.polish = function (item, sk, lvl) {
 if (!item || !item.prompt) return item;
@@ -133352,7 +133356,12 @@ var item = S.item, view = $('#itemhost') || $('#view');
 if (!item) { renderEmpty(view); return; }
 var sk = root.SKILL_BY_ID[item.skill] || { name: item.skill, code: '', band: '' };
 var sst = E.skillState(item.skill) || { m: 0, a: 0, lvl: 3 };
-var lvl = Math.max(1, Math.min(5, Math.round(+item.lvl || +sst.lvl || 3)));
+/* the chip says how hard this card should be for THIS learner: the model's
+   own success estimate for the card, not the scaffold setting behind it */
+var p = null; try { p = E.prob(item.b); } catch (e) { }
+if (p != null && !isFinite(p)) p = null;
+var lvl = p == null ? Math.max(1, Math.min(5, Math.round(+item.lvl || +sst.lvl || 3)))
+: p >= 0.85 ? 1 : p >= 0.70 ? 2 : p >= 0.50 ? 3 : p >= 0.30 ? 4 : 5;
 var LVLN = ['Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 var LVC = ['#2f9e44', '#74b816', '#f59f00', '#f76707', '#e03131'];
 var lv = h('div', { class: 'lvl', title: 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1], role: 'img', 'aria-label': 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1] });
@@ -150666,7 +150675,12 @@ var item = S.item, view = $('#itemhost') || $('#view');
 if (!item) { renderEmpty(view); return; }
 var sk = root.SKILL_BY_ID[item.skill] || { name: item.skill, code: '', band: '' };
 var sst = E.skillState(item.skill) || { m: 0, a: 0, lvl: 3 };
-var lvl = Math.max(1, Math.min(5, Math.round(+item.lvl || +sst.lvl || 3)));
+/* the chip says how hard this card should be for THIS learner: the model's
+   own success estimate for the card, not the scaffold setting behind it */
+var p = null; try { p = E.prob(item.b); } catch (e) { }
+if (p != null && !isFinite(p)) p = null;
+var lvl = p == null ? Math.max(1, Math.min(5, Math.round(+item.lvl || +sst.lvl || 3)))
+: p >= 0.85 ? 1 : p >= 0.70 ? 2 : p >= 0.50 ? 3 : p >= 0.30 ? 4 : 5;
 var LVLN = ['Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 var LVC = ['#2f9e44', '#74b816', '#f59f00', '#f76707', '#e03131'];
 var lv = h('div', { class: 'lvl', title: 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1], role: 'img', 'aria-label': 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1] });
@@ -167980,7 +167994,12 @@ var item = S.item, view = $('#itemhost') || $('#view');
 if (!item) { renderEmpty(view); return; }
 var sk = root.SKILL_BY_ID[item.skill] || { name: item.skill, code: '', band: '' };
 var sst = E.skillState(item.skill) || { m: 0, a: 0, lvl: 3 };
-var lvl = Math.max(1, Math.min(5, Math.round(+item.lvl || +sst.lvl || 3)));
+/* the chip says how hard this card should be for THIS learner: the model's
+   own success estimate for the card, not the scaffold setting behind it */
+var p = null; try { p = E.prob(item.b); } catch (e) { }
+if (p != null && !isFinite(p)) p = null;
+var lvl = p == null ? Math.max(1, Math.min(5, Math.round(+item.lvl || +sst.lvl || 3)))
+: p >= 0.85 ? 1 : p >= 0.70 ? 2 : p >= 0.50 ? 3 : p >= 0.30 ? 4 : 5;
 var LVLN = ['Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 var LVC = ['#2f9e44', '#74b816', '#f59f00', '#f76707', '#e03131'];
 var lv = h('div', { class: 'lvl', title: 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1], role: 'img', 'aria-label': 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1] });
@@ -175553,9 +175572,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   reg(['a2-add_and_subtract_complex_numbers', 'pc-add_and_subtract_complex_numbers'], function (rng) {
     var a = R.int(rng, -6, 6), b = R.int(rng, -6, 6), c = R.int(rng, -6, 6), d = R.int(rng, -6, 6);
     var which = R.int(rng, 0, 1), sign = R.chance(rng, 0.5) ? 1 : -1;
-    var right = which ? b + sign * d : a + sign * c;
+    var re = a + sign * c, im = b + sign * d, right = which ? im : re;
+    var term = function (x) { return x < 0 ? '(' + x + ')' : String(x); };
+    var op = sign > 0 ? '+' : '−';
     return I_num('(' + a + (b >= 0 ? ' + ' : ' − ') + Math.abs(b) + 'i) ' + (sign > 0 ? '+' : '−') + ' (' + c + (d >= 0 ? ' + ' : ' − ') + Math.abs(d) + 'i): what is the ' + (which ? 'imaginary' : 'real') + ' part?', right, {
-      explain: ['Add or subtract the real parts together and the imaginary parts together.', 'Real: ' + a + ' ' + (sign > 0 ? '+' : '−') + ' ' + c + '.', 'Imaginary: ' + b + ' ' + (sign > 0 ? '+' : '−') + ' ' + d + ' = <b>' + right + '</b>.'],
+      explain: ['Add or subtract the real parts together and the imaginary parts together.', 'Real: ' + a + ' ' + op + ' ' + term(c) + ' = ' + re + '.', 'Imaginary: ' + b + ' ' + op + ' ' + term(d) + ' = ' + im + '.', 'The ' + (which ? 'imaginary' : 'real') + ' part is <b>' + right + '</b>.'],
       teach: 'Combine real with real and imaginary with imaginary.'
     });
   });
@@ -175657,7 +175678,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -175828,7 +175849,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -176073,7 +176094,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -176260,7 +176281,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -176479,7 +176500,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -176745,7 +176766,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -176861,7 +176882,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -176954,7 +176975,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -177228,7 +177249,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -177408,7 +177429,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -177467,12 +177488,16 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
 
   function whichTrue(rng) {
-    var made = [], ans = R.int(rng, 0, 3);
+    var made = [], trueIdx = R.int(rng, 0, 3);
     for (var i = 0; i < 4; i++) {
-      var a = R.int(rng, 1, 9), b = R.int(rng, 1, 9), add = R.chance(rng, 0.5), real = add ? a + b : Math.max(a, b) - Math.min(a, b);
-      made.push(sent(a, add ? '+' : '−', b, i === ans ? real : real + (R.chance(rng, 0.5) ? 1 : -1)));
+      var s = null, guard = 0;
+      do {
+        var a = R.int(rng, 1, 9), b = R.int(rng, 1, 9), add = R.chance(rng, 0.5), real = add ? a + b : Math.max(a, b) - Math.min(a, b);
+        s = sent(a, add ? '+' : '−', b, i === trueIdx ? real : real + (R.chance(rng, 0.5) ? 1 : -1));
+      } while (made.indexOf(s) >= 0 && guard++ < 50);
+      made[i] = s;
     }
-    var right = made[ans];
+    var right = made[trueIdx];
     var o = R.shuffle(rng, made);
     return I_choice('Which number sentence is true?', o, o.indexOf(right), {
       explain: ['Check each sentence by computing the left side.', 'Three of them are off by one or more.', 'Only <b>' + right + '</b> is true.'],
@@ -177661,7 +177686,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -177936,7 +177961,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -178119,7 +178144,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -178229,7 +178254,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -178294,7 +178319,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -178461,37 +178486,41 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
     return R.shuffle(rng, o.slice(0, 4));
   }
-  function oneMore(max) {
+  /* kind: 'plain' | 'frames' | 'pictures:<object>' */
+  function story(n, kind, more) {
+    if (kind === 'frames') return 'A ten frame shows ' + n + ' counters. One counter is ' + (more ? 'added' : 'taken away') + '. How many counters now?';
+    if (kind.indexOf('pictures:') === 0) return 'There are ' + n + ' ' + kind.slice(9) + '. One ' + (more ? 'more is added' : 'is taken away') + '. How many now?';
+    return 'What is one ' + (more ? 'more' : 'less') + ' than ' + n + '?';
+  }
+  function oneMore(max, kind) {
+    kind = kind || 'plain';
     return function (rng) {
       var n = R.int(rng, 1, max - 1);
-      if (R.chance(rng, 0.5)) return I_num('What is one more than ' + n + '?', n + 1, {
-        explain: ['One more means the next counting number.', n + ' + 1 = ' + (n + 1) + '.', 'The answer is <b>' + (n + 1) + '</b>.'],
+      return I_num(story(n, kind, true), n + 1, {
+        explain: ['One more is the next counting number.', n + ' + 1 = ' + (n + 1) + '.', 'The answer is <b>' + (n + 1) + '</b>.'],
         teach: 'One more is the next number.'
       });
-      return I_num('There are ' + n + ' counters. One more counter is added. How many counters now?', n + 1, {
-        explain: ['Start with ' + n + ', then add 1.', n + ' + 1 = ' + (n + 1) + '.', 'There are <b>' + (n + 1) + '</b> counters.'],
-        teach: 'Adding one moves up one on the number line.'
-      });
     };
   }
-  function oneLess(max) {
+  function oneLess(max, kind) {
+    kind = kind || 'plain';
     return function (rng) {
       var n = R.int(rng, 2, max);
-      if (R.chance(rng, 0.5)) return I_num('What is one less than ' + n + '?', n - 1, {
-        explain: ['One less means the number just before.', n + ' − 1 = ' + (n - 1) + '.', 'The answer is <b>' + (n - 1) + '</b>.'],
+      return I_num(story(n, kind, false), n - 1, {
+        explain: ['One less is the number just before.', n + ' − 1 = ' + (n - 1) + '.', 'The answer is <b>' + (n - 1) + '</b>.'],
         teach: 'One less is the number before.'
-      });
-      return I_num('There are ' + n + ' counters. One counter is taken away. How many counters now?', n - 1, {
-        explain: ['Start with ' + n + ', then take 1 away.', n + ' − 1 = ' + (n - 1) + '.', 'There are <b>' + (n - 1) + '</b> counters.'],
-        teach: 'Taking one away moves down one.'
       });
     };
   }
-  function both(max) {
+  function both(max, kind) {
+    kind = kind || 'plain';
     return function (rng) {
-      var n = R.int(rng, 2, max - 1), right = '(' + (n - 1) + ', ' + (n + 1) + ')';
+      var n = max > 10 ? R.int(rng, 11, max - 1) : R.int(rng, 2, max - 1), right = '(' + (n - 1) + ', ' + (n + 1) + ')';
+      var ask = kind === 'frames' ? 'A ten frame shows ' + n + ' counters. Which pair is (one less, one more)?'
+        : kind.indexOf('pictures:') === 0 ? 'There are ' + n + ' ' + kind.slice(9) + '. Which pair is (one less, one more)?'
+        : 'For the number ' + n + ', which pair is (one less, one more)?';
       var o = opts(rng, right, ['(' + n + ', ' + (n + 2) + ')', '(' + (n - 2) + ', ' + n + ')', '(' + (n + 1) + ', ' + (n - 1) + ')']);
-      return I_choice('For the number ' + n + ', which pair is (one less, one more)?', o, o.indexOf(right), {
+      return I_choice(ask, o, o.indexOf(right), {
         explain: ['One less: ' + n + ' − 1 = ' + (n - 1) + '.', 'One more: ' + n + ' + 1 = ' + (n + 1) + '.', 'So the pair is <b>' + right + '</b>.'],
         teach: 'One less steps down, one more steps up.'
       });
@@ -178500,20 +178529,20 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   G('k-one_more_up_to_5', oneMore(5));
   G('k-one_more_up_to_10', oneMore(10));
   G('k-one_more_up_to_20', oneMore(20));
-  G('pk-one_more_with_pictures_up_to_5', oneMore(5));
-  G('k-one_more_with_pictures_up_to_5', oneMore(5));
-  G('k-one_more_on_frames_up_to_5', oneMore(5));
-  G('k-one_more_on_frames_up_to_10', oneMore(10));
+  G('pk-one_more_with_pictures_up_to_5', oneMore(5, 'pictures:stickers'));
+  G('k-one_more_with_pictures_up_to_5', oneMore(5, 'pictures:blocks'));
+  G('k-one_more_on_frames_up_to_5', oneMore(5, 'frames'));
+  G('k-one_more_on_frames_up_to_10', oneMore(10, 'frames'));
   G('k-one_less_up_to_20', oneLess(20));
   G('k-one_less_than_a_number_up_to_10', oneLess(10));
-  G('pk-one_less_with_pictures_up_to_5', oneLess(5));
-  G('k-one_less_with_pictures_up_to_5', oneLess(5));
-  G('k-one_less_on_frames_up_to_5', oneLess(5));
-  G('k-one_less_on_frames_up_to_10', oneLess(10));
+  G('pk-one_less_with_pictures_up_to_5', oneLess(5, 'pictures:stickers'));
+  G('k-one_less_with_pictures_up_to_5', oneLess(5, 'pictures:blocks'));
+  G('k-one_less_on_frames_up_to_5', oneLess(5, 'frames'));
+  G('k-one_less_on_frames_up_to_10', oneLess(10, 'frames'));
   G('k-one_more_and_one_less_than_a_number_up_to_10', both(10));
-  G('k-one_more_and_one_less_with_pictures_up_to_10', both(10));
+  G('k-one_more_and_one_less_with_pictures_up_to_10', both(10, 'pictures:stickers'));
   G('k-one_more_and_one_less_up_to_20', both(20));
-  G('k-one_more_and_one_less_on_frames_up_to_10', both(10));
+  G('k-one_more_and_one_less_on_frames_up_to_10', both(10, 'frames'));
 })();
 /* src/159-gen-named-bigadd.js - one generator per named objective for the
    four- and five-digit addition/subtraction rows that shared a generic
@@ -178621,6 +178650,14 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     ['trapezoid', 'exactly one pair of parallel sides']
   ];
   function byName(n) { for (var i = 0; i < SHAPES.length; i++) if (SHAPES[i][0] === n) return SHAPES[i]; return null; }
+  function NG(id, fn) {
+    G(id, function (rng, lvl) {
+      var salt = 0;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
+      for (var i = 0; i < salt; i++) rng();
+      return fn(rng, lvl);
+    });
+  }
   function opts(rng, right, wrongs) {
     var o = [right];
     wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
@@ -178670,19 +178707,19 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
   var P5 = ['square', 'rectangle', 'rhombus', 'parallelogram', 'trapezoid'];
   var P4 = ['square', 'rectangle', 'rhombus', 'parallelogram'];
-  G('g3-classify_squares_rectangles_rhombuses_and_parallelograms', nameGen(SHAPES.slice(0, 4)));
-  G('g3-classify_squares_rectangles_rhombuses_parallelograms_and_trapezoids', nameGen(SHAPES));
-  G('g4-classify_quadrilaterals', nameGen(SHAPES));
-  G('g5-classify_quadrilaterals', alwaysGen(P5));
-  G('g6-classify_quadrilaterals', whichGen(P5));
-  G('g7-classify_quadrilaterals', alwaysGen(P4));
-  G('g7-classify_quadrilaterals_ii', whichGen(P4));
-  G('g8-classify_quadrilaterals', nameGen(SHAPES));
-  G('g8-classify_quadrilaterals_ii', alwaysGen(P4));
-  G('gm-classify_quadrilaterals', nameGen(SHAPES));
-  G('gm-classify_quadrilaterals_ii', whichGen(P4));
-  G('gm-properties_of_squares_and_rectangles', alwaysGen(['square', 'rectangle']));
-  G('gm-properties_of_parallelograms', alwaysGen(['parallelogram', 'rhombus', 'rectangle']));
+  NG('g3-classify_squares_rectangles_rhombuses_and_parallelograms', nameGen(SHAPES.slice(0, 4)));
+  NG('g3-classify_squares_rectangles_rhombuses_parallelograms_and_trapezoids', nameGen(SHAPES));
+  NG('g4-classify_quadrilaterals', nameGen(SHAPES));
+  NG('g5-classify_quadrilaterals', alwaysGen(P5));
+  NG('g6-classify_quadrilaterals', whichGen(P5));
+  NG('g7-classify_quadrilaterals', alwaysGen(P4));
+  NG('g7-classify_quadrilaterals_ii', whichGen(P4));
+  NG('g8-classify_quadrilaterals', nameGen(SHAPES));
+  NG('g8-classify_quadrilaterals_ii', alwaysGen(P4));
+  NG('gm-classify_quadrilaterals', nameGen(SHAPES));
+  NG('gm-classify_quadrilaterals_ii', whichGen(P4));
+  NG('gm-properties_of_squares_and_rectangles', alwaysGen(['square', 'rectangle']));
+  NG('gm-properties_of_parallelograms', alwaysGen(['parallelogram', 'rhombus', 'rectangle']));
 })();
 /* src/162-gen-named-rational.js - one generator per named objective for the
    rational-number compare/order rows that shared a generic generator
@@ -178691,7 +178728,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -178760,7 +178797,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function reg(ids, fn) {
     ids.forEach(function (id) {
       var salt = 0;
-      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 5;
+      for (var q = 0; q < id.length; q++) salt = (salt * 31 + id.charCodeAt(q)) % 13;
       G(id, function (rng, lvl) {
         for (var i = 0; i < salt; i++) rng();   /* each named skill starts at its own point in the stream */
         return fn(rng, lvl);
@@ -178857,16 +178894,17 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     return R.shuffle(rng, o.slice(0, 4));
   }
   function dots(n) { var s = ''; for (var i = 0; i < n; i++) s += '●'; return s; }
-  function pair(rng, big) {
-    var t = THINGS[R.int(rng, 0, THINGS.length - 1)];
-    var a = R.int(rng, 3, 9), b = R.int(rng, 1, a - 1);
+  function pair(rng, big, salt) {
+    salt = salt || 0;
+    var t = THINGS[(R.int(rng, 0, THINGS.length - 1) + salt) % THINGS.length];
+    var a = R.int(rng, 3, 9) + salt % 3, b = R.int(rng, 1, a - 1);
     if (big) { var q = a; a = b; b = q; }
     if (a - b === b) b -= 1;
     return { x: t[0], y: t[1], a: a, b: b };
   }
-  function compareGen(askMore) {
+  function compareGen(askMore, salt) {
     return function (rng) {
-      var p = pair(rng), diff = p.a - p.b;
+      var p = pair(rng, false, salt), diff = p.a - p.b;
       var more = askMore == null ? R.chance(rng, 0.5) : askMore;
       return I_num('There are ' + p.a + ' ' + p.x + ' and ' + p.b + ' ' + p.y + '. How many ' + (more ? 'more ' + p.x + ' than ' + p.y : 'fewer ' + p.y + ' than ' + p.x) + '?', diff, {
         explain: ['Compare the two groups by matching them up.', 'The extra ones are the difference: ' + p.a + ' − ' + p.b + '.', 'That is <b>' + diff + '</b>.'],
@@ -178874,13 +178912,13 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       });
     };
   }
-  G('g1-comparing_how_many_fewer', compareGen(false));
-  G('g1-comparing_how_many_more', compareGen(true));
-  G('g1-comparing_how_many_more_or_fewer', compareGen(null));
-  G('g1-comparison_word_problems_up_to_10_how_many_more', compareGen(true));
-  G('g1-comparison_word_problems_up_to_10_how_many_fewer', compareGen(false));
-  G('g1-comparison_word_problems_up_to_10_how_many_more_or_fewer', compareGen(null));
-  G('k-fewer_and_more_up_to_20', compareGen(null));
+  G('g1-comparing_how_many_fewer', compareGen(false, 0));
+  G('g1-comparing_how_many_more', compareGen(true, 1));
+  G('g1-comparing_how_many_more_or_fewer', compareGen(null, 2));
+  G('g1-comparison_word_problems_up_to_10_how_many_more', compareGen(true, 3));
+  G('g1-comparison_word_problems_up_to_10_how_many_fewer', compareGen(false, 4));
+  G('g1-comparison_word_problems_up_to_10_how_many_more_or_fewer', compareGen(null, 5));
+  G('k-fewer_and_more_up_to_20', compareGen(null, 6));
   G('pk-fewer_and_more_compare_in_a_mixed_group', function (rng) {
     var p = pair(rng), diff = p.a - p.b;
     return I_num('A mixed group has ' + p.a + ' ' + p.x + ' and ' + p.b + ' ' + p.y + '. How many fewer ' + p.y + ' are there?', diff, {
@@ -178913,6 +178951,1424 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       explain: ['Count up from the smaller number.', a + ' vs ' + b + '.', 'So the first is <b>' + (a < b ? 'less' : a > b ? 'greater' : 'equal') + '</b> than the second.'],
       teach: 'More objects means a greater number.'
     });
+  });
+})();
+/* src/165-gen-named-count.js - one generator per named objective for the
+   counting rows that shared a generic picture generator
+   (data/ca-duplicate-groups.csv, counting family). Registered last.
+   Pictures are drawn with the page's own V.grid / V.blocks factories. */
+(function () {
+  function cellsFor(rng, n, rows, cols) {
+    var all = [], i;
+    for (i = 0; i < rows * cols; i++) all.push(i);
+    all = R.shuffle(rng, all).slice(0, n);
+    var cells = [], r, c;
+    for (r = 0; r < rows; r++) {
+      var row = [];
+      for (c = 0; c < cols; c++) row.push(all.indexOf(r * cols + c) >= 0 ? 'X' : '');
+      cells.push(row);
+    }
+    return cells;
+  }
+  function gridCount(glyph, max, rows, cols, word) {
+    return function (rng) {
+      var n = R.int(rng, 1, max), cells = cellsFor(rng, n, rows, cols);
+      cells = cells.map(function (row) { return row.map(function (x) { return x ? glyph : ''; }); });
+      return I_num('How many ' + word + '?', n, {
+        visual: V.grid({ rows: rows, cols: cols, cells: cells }),
+        explain: ['Count each ' + word.replace(/s$/, '') + ' once.', 'There are <b>' + n + '</b> ' + word + '.'],
+        teach: 'Touch each object once and say the next number.'
+      });
+    };
+  }
+  function blockCount(max) {
+    return function (rng) {
+      var n = R.int(rng, 1, max), t = Math.floor(n / 10), o = n % 10;
+      return I_num('How many blocks?', n, {
+        visual: V.blocks(0, t, o, { noTotal: true }),
+        explain: ['Each long is 10 and each small cube is 1.', t + ' tens and ' + o + ' ones is ' + t * 10 + ' + ' + o + '.', 'That is <b>' + n + '</b> blocks.'],
+        teach: 'Count the longs by ten, then the ones.'
+      });
+    };
+  }
+  G('k-count_groups_of_ten', function (rng) {
+    var t = R.int(rng, 1, 9);
+    return I_num('How many in ' + t + ' groups of ten?', t * 10, {
+      visual: V.blocks(0, t, 0, { noTotal: true }),
+      explain: ['Each group of ten is one long.', t + ' groups is ' + t + ' tens.', 'That is <b>' + t * 10 + '</b> in all.'],
+      teach: 'Count by tens: 10, 20, 30, ...'
+    });
+  });
+  reg(['k-make_and_take_apart_teen_numbers_tens_and_ones', 'k-make_teen_numbers_with_models_words',
+       'k-take_apart_teen_numbers_words'], function (rng) {
+    var o = R.int(rng, 0, 9);
+    return I_num('One ten and ' + o + ' ones is what number?', 10 + o, {
+      visual: V.blocks(0, 1, o, { noTotal: true }),
+      explain: ['A teen number is 10 plus its ones.', '10 + ' + o + ' = ' + (10 + o) + '.', 'So the number is <b>' + (10 + o) + '</b>.'],
+      teach: 'Teen numbers are 10 + 1 to 9.'
+    });
+  });
+  function reg(ids, fn) { ids.forEach(function (id) { G(id, fn); }); }
+
+  G('pk-count_cubes_up_to_5', gridCount('■', 5, 2, 3, 'cubes'));
+  G('pk-count_cubes_up_to_10', gridCount('■', 10, 2, 5, 'cubes'));
+  G('k-count_cubes_up_to_5', gridCount('■', 5, 2, 3, 'cubes'));
+  G('k-count_cubes_up_to_10', gridCount('■', 10, 2, 5, 'cubes'));
+  G('pk-count_dots_up_to_5', gridCount('●', 5, 2, 3, 'dots'));
+  G('pk-count_dots_up_to_10', gridCount('●', 10, 2, 5, 'dots'));
+  G('k-count_dots_up_to_10', gridCount('●', 10, 2, 5, 'dots'));
+  G('pk-count_shapes_in_rings_up_to_10', gridCount('◯', 10, 2, 5, 'shapes in rings'));
+  G('k-count_shapes_in_rings_up_to_10', gridCount('◯', 10, 2, 5, 'shapes in rings'));
+  G('pk-count_scattered_shapes_up_to_5', gridCount('▲', 5, 2, 3, 'scattered shapes'));
+  G('pk-count_scattered_shapes_up_to_10', gridCount('▲', 10, 2, 5, 'scattered shapes'));
+  G('k-count_scattered_shapes_up_to_5', gridCount('▲', 5, 2, 3, 'scattered shapes'));
+  G('k-count_scattered_shapes_up_to_10', gridCount('▲', 10, 2, 5, 'scattered shapes'));
+  G('pk-count_pictures_up_to_10', gridCount('★', 10, 2, 5, 'pictures'));
+  G('pk-count_pictures_up_to_20', gridCount('★', 20, 4, 5, 'pictures'));
+  G('k-count_pictures_up_to_5', gridCount('★', 5, 2, 3, 'pictures'));
+  G('k-count_pictures_up_to_10', gridCount('★', 10, 2, 5, 'pictures'));
+  G('k-count_pictures_up_to_20', gridCount('★', 20, 4, 5, 'pictures'));
+  G('k-count_pictures_up_to_100', gridCount('★', 100, 10, 10, 'pictures'));
+  G('k-count_scattered_pictures_up_to_5', gridCount('★', 5, 2, 3, 'scattered pictures'));
+  G('k-count_scattered_pictures_up_to_10', gridCount('★', 10, 2, 5, 'scattered pictures'));
+  G('pk-count_shapes_up_to_20', gridCount('◆', 20, 4, 5, 'shapes'));
+  G('pk-count_up_up_to_20', gridCount('◆', 20, 4, 5, 'counters'));
+  G('pk-count_pennies', gridCount('●', 10, 2, 5, 'pennies'));
+  G('k-count_blocks_up_to_10', blockCount(10));
+  G('k-count_blocks_up_to_20', blockCount(20));
+  G('k-count_blocks_up_to_30', blockCount(30));
+  G('k-count_blocks_up_to_100', blockCount(100));
+})();
+/* src/166-gen-named-solids.js - one generator per named objective for the
+   three-dimensional-figure / segment-partition rows that shared a generic
+   generator (data/ca-duplicate-groups.csv, solids family). Registered last. */
+(function () {
+  var SOLID = {
+    cube: { V: 8, E: 12, F: 6, net: '6 squares' },
+    'rectangular prism': { V: 8, E: 12, F: 6, net: '6 rectangles' },
+    'triangular prism': { V: 6, E: 9, F: 5, net: '3 rectangles and 2 triangles' },
+    'square pyramid': { V: 5, E: 8, F: 5, net: '1 square and 4 triangles' },
+    'triangular pyramid': { V: 4, E: 6, F: 4, net: '4 triangles' },
+    cylinder: { V: 0, E: 2, F: 3, net: '2 circles and 1 rectangle' }
+  };
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  var CASES = [
+    ['a cube cut parallel to a face', 'square'],
+    ['a cylinder cut parallel to its base', 'circle'],
+    ['a cylinder cut straight down through its axis', 'rectangle'],
+    ['a cone cut parallel to its base', 'circle'],
+    ['a cone cut straight down through its tip', 'triangle'],
+    ['a sphere cut by any plane', 'circle'],
+    ['a square pyramid cut parallel to its base', 'square'],
+    ['a cube cut through the midpoints of six edges', 'hexagon']
+  ];
+  G('gm-cross_sections_of_three_dimensional_figures', function (rng) {
+    var c = CASES[R.int(rng, 0, CASES.length - 1)], right = c[1];
+    var o = opts(rng, right, ['square', 'circle', 'rectangle', 'triangle', 'hexagon']);
+    return I_choice('What is the cross section of ' + c[0] + '?', o, o.indexOf(right), {
+      explain: ['Imagine a plane slicing the solid.', 'The cut surface is the cross section.', c[0] + ' gives <b>' + right + '</b>.'],
+      teach: 'The shape of the slice depends on how the plane cuts the solid.'
+    });
+  });
+  G('gm-parts_of_three_dimensional_figures', function (rng) {
+    var keys = Object.keys(SOLID), name = keys[R.int(rng, 0, keys.length - 1)], s = SOLID[name];
+    var which = ['vertices', 'edges', 'faces'][R.int(rng, 0, 2)];
+    var v = which === 'vertices' ? s.V : which === 'edges' ? s.E : s.F;
+    return I_num('How many ' + which + ' does a ' + name + ' have?', v, {
+      explain: ['Vertices are corners, edges are segments, faces are flat surfaces.', 'A ' + name + ' has V = ' + s.V + ', E = ' + s.E + ', F = ' + s.F + '.', 'So it has <b>' + v + '</b> ' + which + '.'],
+      teach: 'Euler for polyhedra: V − E + F = 2.'
+    });
+  });
+  G('gm-nets_and_drawings_of_three_dimensional_figures', function (rng) {
+    var keys = Object.keys(SOLID), name = keys[R.int(rng, 0, keys.length - 1)], right = SOLID[name].net;
+    var o = opts(rng, right, Object.keys(SOLID).map(function (x) { return SOLID[x].net; }));
+    return I_choice('Which shapes make the net of a ' + name + '?', o, o.indexOf(right), {
+      explain: ['A net folds into the solid.', 'Count the faces: a ' + name + ' has ' + SOLID[name].F + ' faces.', 'That is <b>' + right + '</b>.'],
+      teach: 'A net is the solid unfolded flat.'
+    });
+  });
+  G('gm-checkpoint_partition_a_line_segment', function (rng) {
+    var m, n, unit, L, ap, guard = 0;
+    /* the answer must not be one of the numbers already in the prompt */
+    do {
+      m = R.int(rng, 1, 4); n = R.int(rng, 1, 4); unit = R.int(rng, 2, 6);
+      L = (m + n) * unit; ap = m * unit;
+    } while (guard++ < 20 && (ap === m || ap === n || ap === L));
+    return I_num('Point P divides segment AB of length ' + L + ' so that AP : PB = ' + m + ' : ' + n + '. What is AP?', ap, {
+      explain: ['The segment is split into ' + (m + n) + ' equal parts.', 'Each part is ' + L + ' ÷ ' + (m + n) + ' = ' + unit + '.', 'AP takes ' + m + ' parts: ' + m + ' × ' + unit + ' = <b>' + ap + '</b>.'],
+      teach: 'Partition: share the length in the given ratio.'
+    });
+  });
+})();
+/* src/167-gen-named-misc.js - one generator per named objective for a batch of
+   small groups that shared generic generators (data/ca-duplicate-groups.csv):
+   comparing millions, counting to 120, number lines, coins, ordinals, words.
+   Registered last, by exact id. */
+(function () {
+  function reg(ids, fn) { ids.forEach(function (id) { G(id, fn); }); }
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  var ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+    'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  var TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  function words(n) {
+    if (n < 20) return ONES[n];
+    if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? '-' + ONES[n % 10] : '');
+    return ONES[Math.floor(n / 100)] + ' hundred' + (n % 100 ? ' ' + words(n % 100) : '');
+  }
+
+  G('g4-compare_numbers_up_to_one_million', function (rng) {
+    var a = R.int(rng, 1000, 999999), b = R.int(rng, 1000, 999999);
+    if (R.chance(rng, 0.15)) b = a;
+    return I_cmp('Compare ' + a + ' and ' + b + '.', a, b, {
+      explain: ['Compare digits from the left, place by place.', a + ' has ' + String(a).length + ' digits, ' + b + ' has ' + String(b).length + '.', 'So the first is <b>' + (a < b ? 'less' : a > b ? 'greater' : 'equal') + '</b> than the second.'],
+      teach: 'More digits means a bigger number; same digits, compare from the left.'
+    });
+  });
+  reg(['g4-order_numbers_up_to_one_million', 'g4-find_the_order'], function (rng) {
+    var v = [R.int(rng, 1000, 999999), R.int(rng, 1000, 999999), R.int(rng, 1000, 999999)];
+    while (new Set(v).size < 3) v = [R.int(rng, 1000, 999999), R.int(rng, 1000, 999999), R.int(rng, 1000, 999999)];
+    var idx = [0, 1, 2].sort(function (i, j) { return v[i] - v[j]; });
+    var least = R.chance(rng, 0.5), want = least ? idx[0] : idx[2];
+    var right = ['the first', 'the second', 'the third'][want];
+    var o = R.shuffle(rng, ['the first', 'the second', 'the third', 'all are equal']);
+    return I_choice('Order ' + v.join(', ') + '. Which is the ' + (least ? 'least' : 'greatest') + '?', o, o.indexOf(right), {
+      explain: ['Compare the numbers place by place.', 'From least to greatest: ' + idx.map(function (i) { return v[i]; }).join(' < ') + '.', 'So the ' + (least ? 'least' : 'greatest') + ' is <b>' + right + '</b> (' + v[want] + ').'],
+      teach: 'Line numbers up by place value to order them.'
+    });
+  });
+  G('g1-count_forward_up_to_120', function (rng) {
+    var n = R.int(rng, 1, 119);
+    return I_num('Count forward: ' + n + ', ?', n + 1, {
+      explain: ['Counting forward adds one.', n + ' + 1 = ' + (n + 1) + '.', 'The next number is <b>' + (n + 1) + '</b>.'],
+      teach: 'Forward by one is the next number.'
+    });
+  });
+  G('g1-count_down_to_find_the_next_number_up_to_120', function (rng) {
+    var n = R.int(rng, 2, 120);
+    return I_num('Count down: ' + n + ', ?', n - 1, {
+      explain: ['Counting down subtracts one.', n + ' − 1 = ' + (n - 1) + '.', 'The next number is <b>' + (n - 1) + '</b>.'],
+      teach: 'Down by one is the number before.'
+    });
+  });
+  G('g1-count_up_to_find_the_next_number_up_to_120', function (rng) {
+    var n = R.int(rng, 1, 118);
+    return I_num('Fill the gap: ' + n + ', ' + (n + 1) + ', ?, ' + (n + 3), n + 2, {
+      explain: ['The numbers go up by one.', 'After ' + (n + 1) + ' comes ' + (n + 2) + '.', 'So the gap is <b>' + (n + 2) + '</b>.'],
+      teach: 'Fill a counting gap by the step you see.'
+    });
+  });
+  G('g2-even_or_odd_numbers_on_number_lines', function (rng) {
+    var n = R.int(rng, 1, 20);
+    return I_bool('Is ' + n + ' even?', n % 2 === 0, {
+      visual: V.numline(0, 20, [n]),
+      explain: ['Even numbers end in 0, 2, 4, 6 or 8.', n + ' ends in ' + (n % 10) + '.', 'So ' + n + ' is <b>' + (n % 2 === 0 ? 'even' : 'odd') + '</b>.'],
+      teach: 'Even numbers pair up with nothing left over.'
+    });
+  });
+  G('g2-subtraction_sentences_using_number_lines_up_to_20', function (rng) {
+    var a = R.int(rng, 10, 20), b = R.int(rng, 2, 9), ans = a - b;
+    if (ans === b) b -= 1, ans = a - b;
+    return I_num('On a number line, start at ' + a + ' and move ' + b + ' to the left. Where do you land?', ans, {
+      visual: V.numline(0, 20, [a]),
+      explain: ['Moving left on a number line subtracts.', a + ' − ' + b + ' = ' + ans + '.', 'You land on <b>' + ans + '</b>.'],
+      teach: 'Left is minus, right is plus.'
+    });
+  });
+  G('g2-skip_counting_puzzles', function (rng) {
+    var step = [2, 5, 10][R.int(rng, 0, 2)], start = step * R.int(rng, 1, 4);
+    return I_num('Skip-count: ' + start + ', ' + (start + step) + ', ' + (start + 2 * step) + ', ?', start + 3 * step, {
+      explain: ['Find the step: each term grows by ' + step + '.', (start + 2 * step) + ' + ' + step + ' = ' + (start + 3 * step) + '.', 'So the next term is <b>' + (start + 3 * step) + '</b>.'],
+      teach: 'A skip-count adds the same step each time.'
+    });
+  });
+  function coins(all) {
+    return function (rng) {
+      var C = all ? [['penny', 1], ['nickel', 5], ['dime', 10], ['quarter', 25], ['half dollar', 50], ['dollar coin', 100]]
+                  : [['penny', 1], ['nickel', 5], ['dime', 10], ['quarter', 25]];
+      var c = C[R.int(rng, 0, C.length - 1)];
+      if (R.chance(rng, 0.5)) {
+        var right = c[0], names = C.map(function (x) { return x[0]; });
+        var oo = opts(rng, right, names);
+        return I_choice('Which coin is worth ' + c[1] + ' cents?', oo, oo.indexOf(right), {
+          explain: ['Match the value to the coin.', 'A ' + right + ' is worth ' + c[1] + ' cents.'],
+          teach: 'Penny 1, nickel 5, dime 10, quarter 25.'
+        });
+      }
+      var right2 = String(c[1]), vals = C.map(function (x) { return String(x[1]); });
+      var o = opts(rng, right2, vals);
+      return I_choice('How much is a ' + c[0] + ' worth, in cents?', o, o.indexOf(right2), {
+        explain: ['Remember each coin’s value.', 'A ' + c[0] + ' is ' + c[1] + ' cents.'],
+        teach: 'Penny 1, nickel 5, dime 10, quarter 25.'
+      });
+    };
+  }
+  reg(['g1-names_and_values_of_common_coins', 'g2-names_and_values_of_common_coins'], coins(false));
+  reg(['g1-names_and_values_of_all_coins', 'g2-names_and_values_of_all_coins'], coins(true));
+  G('k-coin_names_penny_through_quarter', coins(false));
+  G('g1-ordinal_numbers', function (rng) {
+    var items = R.shuffle(rng, ['red', 'blue', 'green', 'yellow']).slice(0, 3);
+    var k = R.int(rng, 0, 2), right = ['the first', 'the second', 'the third'][k];
+    var o = R.shuffle(rng, ['the first', 'the second', 'the third', 'the fourth']);
+    return I_choice('In the list ' + items.join(', ') + ', what position is ' + items[k] + ' in?', o, o.indexOf(right), {
+      explain: ['Count the list from the left.', items[k] + ' is in position ' + (k + 1) + '.', 'That is <b>' + right + '</b>.'],
+      teach: 'Ordinals name a position: first, second, third.'
+    });
+  });
+  G('g1-writing_numbers_in_words_convert_words_to_digits', function (rng) {
+    var n = R.int(rng, 10, 999);
+    return I_num('Write the number: "' + words(n) + '".', n, {
+      explain: ['Read the hundreds, then the tens, then the ones.', '"' + words(n) + '" is ' + n + '.'],
+      teach: 'Words name each place: hundreds, tens, ones.'
+    });
+  });
+  G('g1-writing_numbers_in_words_convert_digits_to_words', function (rng) {
+    var n = R.int(rng, 10, 999), right = words(n);
+    var t = Math.floor(n / 10) % 10, o = n % 10;
+    var swapped = Math.floor(n / 100) * 100 + o * 10 + t;
+    var o1 = words(swapped === n ? n + 1 : swapped);
+    var o2 = words(Math.floor(n / 100) ? (n + 10 <= 999 ? n + 10 : n - 10) : n + 1);
+    var oo = opts(rng, right, [o1, o2, words(n + 100 <= 999 ? n + 100 : n - 100)]);
+    return I_choice('Which is ' + n + ' in words?', oo, oo.indexOf(right), {
+      explain: ['Say the hundreds, then the tens, then the ones.', n + ' is "' + right + '".'],
+      teach: 'Each digit gets its place name.'
+    });
+  });
+})();
+/* src/168-gen-named-misc2.js - one generator per named objective for a second
+   batch of small groups that shared generic generators
+   (data/ca-duplicate-groups.csv): financial literacy, teen numbers, and
+   addition/subtraction models. Registered last, by exact id. */
+(function () {
+  function reg(ids, fn) { ids.forEach(function (id) { G(id, fn); }); }
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  function money(n) { return '$' + n; }
+
+  /* ------------------------------------------------- financial literacy --- */
+  G('g1-giving_to_charity', function (rng) {
+    var h = R.int(rng, 10, 30), g = R.int(rng, 1, 9), left = h - g;
+    if (left === h || left === g) g -= 1, left = h - g;
+    return I_num('You have ' + money(h) + ' and give ' + money(g) + ' to charity. How many dollars are left?', left, {
+      explain: ['Giving money away is subtraction.', h + ' − ' + g + ' = ' + left + '.', 'You have <b>' + money(left) + '</b> left.'],
+      teach: 'Charity is money given away, so subtract it.'
+    });
+  });
+  G('g1-income', function (rng) {
+    var right = 'money you earn for work', o = R.shuffle(rng, [right, 'a birthday gift', 'money you find', 'money you borrow']);
+    if (R.chance(rng, 0.5)) {
+      var e = R.int(rng, 5, 20), k = R.int(rng, 2, 4);
+      return I_num('You are paid ' + money(e) + ' for each of ' + k + ' jobs. How many dollars of income is that?', e * k, {
+        explain: ['Income is money earned by working.', e + ' × ' + k + ' = ' + (e * k) + '.', 'That is <b>' + money(e * k) + '</b> of income.'],
+        teach: 'Income adds up across jobs.'
+      });
+    }
+    return I_choice('What counts as income?', o, o.indexOf(right), {
+      explain: ['Income is the money you earn by working.', 'A gift, found money or a loan are not earned.'],
+      teach: 'Income = pay for work.'
+    });
+  });
+  G('g1-spending_and_saving', function (rng) {
+    var s = R.int(rng, 2, 9), w = R.int(rng, 2, 5);
+    return I_num('You save ' + money(s) + ' each week for ' + w + ' weeks. How many dollars have you saved?', s * w, {
+      explain: ['Saving adds up each week.', s + ' × ' + w + ' = ' + (s * w) + '.', 'You saved <b>' + money(s * w) + '</b>.'],
+      teach: 'Saved money grows by the same amount each week.'
+    });
+  });
+  G('g2-deposits_and_withdrawals', function (rng) {
+    var d = R.int(rng, 10, 30), w = R.int(rng, 2, 9), bal = d - w;
+    if (bal === d || bal === w) w -= 1, bal = d - w;
+    return I_num('A bank account has ' + money(d) + '. You withdraw ' + money(w) + '. What is the balance?', bal, {
+      explain: ['A deposit adds; a withdrawal subtracts.', d + ' − ' + w + ' = ' + bal + '.', 'The balance is <b>' + money(bal) + '</b>.'],
+      teach: 'Withdrawals take money out of the balance.'
+    });
+  });
+  G('g2-producers_and_consumers', function (rng) {
+    var maker = R.chance(rng, 0.5);
+    var right = maker ? 'producer' : 'consumer';
+    var o = R.shuffle(rng, ['producer', 'consumer']);
+    var who = maker ? 'A farmer who grows apples' : 'A family that buys apples';
+    return I_choice(who + ': what is their role?', o, o.indexOf(right), {
+      explain: ['A producer makes or grows goods.', 'A consumer buys and uses them.', (maker ? 'Growing apples is producing' : 'Buying apples is consuming') + ', so <b>' + right + '</b>.'],
+      teach: 'Producers make, consumers use.'
+    });
+  });
+  G('g2-cost_to_produce_an_item', function (rng) {
+    var cost = R.int(rng, 2, 12), price = cost + R.int(rng, 1, 9);
+    if (R.chance(rng, 0.5)) return I_num('It costs ' + money(cost) + ' to make a toy and it sells for ' + money(price) + '. What is the profit?', price - cost, {
+      explain: ['Profit = selling price − cost.', price + ' − ' + cost + ' = ' + (price - cost) + '.', 'The profit is <b>' + money(price - cost) + '</b>.'],
+      teach: 'Profit is what is left after paying the cost.'
+    });
+    var k = R.int(rng, 2, 5);
+    return I_num('It costs ' + money(cost) + ' to make each item. You make ' + k + ' items. What is the total cost?', cost * k, {
+      explain: ['Total cost = cost each × number made.', cost + ' × ' + k + ' = ' + (cost * k) + '.', 'That is the <b>total cost</b>.'],
+      teach: 'Cost to produce multiplies by how many you make.'
+    });
+  });
+
+  /* ----------------------------------------------------------- teen numbers */
+  function teenGen(t, shift, withBlocks) {
+    return function (rng) {
+      var o = ((R.int(rng, 1, 9) + (shift || 0) - 1) % 9) + 1;
+      var vis = withBlocks ? V.blocks(0, 1, o, { noTotal: true }) : undefined;
+      var mk = function (prompt, v, ex) {
+        return I_num(prompt, v, { visual: vis, explain: ex, teach: 'Teen numbers are one ten and some ones.' });
+      };
+      if (t === 0) return mk('1 ten and ' + o + ' ones is what number?', 10 + o, ['A ten is 10 ones.', '10 + ' + o + ' = ' + (10 + o) + '.', 'The number is <b>' + (10 + o) + '</b>.']);
+      if (t === 1) return mk('Take apart ' + (10 + o) + ': it is 10 + ?', o, ['A teen number is 10 plus its ones.', (10 + o) + ' = 10 + ' + o + '.', 'The missing part is <b>' + o + '</b>.']);
+      if (t === 2) return mk('Take apart ' + (10 + o) + ': it is ? + ' + o, 10, ['A teen number is 10 plus its ones.', (10 + o) + ' = 10 + ' + o + '.', 'The missing ten is <b>10</b>.']);
+      if (t === 3) return mk('10 + ' + o + ' = ?', 10 + o, ['Start at 10 and count on ' + o + '.', '10 + ' + o + ' = ' + (10 + o) + '.', 'So the sum is <b>' + (10 + o) + '</b>.']);
+      return mk((10 + o) + ' − 10 = ?', o, ['Taking away the ten leaves the ones.', (10 + o) + ' − 10 = ' + o + '.', 'So the answer is <b>' + o + '</b>.']);
+    };
+  }
+  G('k-make_and_take_apart_teen_numbers_tens_and_ones', teenGen(0, 0, true));
+  G('k-make_teen_numbers_with_models_words', teenGen(0, 1, true));
+  G('k-take_apart_teen_numbers_words', teenGen(1, 2, true));
+  G('g1-build_and_break_apart_teen_numbers', teenGen(2, 3, false));
+  G('k-make_teen_numbers_words', teenGen(0, 4, false));
+  G('k-make_teen_numbers_with_models_addition_sentences', teenGen(3, 5, true));
+  G('k-take_apart_teen_numbers_addition_sentences', teenGen(4, 6, false));
+  G('k-take_apart_teen_numbers_with_models_addition_sentences', teenGen(4, 7, true));
+  G('k-make_and_take_apart_teen_numbers_with_models_addition_sentences', teenGen(3, 8, true));
+  G('k-take_apart_teen_numbers_with_models_words', teenGen(1, 0, true));
+
+  /* ---------------------------------------------------- addition models --- */
+  G('g1-addition_sentences_up_to_10_what_does_the_model_show', function (rng) {
+    var a = R.int(rng, 1, 5), b = R.int(rng, 1, 5), right = a + ' + ' + b + ' = ' + (a + b);
+    var o = opts(rng, right, [a + ' + ' + b + ' = ' + (a + b + 1), a + ' − ' + b + ' = ' + Math.abs(a - b), (a + 1) + ' + ' + b + ' = ' + (a + b)]);
+    return I_choice('The model shows ' + a + ' counters and ' + b + ' more counters. Which sentence matches?', o, o.indexOf(right), {
+      visual: V.tenframe(a + b),
+      explain: ['Count each group in the model.', 'There are ' + a + ' and then ' + b + ' more.', 'That is <b>' + right + '</b>.'],
+      teach: 'A model of two groups is an addition.'
+    });
+  });
+  G('g1-addition_sentences_up_to_10_which_model_matches', function (rng) {
+    var a = R.int(rng, 1, 5), b = R.int(rng, 1, 5), sens = a + ' + ' + b + ' = ' + (a + b);
+    var right = a + ' counters and ' + b + ' counters';
+    var o = opts(rng, right, [(a + b) + ' counters and ' + b + ' counters', a + ' counters and ' + (b + 1) + ' counters', (a + 1) + ' counters and ' + b + ' counters']);
+    return I_choice('Which model shows ' + sens + '?', o, o.indexOf(right), {
+      explain: ['The sentence adds ' + a + ' and ' + b + '.', 'So the model needs ' + a + ' counters and ' + b + ' counters.', 'That is <b>' + right + '</b>.'],
+      teach: 'Read the two addends as the two groups.'
+    });
+  });
+  G('g1-model_and_write_addition_sentences_for_word_problems_sums_up_to_10', function (rng) {
+    var a = R.int(rng, 1, 5), b = R.int(rng, 1, 5), right = a + ' + ' + b + ' = ' + (a + b);
+    var o = opts(rng, right, [a + ' − ' + b + ' = ' + Math.abs(a - b), a + ' + ' + b + ' = ' + (a + b + 1), b + ' + ' + b + ' = ' + (2 * b)]);
+    return I_choice('Ana has ' + a + ' shells and finds ' + b + ' more. Which sentence matches the story?', o, o.indexOf(right), {
+      explain: ['Finding more means addition.', a + ' shells and ' + b + ' more is ' + a + ' + ' + b + '.', 'So <b>' + right + '</b>.'],
+      teach: 'Match the story to + or −, then to the numbers.'
+    });
+  });
+
+  /* ------------------------------------------------- subtraction models --- */
+  G('g1-subtraction_sentences_up_to_10_what_does_the_model_show', function (rng) {
+    var a = R.int(rng, 3, 9), b = R.int(rng, 1, a - 1), right = a + ' − ' + b + ' = ' + (a - b);
+    var o = opts(rng, right, [a + ' − ' + b + ' = ' + (a - b + 1), a + ' + ' + b + ' = ' + (a + b), a + ' − ' + (b + 1) + ' = ' + (a - b - 1)]);
+    return I_choice('A model starts with ' + a + ' counters and ' + b + ' are taken away. Which sentence matches?', o, o.indexOf(right), {
+      visual: V.tenframe(a),
+      explain: ['Taking away means subtraction.', a + ' counters, ' + b + ' taken away.', 'That is <b>' + right + '</b>.'],
+      teach: 'A model with some crossed out is a subtraction.'
+    });
+  });
+  G('g1-subtraction_sentences_up_to_10_which_model_matches', function (rng) {
+    var a = R.int(rng, 3, 9), b = R.int(rng, 1, a - 1), sens = a + ' − ' + b + ' = ' + (a - b);
+    var right = a + ' counters with ' + b + ' crossed out';
+    var o = opts(rng, right, [(a - b) + ' counters with ' + b + ' crossed out', a + ' counters with ' + (b + 1) + ' crossed out', (a + b) + ' counters with ' + b + ' crossed out']);
+    return I_choice('Which model shows ' + sens + '?', o, o.indexOf(right), {
+      explain: ['The sentence starts with ' + a + ' and takes away ' + b + '.', 'So the model shows ' + a + ' counters with ' + b + ' crossed out.', 'That is <b>' + right + '</b>.'],
+      teach: 'The first number is what you start with, the second what you remove.'
+    });
+  });
+  G('g1-model_and_write_subtraction_sentences_for_word_problems_up_to_10', function (rng) {
+    var a = R.int(rng, 3, 9), b = R.int(rng, 1, a - 1), right = a + ' − ' + b + ' = ' + (a - b);
+    var o = opts(rng, right, [a + ' + ' + b + ' = ' + (a + b), a + ' − ' + b + ' = ' + (a - b + 1), b + ' − ' + a + ' = ' + (a - b)]);
+    return I_choice('Lee has ' + a + ' grapes and eats ' + b + '. Which sentence matches the story?', o, o.indexOf(right), {
+      explain: ['Eating takes away, so subtract.', a + ' grapes, ' + b + ' eaten.', 'That is <b>' + right + '</b>.'],
+      teach: 'Taking away is subtraction.'
+    });
+  });
+})();
+/* src/169-gen-named-anglemeasure.js - one generator per named objective for the
+   angle-measure / arc / inscribed-triangle rows that shared a generic generator
+   (data/ca-duplicate-groups.csv, angle-measure family). Registered last. */
+(function () {
+  function reg(ids, fn) { ids.forEach(function (id) { G(id, fn); }); }
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  G('g3-sort_two_dimensional_shapes_using_sides_and_angles', function (rng) {
+    var cases = [
+      ['3 sides and one 90° angle', 'right triangle'],
+      ['3 equal sides and 3 equal angles', 'equilateral triangle'],
+      ['4 equal sides and 4 right angles', 'square'],
+      ['4 right angles but not all sides equal', 'rectangle'],
+      ['4 equal sides and no right angles', 'rhombus'],
+      ['6 sides', 'hexagon']
+    ];
+    var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
+    var o = opts(rng, right, ['right triangle', 'equilateral triangle', 'square', 'rectangle', 'rhombus', 'hexagon']);
+    return I_choice('A shape has ' + c[0] + '. How should it be sorted?', o, o.indexOf(right), {
+      explain: ['Count the sides first.', 'Then look at the angles.', 'These properties describe a <b>' + right + '</b>.'],
+      teach: 'Sort by the most specific name that fits.'
+    });
+  });
+  function classify(rng) {
+    var m = R.int(rng, 5, 355), right;
+    if (m < 90) right = 'acute';
+    else if (m === 90) right = 'right';
+    else if (m < 180) right = 'obtuse';
+    else if (m === 180) right = 'straight';
+    else right = 'reflex';
+    var o = R.shuffle(rng, ['acute', 'right', 'obtuse', 'straight', 'reflex']);
+    return I_choice('An angle measures ' + m + '°. What kind of angle is it?', o, o.indexOf(right), {
+      explain: ['Acute is under 90°, right is exactly 90°, obtuse is between 90° and 180°.', 'Straight is 180°; reflex is over 180°.', m + '° is <b>' + right + '</b>.'],
+      teach: 'Classify by comparing the measure with 90° and 180°.'
+    });
+  }
+  G('g6-measure_and_classify_angles', classify);
+  G('g7-name_measure_and_classify_angles', function (rng) {
+    if (R.chance(rng, 0.5)) return classify(rng);
+    var mid = ['B', 'P', 'Q'][R.int(rng, 0, 2)], end1 = mid === 'B' ? 'A' : 'B', end2 = mid === 'B' ? 'C' : 'C';
+    var right = '∠' + end1 + mid + end2;
+    var o = opts(rng, right, ['∠' + mid + end1 + end1, '∠' + end1 + end2 + mid, '∠' + end2 + mid + end1]);
+    return I_choice('An angle has vertex ' + mid + ' and sides going through ' + end1 + ' and ' + end2 + '. What is its name?', o, o.indexOf(right), {
+      explain: ['An angle is named with three letters.', 'The vertex is the middle letter.', 'So it is <b>' + right + '</b>.'],
+      teach: 'Name an angle side-vertex-side; the vertex is in the middle.'
+    });
+  });
+  G('gm-find_measures_of_complementary_supplementary_vertical_and_adjacent_angles', function (rng) {
+    var t = R.int(rng, 0, 2), x = R.int(rng, 15, 75);
+    if (t === 0) return I_num('Two angles are complementary. One measures ' + x + '°. What is the other?', 90 - x, {
+      explain: ['Complementary angles add to 90°.', '90 − ' + x + ' = ' + (90 - x) + '.', 'The other angle is <b>' + (90 - x) + '</b>°.'],
+      teach: 'Complement: fill up to 90°.'
+    });
+    if (x === 90) x = 80;
+    if (t === 1) return I_num('Two angles are supplementary. One measures ' + x + '°. What is the other?', 180 - x, {
+      explain: ['Supplementary angles add to 180°.', '180 − ' + x + ' = ' + (180 - x) + '.', 'The other angle is <b>' + (180 - x) + '</b>°.'],
+      teach: 'Supplement: fill up to 180°.'
+    });
+    return I_num('Two vertical angles are supplementary to a ' + x + '° angle. What is each vertical angle?', 180 - x, {
+      explain: ['Vertical angles are equal.', 'They are supplementary to the ' + x + '° angle.', '180 − ' + x + ' = <b>' + (180 - x) + '</b>°.'],
+      teach: 'Vertical angles are equal and form a straight line with the given angle.'
+    });
+  });
+  G('gm-exterior_angle_theorem', function (rng) {
+    var a = R.int(rng, 25, 80), b = R.int(rng, 25, 80), ext = a + b;
+    while (ext === a || ext === b || ext === 180 - a || ext === 180 - b) { a += 1; ext = a + b; }
+    return I_num('In a triangle, two interior angles are ' + a + '° and ' + b + '°. What is the exterior angle at the third vertex?', ext, {
+      explain: ['The exterior angle equals the sum of the two remote interior angles.', a + ' + ' + b + ' = ' + ext + '.', 'So the exterior angle is <b>' + ext + '</b>°.'],
+      teach: 'Exterior angle = sum of the two remote interiors.'
+    });
+  });
+  G('gm-checkpoint_parallelogram_theorems', function (rng) {
+    var x = R.int(rng, 35, 145);
+    if (x === 90) x = 80;
+    if (R.chance(rng, 0.5)) return I_num('A parallelogram has one angle of ' + x + '°. What is the angle next to it?', 180 - x, {
+      explain: ['Consecutive angles of a parallelogram are supplementary.', '180 − ' + x + ' = ' + (180 - x) + '.', 'The next angle is <b>' + (180 - x) + '</b>°.'],
+      teach: 'Next to each other: add to 180°.'
+    });
+    return I_num('A parallelogram has one angle of ' + x + '°. What is the sum of its other three angles?', 360 - x, {
+      explain: ['The four angles add to 360°.', '360 − ' + x + ' = ' + (360 - x) + '.', 'So the other three sum to <b>' + (360 - x) + '</b>°.'],
+      teach: 'A parallelogram is a quadrilateral: 360° in all.'
+    });
+  });
+  G('gm-arc_length', function (rng) {
+    var r = R.int(rng, 2, 8), th = [90, 180, 270, 60, 120][R.int(rng, 0, 4)];
+    var coef = th / 360 * 2 * r;
+    if (coef !== Math.round(coef)) { r = 6; th = 90; coef = 3; }
+    var right = coef + 'π';
+    var o = opts(rng, right, [(coef + 1) + 'π', (2 * coef) + 'π', (coef / 2) + 'π']);
+    return I_choice('A circle has radius ' + r + ' and an arc spans ' + th + '°. What is the arc length in terms of π?', o, o.indexOf(right), {
+      explain: ['Arc length = (angle/360) × circumference.', 'Circumference = 2π × ' + r + '.', '(' + th + '/360) × ' + (2 * r) + 'π = <b>' + right + '</b>.'],
+      teach: 'An arc is that fraction of the whole circle.'
+    });
+  });
+  G('gm-angles_in_inscribed_right_triangles', function (rng) {
+    var a = R.int(rng, 20, 70);
+    if (180 - 90 - a === a) a += 1;
+    return I_num('A triangle is inscribed in a circle with one side a diameter. One angle is ' + a + '°. What is the third angle?', 90 - a, {
+      explain: ['An angle inscribed in a semicircle is 90°.', 'The angles add to 180°: ' + a + ' + 90 + ? = 180.', '? = <b>' + (90 - a) + '</b>°.'],
+      teach: 'A diameter subtends a right angle.'
+    });
+  });
+})();
+/* src/170-gen-named-absvalue.js - one generator per named objective for the
+   absolute-value and rational/irrational rows that shared a generic generator
+   (data/ca-duplicate-groups.csv). Registered last, by exact id. */
+(function () {
+  function reg(ids, fn) { ids.forEach(function (id) { G(id, fn); }); }
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  function absGen(t) {
+    return function (rng) {
+      var a = R.int(rng, 1, 9), b = R.int(rng, 1, 9);
+      if (t === 0) {
+        var right = 'the distance from 0';
+        var o = opts(rng, right, ['x itself', 'the opposite of x', 'x squared']);
+        return I_choice('What does |x| mean?', o, o.indexOf(right), {
+          explain: ['|x| is never negative.', 'It measures how far x is from 0.', 'So it is <b>the distance from 0</b>.'],
+          teach: 'Absolute value = distance from zero.'
+        });
+      }
+      if (t === 1) return I_num('What is |−' + a + '| + ' + b + '?', a + b, {
+        explain: ['The absolute value of −' + a + ' is ' + a + '.', 'Then ' + a + ' + ' + b + ' = ' + (a + b) + '.', 'So the answer is <b>' + (a + b) + '</b>.'],
+        teach: 'Absolute value removes the sign, then you add.'
+      });
+      var d = Math.abs(a - b);
+      while (d === a || d === b) { a += 1; d = Math.abs(a - b); }
+      return I_num('What is |' + a + ' − ' + b + '|?', d, {
+        explain: ['Work inside first: ' + a + ' − ' + b + ' = ' + (a - b) + '.', 'The absolute value removes the sign: |' + (a - b) + '| = ' + d + '.'],
+        teach: 'Absolute value is the distance from 0.'
+      });
+    };
+  }
+  G('g6-understanding_absolute_value', absGen(0));
+  G('g6-absolute_value', absGen(1));
+  G('g7-understanding_absolute_value', absGen(2));
+
+  function isSquare(n) { var s = Math.round(Math.sqrt(n)); return s * s === n; }
+  G('a1-classify_rational_and_irrational_numbers', function (rng) {
+    var n = R.int(rng, 2, 40);
+    return I_bool('Is √' + n + ' a rational number?', isSquare(n), {
+      explain: ['√n is rational exactly when n is a perfect square.', n + ' is ' + (isSquare(n) ? '' : 'not ') + 'a perfect square.', 'So √' + n + ' is <b>' + (isSquare(n) ? 'rational' : 'irrational') + '</b>.'],
+      teach: 'A square root of a non-square whole number is irrational.'
+    });
+  });
+  G('a1-sort_rational_and_irrational_numbers', function (rng) {
+    var n = R.int(rng, 2, 30);
+    while (isSquare(n)) n += 1;
+    var right = '√' + n;
+    var o = opts(rng, right, ['√' + (Math.round(Math.sqrt(n)) ** 2), '0.25', '3', '−7']);
+    return I_choice('Which number is irrational?', o, o.indexOf(right), {
+      explain: ['A rational number can be written as a fraction of integers.', '√' + n + ' is not a perfect square, so it cannot.', 'So <b>√' + n + '</b> is irrational.'],
+      teach: 'Irrational: cannot be written as a ratio of integers.'
+    });
+  });
+  G('a1-properties_of_operations_on_rational_and_irrational_numbers', function (rng) {
+    var cases = [
+      ['the sum of two fractions', 'rational'],
+      ['the product of two fractions', 'rational'],
+      ['the product of a non-zero fraction and √2', 'irrational'],
+      ['the sum of a fraction and √2', 'irrational']
+    ];
+    var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
+    var o = R.shuffle(rng, ['rational', 'irrational', 'sometimes rational, sometimes irrational', 'neither']);
+    return I_choice('What kind of number is ' + c[0] + '?', o, o.indexOf(right), {
+      explain: ['A fraction is a ratio of integers.', '2 is not a perfect square, so √2 is not a ratio of integers.', 'So <b>' + c[0] + ' is ' + right + '</b>.'],
+      teach: 'Rational with rational stays rational; an irrational term makes it irrational (except × 0).'
+    });
+  });
+})();
+/* src/171-gen-named-misc3.js - one generator per named objective for a third
+   batch of small groups that shared generic generators
+   (data/ca-duplicate-groups.csv). Registered last, by exact id. */
+(function () {
+  var POLY = { 3: 'triangle', 4: 'quadrilateral', 5: 'pentagon', 6: 'hexagon', 7: 'heptagon', 8: 'octagon' };
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+
+  G('pk-which_number_is_smaller', function (rng) { return compareMinMax(rng, true); });
+  G('pk-which_number_is_largest', function (rng) { return compareMinMax(rng, false); });
+  function compareMinMax(rng, min) {
+    var v = [R.int(rng, 1, 9), R.int(rng, 1, 9), R.int(rng, 1, 9)];
+    while (new Set(v).size < 3) v = [R.int(rng, 1, 9), R.int(rng, 1, 9), R.int(rng, 1, 9)];
+    var best = min ? Math.min.apply(null, v) : Math.max.apply(null, v);
+    var right = ['the first', 'the second', 'the third'][v.indexOf(best)];
+    var o = R.shuffle(rng, ['the first', 'the second', 'the third', 'all are equal']);
+    return I_choice('Which number is ' + (min ? 'smallest' : 'largest') + ': ' + v.join(', ') + '?', o, o.indexOf(right), {
+      explain: ['Compare the three numbers.', (min ? 'The smallest' : 'The largest') + ' is ' + best + '.', 'It is <b>' + right + '</b> number.'],
+      teach: (min ? 'Smallest means least.' : 'Largest means greatest.')
+    });
+  }
+
+  function addTenOne(rng) {
+    var a = R.int(rng, 1, 8) * 10, b = R.int(rng, 1, 9);
+    return I_num(a + ' + ' + b + ' = ?', a + b, {
+      explain: ['Add the ones to the ones.', a + ' is ' + (a / 10) + ' tens.', (a / 10) + ' tens and ' + b + ' ones is ' + (a + b) + '.'],
+      teach: 'A multiple of ten plus a one-digit number fills the ones.'
+    });
+  }
+  G('g1-use_models_to_add_a_multiple_of_ten_and_a_one_digit_number', addTenOne);
+  G('g1-add_a_multiple_of_ten_and_a_one_digit_number', addTenOne);
+
+  G('g2-addition_and_subtraction_terms', function (rng) {
+    var t = R.int(rng, 0, 2);
+    var q = [['the answer to an addition problem', 'sum'], ['a number being added', 'addend'], ['the answer to a subtraction problem', 'difference'], ['the number you subtract', 'subtrahend']][t];
+    var right = q[1];
+    var o = opts(rng, right, ['sum', 'addend', 'difference', 'subtrahend', 'product']);
+    return I_choice('Which word means ' + q[0] + '?', o, o.indexOf(right), {
+      explain: ['Addition: addend + addend = sum.', 'Subtraction: minuend − subtrahend = difference.', 'So the answer is <b>' + right + '</b>.'],
+      teach: 'Match the operation to its vocabulary.'
+    });
+  });
+  G('g2-fact_families', function (rng) {
+    var a = R.int(rng, 2, 9), b = R.int(rng, 2, 9), c = a + b;
+    var right = c + ' − ' + a + ' = ' + b;
+    var o = opts(rng, right, [c + ' − ' + a + ' = ' + (b + 1), a + ' − ' + b + ' = ' + c, c + ' + ' + a + ' = ' + b]);
+    return I_choice('If ' + a + ' + ' + b + ' = ' + c + ', which fact is in the same family?', o, o.indexOf(right), {
+      explain: ['A fact family uses the same three numbers.', a + ', ' + b + ' and ' + c + ' give ' + a + ' + ' + b + ' = ' + c + ' and ' + c + ' − ' + a + ' = ' + b + '.', 'So <b>' + right + '</b>.'],
+      teach: 'Fact families flip + and − with the same three numbers.'
+    });
+  });
+
+  G('g2-compose_two_dimensional_shapes', function (rng) {
+    var cases = [['two right triangles', 'rectangle'], ['two squares', 'rectangle'], ['two trapezoids', 'parallelogram'], ['two equilateral triangles', 'rhombus']];
+    var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
+    var o = opts(rng, right, ['rectangle', 'triangle', 'parallelogram', 'rhombus', 'circle']);
+    return I_choice('Put ' + c[0] + ' together. Which shape can they make?', o, o.indexOf(right), {
+      explain: ['Join the pieces edge to edge.', c[0] + ' can make a ' + right + '.'],
+      teach: 'Composing puts shapes together.'
+    });
+  });
+  G('g2-even_or_odd_number_of_shapes_up_to_20', function (rng) {
+    var n = R.int(rng, 1, 20);
+    return I_bool('There are ' + n + ' shapes. Can they be paired up with none left over?', n % 2 === 0, {
+      explain: ['Pair the shapes up.', n % 2 ? 'One is left over.' : 'All pair up.', n + ' is ' + (n % 2 ? 'odd' : 'even') + '.'],
+      teach: 'Even pairs up with none left; odd leaves one.'
+    });
+  });
+  G('g2-draw_polygons', function (rng) {
+    var n = R.int(rng, 3, 8);
+    if (R.chance(rng, 0.5)) return I_num('How many sides does a ' + POLY[n] + ' have?', n, {
+      explain: ['The name tells the number of sides.', POLY[n] + ' has ' + n + ' sides.', 'So the answer is <b>' + n + '</b>.'],
+      teach: 'Tri = 3, quad = 4, penta = 5, hexa = 6, octa = 8.'
+    });
+    var right = POLY[n];
+    var o = opts(rng, right, Object.keys(POLY).map(function (k) { return POLY[k]; }));
+    return I_choice('Which polygon has ' + n + ' sides?', o, o.indexOf(right), {
+      explain: ['Count the sides to name the polygon.', n + ' sides is a ' + right + '.'],
+      teach: 'The number of sides names the polygon.'
+    });
+  });
+
+  function changeUnknown(max) {
+    return function (rng) {
+      var start = R.int(rng, 1, max - 1), got = R.int(rng, 1, max - start);
+      while (start === got) got = got < max - start ? got + 1 : got - 1;
+      var now = start + got;
+      return I_num('You had some apples, got ' + got + ' more, and now have ' + now + '. How many did you start with?', start, {
+        explain: ['The change is ' + got + ' and the result is ' + now + '.', 'Start with the result minus the change: ' + now + ' − ' + got + ' = ' + start + '.', 'You started with <b>' + start + '</b>.'],
+        teach: 'Change unknown: start = result − change.'
+      });
+    };
+  }
+  G('g1-word_problems_with_change_unknown_up_to_10', changeUnknown(10));
+  G('g1-word_problems_with_change_unknown_up_to_20', changeUnknown(20));
+  G('g1-write_number_sentences_for_word_problems_with_change_unknown_up_to_20', function (rng) {
+    var start = R.int(rng, 1, 10), got = R.int(rng, 1, 10), now = start + got;
+    var right = start + ' + ' + got + ' = ' + now;
+    var o = opts(rng, right, [now + ' − ' + got + ' = ' + start, start + ' − ' + got + ' = ' + now, now + ' + ' + got + ' = ' + start]);
+    return I_choice('You had ' + start + ' stickers, got some more, and now have ' + now + '. Which sentence shows the story?', o, o.indexOf(right), {
+      explain: ['The start plus the change gives the result.', start + ' + ' + got + ' = ' + now + '.', 'So <b>' + right + '</b>.'],
+      teach: 'start + change = result.'
+    });
+  });
+})();
+/* src/172-gen-named-geometry2.js - one generator per named objective for the
+   parallel-line proof and 3-D figure rows that shared generic generators
+   (data/ca-duplicate-groups.csv). Registered last, by exact id. */
+(function () {
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  G('gm-construct_parallel_lines', function (rng) {
+    var right = 'copy the corresponding angle';
+    var o = R.shuffle(rng, [right, 'copy the vertical angle', 'measure the segment length', 'draw a perpendicular from the point']);
+    return I_choice('To construct a line parallel to a given line through a point, you ...', o, o.indexOf(right), {
+      explain: ['Parallel lines make equal corresponding angles with a transversal.', 'So copy the corresponding angle at the point.', 'That is <b>' + right + '</b>.'],
+      teach: 'Parallel ⇔ equal corresponding angles.'
+    });
+  });
+  G('gm-proofs_involving_parallel_lines', function (rng) {
+    var t = R.int(rng, 0, 2);
+    if (t === 0) {
+      var right = 'they are equal';
+      var o = R.shuffle(rng, [right, 'they add to 180°', 'they are vertical angles', 'they add to 90°']);
+      return I_choice('Two parallel lines are cut by a transversal. What is true of alternate interior angles?', o, o.indexOf(right), {
+        explain: ['Alternate interior angles are on opposite sides, between the parallels.', 'When the lines are parallel they are equal.', 'So <b>' + right + '</b>.'],
+        teach: 'Parallel: alternate interior are equal.'
+      });
+    }
+    if (t === 1) {
+      var right2 = 'they add to 180°';
+      var o2 = R.shuffle(rng, [right2, 'they are equal', 'they are complementary', 'they are vertical']);
+      return I_choice('Two parallel lines are cut by a transversal. What is true of same-side interior angles?', o2, o2.indexOf(right2), {
+        explain: ['Same-side interior angles are between the parallels on the same side.', 'They are supplementary when the lines are parallel.', 'So <b>' + right2 + '</b>.'],
+        teach: 'Parallel: same-side interior add to 180°.'
+      });
+    }
+    var x = R.int(rng, 30, 150);
+    return I_num('Two parallel lines are cut by a transversal. One alternate interior angle is ' + x + '°. What is the other?', x, {
+      explain: ['Alternate interior angles are equal.', 'So the other is also ' + x + '°.', 'The answer is <b>' + x + '</b>.'],
+      teach: 'Equal pairs copy the same measure.'
+    });
+  });
+  G('gm-sss_theorem_in_the_coordinate_plane', function (rng) {
+    var k = R.int(rng, 1, 3), x = R.int(rng, -3, 3), y = R.int(rng, -3, 3);
+    var A = [x, y], B = [x + 4 * k, y], C = [x, y + 3 * k];
+    var per = 3 * k + 4 * k + 5 * k;
+    return I_num('A triangle has vertices (' + A.join(', ') + '), (' + B.join(', ') + ') and (' + C.join(', ') + '). What is its perimeter?', per, {
+      explain: ['AB = ' + (4 * k) + ' and AC = ' + (3 * k) + ' (horizontal and vertical).', 'BC = √(' + (4 * k) + '² + ' + (3 * k) + '²) = ' + (5 * k) + '.', 'Perimeter = ' + (3 * k) + ' + ' + (4 * k) + ' + ' + (5 * k) + ' = <b>' + per + '</b>.'],
+      teach: 'Distances in the plane come from the Pythagorean theorem.'
+    });
+  });
+  G('g7-bases_of_three_dimensional_figures', function (rng) {
+    var cases = [['cylinder', 'two circles'], ['rectangular prism', 'two rectangles'], ['triangular prism', 'two triangles'], ['square pyramid', 'one square'], ['cone', 'one circle']];
+    var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
+    var o = opts(rng, right, ['two circles', 'two rectangles', 'two triangles', 'one square', 'one circle']);
+    return I_choice('What are the bases of a ' + c[0] + '?', o, o.indexOf(right), {
+      explain: ['Bases are the parallel faces a solid is named from.', 'A ' + c[0] + ' has ' + right + '.'],
+      teach: 'Prisms and cylinders have two bases; pyramids and cones have one.'
+    });
+  });
+  G('g7-nets_of_three_dimensional_figures', function (rng) {
+    var cases = [['6 squares', 'cube'], ['2 circles and 1 rectangle', 'cylinder'], ['4 triangles', 'triangular pyramid'], ['1 square and 4 triangles', 'square pyramid'], ['2 triangles and 3 rectangles', 'triangular prism']];
+    var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
+    var o = opts(rng, right, ['cube', 'cylinder', 'triangular pyramid', 'square pyramid', 'triangular prism']);
+    return I_choice('A net is ' + c[0] + '. Which solid does it fold into?', o, o.indexOf(right), {
+      explain: ['Match the faces in the net to the faces of the solid.', c[0] + ' folds into a ' + right + '.'],
+      teach: 'A net is the solid unfolded.'
+    });
+  });
+  G('g7-cross_sections_of_three_dimensional_figures', function (rng) {
+    var cases = [['a cube cut parallel to a face', 'square'], ['a cylinder cut parallel to its base', 'circle'], ['a cylinder cut along its axis', 'rectangle'], ['a cone cut parallel to its base', 'circle'], ['a cone cut through its tip', 'triangle'], ['a sphere cut by a plane', 'circle']];
+    var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
+    var o = opts(rng, right, ['square', 'circle', 'rectangle', 'triangle']);
+    return I_choice('What is the cross section of ' + c[0] + '?', o, o.indexOf(right), {
+      explain: ['The cross section is the shape of the cut surface.', c[0] + ' gives a ' + right + '.'],
+      teach: 'The slice shape depends on how the plane meets the solid.'
+    });
+  });
+})();
+/* src/173-gen-named-numbersense.js - one generator per named objective for the
+   Kindergarten / Grade 1 / Grade 2 compare / order / number-line rows that
+   shared generic generators (data/ca-duplicate-groups.csv). Registered last. */
+(function () {
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  function third(rng) {
+    var v = [R.int(rng, 1, 100), R.int(rng, 1, 100), R.int(rng, 1, 100)];
+    while (new Set(v).size < 3) v = [R.int(rng, 1, 100), R.int(rng, 1, 100), R.int(rng, 1, 100)];
+    return v;
+  }
+
+  G('k-covers_more_or_less', function (rng) {
+    var pairs = [['a spoon', 'a bucket'], ['a cup', 'a bathtub'], ['a thimble', 'a mug'], ['a shoe', 'a box']];
+    var p = pairs[R.int(rng, 0, pairs.length - 1)];
+    var right = 'the second one';
+    var o = R.shuffle(rng, [right, 'the first one', 'they are equal']);
+    return I_choice('Which covers more: ' + p[0] + ' or ' + p[1] + '?', o, o.indexOf(right), {
+      explain: ['Think about the size of each object.', p[1] + ' is bigger than ' + p[0] + '.', 'So <b>the second one</b> covers more.'],
+      teach: 'Bigger objects cover more.'
+    });
+  });
+  G('k-are_there_the_same_number_up_to_5', function (rng) {
+    var a = R.int(rng, 1, 10), b = R.chance(rng, 0.5) ? a : R.int(rng, 1, 10);
+    return I_bool('Group A has ' + a + ' and group B has ' + b + '. Are there the same number?', a === b, {
+      explain: ['Match the two groups one to one.', 'A has ' + a + ', B has ' + b + '.', a === b ? 'They are the same.' : 'They are different.'],
+      teach: 'Same number means matching pairs with none left.'
+    });
+  });
+  G('g1-indirect_comparison', function (rng) {
+    var a = R.int(rng, 3, 12), b = a - R.int(rng, 1, 2), c = b - R.int(rng, 1, 2);
+    return I_bool('A is longer than B, and B is longer than C. Is A longer than C?', true, {
+      explain: ['A > B and B > C. Longer than is transitive.', 'So A > C.', 'Yes, <b>A is longer than C</b>.'],
+      teach: 'Comparison chains carry over: if A > B > C then A > C.'
+    });
+  });
+  G('g1-order_objects_length_and_height', function (rng) {
+    var v = third(rng);
+    var idx = [0, 1, 2].sort(function (i, j) { return v[i] - v[j]; });
+    var shortest = R.chance(rng, 0.5), want = shortest ? idx[0] : idx[2];
+    var right = ['the first', 'the second', 'the third'][want];
+    var o = R.shuffle(rng, ['the first', 'the second', 'the third', 'all are equal']);
+    return I_choice('Three ribbons are ' + v[0] + ' cm, ' + v[1] + ' cm and ' + v[2] + ' cm. Which is the ' + (shortest ? 'shortest' : 'longest') + '?', o, o.indexOf(right), {
+      explain: ['Compare the three lengths.', 'Smallest is ' + Math.min.apply(null, v) + ', largest is ' + Math.max.apply(null, v) + '.', 'So it is <b>' + right + '</b>.'],
+      teach: 'Order by comparing the numbers.'
+    });
+  });
+  G('k-are_there_enough', function (rng) {
+    var need = R.int(rng, 3, 10), have = R.int(rng, 1, 10);
+    return I_bool('You need ' + need + ' stickers and have ' + have + '. Do you have enough?', have >= need, {
+      explain: ['Enough means you have at least what you need.', have + ' vs ' + need + '.', have >= need ? 'Yes, you have enough.' : 'No, you are short ' + (need - have) + '.'],
+      teach: 'Compare what you have with what you need.'
+    });
+  });
+  G('g1-compare_numbers_up_to_10_using_words', function (rng) {
+    var a = R.int(rng, 1, 9), b = R.int(rng, 1, 9);
+    if (a === b) b = a + 1;
+    var right = a > b ? 'greater' : 'less';
+    var o = R.shuffle(rng, ['greater', 'less', 'equal']);
+    return I_choice(a + ' is how compared with ' + b + '?', o, o.indexOf(right), {
+      explain: ['Count up from the smaller number.', a + ' and ' + b + '.', 'So ' + a + ' is <b>' + right + '</b> than ' + b + '.'],
+      teach: 'Greater means more, less means fewer.'
+    });
+  });
+  G('k-greater_compare_by_matching_up_to_5', function (rng) {
+    var a = R.int(rng, 2, 5), b = R.int(rng, 1, a - 1);
+    return I_num('You have ' + a + ' apples and ' + b + ' plates. How many apples are left without a plate?', a - b, {
+      explain: ['Match one apple to one plate.', b + ' apples get a plate.', a + ' − ' + b + ' = ' + (a - b) + ' are left.'],
+      teach: 'Matching shows the extra ones.'
+    });
+  });
+  G('k-compare_two_numbers_up_to_5', function (rng) {
+    var a = R.int(rng, 1, 5), b = R.int(rng, 1, 5);
+    return I_cmp('Compare ' + a + ' and ' + b + '.', a, b, {
+      explain: ['Count up from the smaller.', a + ' vs ' + b + '.', 'So the first is <b>' + (a < b ? 'less' : a > b ? 'greater' : 'equal') + '</b>.'],
+      teach: 'More objects, greater number.'
+    });
+  });
+  G('k-less_compare_by_matching_up_to_5', function (rng) {
+    var a = R.int(rng, 2, 5), b = R.int(rng, a + 1, 6);
+    return I_num('You have ' + a + ' cups and ' + b + ' saucers. How many saucers have no cup?', b - a, {
+      explain: ['Match one cup to one saucer.', a + ' saucers get a cup.', b + ' − ' + a + ' = ' + (b - a) + ' have none.'],
+      teach: 'Fewer means some are left unpaired.'
+    });
+  });
+  G('k-show_a_number_greater_than_less_than_or_equal_to_a_given_number_up_to_5', function (rng) {
+    var n = R.int(rng, 1, 4), more = R.chance(rng, 0.5);
+    var right = String(more ? n + 1 : Math.max(0, n - 1));
+    var o = opts(rng, right, [String(n), String(Math.min(5, n + 2)), String(Math.max(0, n - 2))]);
+    return I_choice('Which number is ' + (more ? 'greater than' : 'less than') + ' ' + n + '?', o, o.indexOf(right), {
+      explain: ['Greater than means further right on the number line.', 'Less than means further left.', 'So <b>' + right + '</b> works.'],
+      teach: 'Compare on a number line: right is greater.'
+    });
+  });
+  function orderAsk(rng, which, max) {
+    var v = [R.int(rng, 1, max), R.int(rng, 1, max), R.int(rng, 1, max)];
+    while (new Set(v).size < 3) v = [R.int(rng, 1, max), R.int(rng, 1, max), R.int(rng, 1, max)];
+    var sorted = v.slice().sort(function (x, y) { return x - y; });
+    var target = which === 'smallest' ? sorted[0] : which === 'largest' ? sorted[2] : sorted[1];
+    var right = ['the first', 'the second', 'the third'][v.indexOf(target)];
+    var o = R.shuffle(rng, ['the first', 'the second', 'the third', 'all are equal']);
+    return I_choice('The numbers are ' + v.join(', ') + '. Which is the ' + which + '?', o, o.indexOf(right), {
+      explain: ['Compare the three numbers.', 'In order: ' + sorted.join(', ') + '.', 'So the ' + which + ' is <b>' + right + '</b> (' + target + ').'],
+      teach: 'Order them, then read off the position.'
+    });
+  }
+  G('k-put_numbers_up_to_10_in_order', function (rng) { return orderAsk(rng, 'smallest', 10); });
+  G('k-put_numbers_in_counting_order_up_to_10', function (rng) { return orderAsk(rng, 'middle', 10); });
+  G('k-put_numbers_up_to_5_in_order', function (rng) { return orderAsk(rng, 'largest', 5); });
+  G('pk-put_numbers_up_to_5_in_counting_order', function (rng) { return orderAsk(rng, 'smallest', 5); });
+  G('g1-compare_numbers_up_to_100_using_symbols_with_models', function (rng) {
+    var a = R.int(rng, 10, 99), b = R.int(rng, 10, 99);
+    return I_cmp('Compare ' + a + ' and ' + b + ' using tens and ones.', a, b, {
+      explain: ['Compare tens first.', a + ' has ' + Math.floor(a / 10) + ' tens; ' + b + ' has ' + Math.floor(b / 10) + '.', 'So the first is <b>' + (a < b ? 'less' : a > b ? 'greater' : 'equal') + '</b>.'],
+      teach: 'Compare the tens digit, then the ones.'
+    });
+  });
+  G('g1-write_a_number_greater_than_or_less_than_a_given_number_up_to_100', function (rng) {
+    var n = R.int(rng, 10, 99), more = R.chance(rng, 0.5);
+    var right = String(more ? n + R.int(rng, 1, 9) : n - R.int(rng, 1, 9));
+    var o = opts(rng, right, [String(n), String(more ? n - 5 : n + 5), String(more ? n + 20 : n - 20)]);
+    return I_choice('Which number is ' + (more ? 'greater than' : 'less than') + ' ' + n + '?', o, o.indexOf(right), {
+      explain: ['Greater is to the right on the number line.', 'Less is to the left.', 'So <b>' + right + '</b> works.'],
+      teach: 'Use the number line direction.'
+    });
+  });
+  G('g3-compare_and_order_numbers_using_number_lines', function (rng) {
+    var lo = R.int(rng, 0, 50) * 10, hi = lo + 100, mid = lo + R.int(rng, 1, 9) * 10;
+    return I_num('A number line runs from ' + lo + ' to ' + hi + '. How many of ' + (lo - 10) + ', ' + mid + ', ' + (hi + 10) + ' are between them?', 1, {
+      explain: ['Between means greater than ' + lo + ' and less than ' + hi + '.', mid + ' is the only one inside.', 'So <b>1</b> number is between them.'],
+      teach: 'Check each number against both ends.'
+    });
+  });
+  G('g2-compare_and_order_numbers_up_to_1000_using_number_lines', function (rng) {
+    var lo = R.int(rng, 0, 80) * 10, hi = lo + 200;
+    return I_num('A number line runs from ' + lo + ' to ' + hi + '. What number is halfway?', lo + 100, {
+      explain: ['Halfway is the average of the ends.', '(' + lo + ' + ' + hi + ') ÷ 2 = ' + (lo + 100) + '.', 'So <b>' + (lo + 100) + '</b>.'],
+      teach: 'Halfway between a and b is (a + b) ÷ 2.'
+    });
+  });
+  G('g2-addition_and_subtraction_sentences_using_number_lines_up_to_20', function (rng) {
+    var a = R.int(rng, 2, 12), b = R.int(rng, 2, 8), s = a + b;
+    if (s === a || s === b) b += 1, s = a + b;
+    return I_num('On a number line, start at ' + a + ' and move ' + b + ' to the right. Where do you land?', s, {
+      explain: ['Moving right adds.', a + ' + ' + b + ' = ' + s + '.', 'You land on <b>' + s + '</b>.'],
+      teach: 'Right is plus on a number line.'
+    });
+  });
+  G('g2-skip_counting_stories', function (rng) {
+    var g = R.int(rng, 2, 5), n = R.int(rng, 2, 6);
+    return I_num('There are ' + g + ' bags with ' + n + ' apples in each. How many apples?', g * n, {
+      explain: ['Equal groups: multiply or add repeatedly.', n + ' + ... ' + g + ' times is ' + g + ' × ' + n + '.', 'That is <b>' + (g * n) + '</b>.'],
+      teach: 'Skip counting is repeated addition.'
+    });
+  });
+  G('g2-match_addition_and_subtraction_word_problems_to_equations_up_to_100', function (rng) {
+    var a = R.int(rng, 10, 60), b = R.int(rng, 5, 30), add = R.chance(rng, 0.5);
+    var right = add ? a + ' + ' + b + ' = ' + (a + b) : a + ' − ' + b + ' = ' + (a - b);
+    var o = opts(rng, right, [a + ' + ' + b + ' = ' + (a + b + 1), a + ' − ' + b + ' = ' + (a - b + 1), b + ' − ' + a + ' = ' + Math.abs(a - b)]);
+    return I_choice('A story has ' + a + ' and ' + (add ? 'gets ' + b + ' more' : 'gives ' + b + ' away') + '. Which equation matches?', o, o.indexOf(right), {
+      explain: [add ? 'Getting more is addition.' : 'Giving away is subtraction.', 'The numbers are ' + a + ' and ' + b + '.', 'So <b>' + right + '</b>.'],
+      teach: 'Match the action (+ or −) first.'
+    });
+  });
+  G('g2-two_step_addition_and_subtraction_word_problems_up_to_100', function (rng) {
+    var have = R.int(rng, 30, 90), cost1 = R.int(rng, 5, 25), cost2 = R.int(rng, 5, 25);
+    var left = have - cost1 - cost2;
+    while ((left < 0 || left === cost1 || left === cost2 || left === have) && cost2 > 1) { cost2 -= 1; left = have - cost1 - cost2; }
+    return I_num('You have ' + have + ' dollars, then buy two items for ' + cost1 + ' and ' + cost2 + ' dollars. How many dollars are left?', left, {
+      explain: ['Subtract both costs.', have + ' − ' + cost1 + ' − ' + cost2 + '.', 'That is <b>' + left + '</b> dollars.'],
+      teach: 'Two steps: subtract, then subtract again.'
+    });
+  });
+})();
+/* src/174-gen-named-misc4.js - one generator per named objective for a fourth
+   batch of small groups that shared generic generators
+   (data/ca-duplicate-groups.csv). Registered last, by exact id. */
+(function () {
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  function nm(rng) { return ['Sam', 'Ana', 'Leo', 'Mia'][R.int(rng, 0, 3)]; }
+
+  G('g1-comparison_word_problems_up_to_20_part_1', function (rng) {
+    var a = R.int(rng, 5, 15), b = R.int(rng, 2, a - 1);
+    if (a - b === b) a += 1;
+    var right = a - b;
+    return I_num(nm(rng) + ' has ' + a + ' stickers and ' + nm(rng) + ' has ' + b + '. How many more does the first have?', right, {
+      explain: ['Compare by subtracting.', a + ' − ' + b + ' = ' + right + '.', 'The first has <b>' + right + '</b> more.'],
+      teach: 'How many more is a difference.'
+    });
+  });
+  G('g1-comparison_word_problems_up_to_20_part_2', function (rng) {
+    var a = R.int(rng, 4, 12), k = R.int(rng, 2, 8), right = a + k;
+    return I_num(nm(rng) + ' has ' + a + ' cards. ' + nm(rng) + ' has ' + k + ' more. How many does the second have?', right, {
+      explain: ['The second has ' + a + ' and ' + k + ' more.', a + ' + ' + k + ' = ' + right + '.', 'So the second has <b>' + right + '</b>.'],
+      teach: '"More" adds when you start from the smaller.'
+    });
+  });
+  G('g1-write_number_sentences_for_comparison_word_problems_up_to_20', function (rng) {
+    var a = R.int(rng, 8, 16), b = R.int(rng, 2, a - 2), right = a + ' − ' + b + ' = ' + (a - b);
+    var o = opts(rng, right, [a + ' + ' + b + ' = ' + (a + b), b + ' − ' + a + ' = ' + (a - b), a + ' + ' + b + ' = ' + (a - b)]);
+    return I_choice('A has ' + a + ' and B has ' + b + '. Which sentence finds how many more A has?', o, o.indexOf(right), {
+      explain: ['How many more is a difference.', 'Larger minus smaller: ' + a + ' − ' + b + '.', 'So <b>' + right + '</b>.'],
+      teach: 'Difference = larger − smaller.'
+    });
+  });
+  G('g1-write_number_sentences_for_word_problems_without_comparisons_up_to_20', function (rng) {
+    var a = R.int(rng, 4, 10), b = R.int(rng, 4, 10), right = a + ' + ' + b + ' = ' + (a + b);
+    var o = opts(rng, right, [a + ' − ' + b + ' = ' + Math.abs(a - b), a + ' + ' + b + ' = ' + (a + b + 1), b + ' − ' + a + ' = ' + Math.abs(a - b)]);
+    return I_choice(nm(rng) + ' has ' + a + ' pens and gets ' + b + ' more. Which sentence matches?', o, o.indexOf(right), {
+      explain: ['Getting more is addition.', 'The numbers are ' + a + ' and ' + b + '.', 'So <b>' + right + '</b>.'],
+      teach: 'More means add.'
+    });
+  });
+
+  G('a1-find_the_constant_of_variation', function (rng) {
+    var k = R.int(rng, 2, 6), x = R.int(rng, 2, 6), y = k * x;
+    while (k === x || k === y) { x += 1; y = k * x; }
+    return I_num('y varies directly as x, and y = ' + y + ' when x = ' + x + '. What is the constant of variation k (y = kx)?', k, {
+      explain: ['Direct variation means y = kx.', 'So k = y ÷ x.', y + ' ÷ ' + x + ' = <b>' + k + '</b>.'],
+      teach: 'For direct variation, k = y/x.'
+    });
+  });
+  G('a1-identify_direct_variation_and_inverse_variation', function (rng) {
+    var direct = R.chance(rng, 0.5), eq = direct ? 'y = ' + R.int(rng, 2, 6) + 'x' : 'y = ' + R.int(rng, 2, 12) + '/x';
+    var right = direct ? 'direct variation' : 'inverse variation';
+    var o = R.shuffle(rng, ['direct variation', 'inverse variation', 'neither', 'both']);
+    return I_choice('Classify the relationship ' + eq + '.', o, o.indexOf(right), {
+      explain: ['Direct: y = kx (both grow together).', 'Inverse: y = k/x (one grows, the other shrinks).', eq + ' is <b>' + right + '</b>.'],
+      teach: 'Direct multiplies, inverse divides.'
+    });
+  });
+
+  function sysGen(elim) {
+    return function (rng) {
+      var x = R.int(rng, -5, 5) || 2, y = R.int(rng, -5, 5) || 3;
+      var a = R.int(rng, 1, 4), b = R.int(rng, 1, 4), c = R.int(rng, 1, 4), d = R.int(rng, 1, 4);
+      if (a * d === b * c) d += 1;
+      var e = a * x + b * y, f = c * x + d * y;
+      var which = R.chance(rng, 0.5), right = which ? x : y;
+      if (right === a || right === b || right === c || right === d || right === e || right === f) { x += 1; e = a * x + b * y; f = c * x + d * y; right = which ? x : y; }
+      return I_num('Solve ' + a + 'x + ' + b + 'y = ' + e + ' and ' + c + 'x + ' + d + 'y = ' + f + ' by ' + (elim ? 'elimination' : 'substitution') + '. What is ' + (which ? 'x' : 'y') + '?', right, {
+        explain: [elim ? 'Line up the equations and add or subtract to cancel one variable.' : 'Solve one equation for one variable, then substitute.', 'The solution is (' + x + ', ' + y + ').', 'So the answer is <b>' + right + '</b>.'],
+        teach: elim ? 'Elimination cancels a variable by adding.' : 'Substitution replaces a variable with an expression.'
+      });
+    };
+  }
+  G('pc-solve_a_system_of_equations_using_substitution', sysGen(false));
+  G('pc-solve_a_system_of_equations_using_elimination', sysGen(true));
+
+  G('pc-average_rate_of_change', function (rng) {
+    var a = R.int(rng, 1, 5), b = a + R.int(rng, 1, 4);
+    return I_num('What is the average rate of change of f(x) = x² on [' + a + ', ' + b + ']?', a + b, {
+      explain: ['Average rate = (f(b) − f(a)) / (b − a).', '= (' + (b * b) + ' − ' + (a * a) + ') / (' + b + ' − ' + a + ').', '= <b>' + (a + b) + '</b>.'],
+      teach: 'For x², the average rate on [a, b] is a + b.'
+    });
+  });
+  G('pc-average_rate_of_change_ii', function (rng) {
+    var a = R.int(rng, 1, 4), b = a + R.int(rng, 1, 3);
+    var val = a * a + a * b + b * b;
+    return I_num('What is the average rate of change of f(x) = x³ on [' + a + ', ' + b + ']?', val, {
+      explain: ['Average rate = (b³ − a³) / (b − a).', 'b³ − a³ factors as (b − a)(b² + ab + a²).', '= ' + b + '² + ' + a + '×' + b + ' + ' + a + '² = <b>' + val + '</b>.'],
+      teach: 'Cancel the (b − a) factor.'
+    });
+  });
+
+  G('g6-compare_integers', function (rng) {
+    var a = R.int(rng, -12, 12), b = R.int(rng, -12, 12);
+    return I_cmp('Compare ' + a + ' and ' + b + '.', a, b, {
+      explain: ['Negatives are less than positives; among negatives, the one further from 0 is less.', a + ' vs ' + b + '.', 'So the first is <b>' + (a < b ? 'less' : a > b ? 'greater' : 'equal') + '</b>.'],
+      teach: 'On the number line, left is less.'
+    });
+  });
+  G('g6-put_integers_in_order', function (rng) {
+    var v = [R.int(rng, -9, 9), R.int(rng, -9, 9), R.int(rng, -9, 9)];
+    while (new Set(v).size < 3) v = [R.int(rng, -9, 9), R.int(rng, -9, 9), R.int(rng, -9, 9)];
+    var sorted = v.slice().sort(function (x, y) { return x - y; });
+    var least = R.chance(rng, 0.5), target = least ? sorted[0] : sorted[2];
+    var right = ['the first', 'the second', 'the third'][v.indexOf(target)];
+    var o = R.shuffle(rng, ['the first', 'the second', 'the third', 'all are equal']);
+    return I_choice('The integers are ' + v.join(', ') + '. Which is the ' + (least ? 'least' : 'greatest') + '?', o, o.indexOf(right), {
+      explain: ['Order on the number line from left to right.', 'That is ' + sorted.join(', ') + '.', 'So the ' + (least ? 'least' : 'greatest') + ' is <b>' + right + '</b> (' + target + ').'],
+      teach: 'Negatives come first in order.'
+    });
+  });
+
+  G('g6-understanding_area_of_a_parallelogram', function (rng) {
+    var right = 'a rectangle with the same base and height';
+    var o = R.shuffle(rng, [right, 'a triangle with the same base and height', 'a square with the same perimeter', 'a circle with the same radius']);
+    return I_choice('Cut a triangle from one end of a parallelogram and move it to the other end. What shape do you get?', o, o.indexOf(right), {
+      explain: ['The slanted edge slides over.', 'The area does not change.', 'You get <b>a rectangle with the same base and height</b>.'],
+      teach: 'A parallelogram rearranges into a rectangle: base × height.'
+    });
+  });
+  G('g6-area_of_parallelograms', function (rng) {
+    var b = R.int(rng, 2, 15), h = R.int(rng, 2, 12), area = b * h;
+    return I_num('A parallelogram has base ' + b + ' cm and height ' + h + ' cm. What is its area in square centimetres?', area, {
+      explain: ['Area = base × height.', b + ' × ' + h + ' = ' + area + '.', 'The area is <b>' + area + '</b> cm².'],
+      teach: 'Use the perpendicular height, not the slanted side.'
+    });
+  });
+
+  G('g7-find_the_slope_from_a_graph', function (rng) {
+    var x1 = R.int(rng, -4, 4), y1 = R.int(rng, -4, 4), m = [2, 3, -1, -2, 1][R.int(rng, 0, 4)], x2, y2;
+    while (m === x1) x1 += 1;
+    while (m === y1) y1 += 1;
+    x2 = x1 + R.int(rng, 1, 3);
+    y2 = y1 + m * (x2 - x1);
+    while (m === x2 || m === y2) { x2 += 1; y2 = y1 + m * (x2 - x1); }
+    return I_num('A line passes through (' + x1 + ', ' + y1 + ') and (' + x2 + ', ' + y2 + '). What is its slope?', m, {
+      explain: ['Slope = (y₂ − y₁) / (x₂ − x₁).', '= (' + y2 + ' − ' + y1 + ') / (' + x2 + ' − ' + x1 + ').', '= <b>' + m + '</b>.'],
+      teach: 'Rise over run.'
+    });
+  });
+  G('g8-write_a_linear_equation_from_a_slope_and_y_intercept', function (rng) {
+    var m = R.int(rng, -5, 5) || 2, b = R.int(rng, -6, 6);
+    var right = 'y = ' + m + 'x' + (b === 0 ? '' : (b > 0 ? ' + ' + b : ' − ' + (-b)));
+    var o = opts(rng, right, ['y = ' + b + 'x' + (m === 0 ? '' : (m > 0 ? ' + ' + m : ' − ' + (-m))), 'y = ' + m + 'x' + (b === 0 ? ' + 1' : ''), 'y = ' + (-m) + 'x' + (b === 0 ? '' : (b > 0 ? ' + ' + b : ' − ' + (-b)))]);
+    return I_choice('Write y = mx + b for slope ' + m + ' and y-intercept ' + b + '.', o, o.indexOf(right), {
+      explain: ['m is the slope and b the y-intercept.', 'm = ' + m + ', b = ' + b + '.', 'So <b>' + right + '</b>.'],
+      teach: 'Slope multiplies x; the intercept is the constant.'
+    });
+  });
+
+  G('g8-determine_if_two_figures_are_congruent_justify_your_answer', function (rng) {
+    var t = [[3, 4, 5], [5, 12, 13], [6, 8, 10]][R.int(rng, 0, 2)];
+    var same = R.chance(rng, 0.5);
+    var b = same ? t : [t[0] + 1, t[1], t[2]];
+    return I_bool('Triangle A has sides ' + t.join(', ') + ' and triangle B has sides ' + b.join(', ') + '. Are they congruent?', same, {
+      explain: ['Congruent means same shape and size.', 'SSS: three matching sides is enough.', same ? 'All three sides match.' : 'One side differs (' + b[0] + ' vs ' + t[0] + ').'],
+      teach: 'Congruent figures match exactly; SSS is a valid justification.'
+    });
+  });
+  G('g8-similar_and_congruent_figures', function (rng) {
+    var q = R.int(rng, 0, 1);
+    var right = q ? 'Yes' : 'No';
+    var prompt = q ? 'Are all congruent figures also similar?' : 'Are all similar figures also congruent?';
+    var ok = q ? true : false;
+    return I_bool(prompt, ok, {
+      explain: ['Congruent: same shape and size. Similar: same shape, size may differ.', q ? 'Same size is a special case of same shape.' : 'Similar figures can have different sizes.', 'So the answer is ' + right + '.'],
+      teach: 'Congruent ⇒ similar, but not the other way around.'
+    });
+  });
+})();
+/* src/175-gen-named-misc5.js - one generator per named objective for a fifth
+   batch of small groups that shared generic generators
+   (data/ca-duplicate-groups.csv). Registered last, by exact id. */
+(function () {
+  var WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+
+  G('g3-planned_and_unplanned_spending_decisions', function (rng) {
+    var planned = R.int(rng, 5, 20), actual = planned + R.int(rng, 1, 10);
+    return I_num('You planned to spend ' + planned + ' dollars but spent ' + actual + '. How many dollars over budget is that?', actual - planned, {
+      explain: ['Compare the plan with the actual spending.', actual + ' − ' + planned + ' = ' + (actual - planned) + '.', 'You are <b>' + (actual - planned) + '</b> dollars over.' ],
+      teach: 'Unplanned spending puts you over the plan.'
+    });
+  });
+  G('g3-savings_plans', function (rng) {
+    var s = R.int(rng, 3, 12), w = R.int(rng, 2, 6);
+    return I_num('You save ' + s + ' dollars a week for ' + w + ' weeks. How many dollars have you saved?', s * w, {
+      explain: ['Saving is repeated addition.', s + ' × ' + w + ' = ' + (s * w) + '.', 'You saved <b>' + (s * w) + '</b> dollars.'],
+      teach: 'A savings plan multiplies the weekly amount by the weeks.'
+    });
+  });
+
+  function coinCents(rng) {
+    var q = R.int(rng, 1, 3), d = R.int(rng, 1, 4);
+    return I_num('Count the money: ' + q + ' quarters and ' + d + ' dimes. How many cents?', q * 25 + d * 10, {
+      explain: ['Quarters are 25 cents, dimes 10.', q + ' × 25 = ' + (q * 25) + '; ' + d + ' × 10 = ' + (d * 10) + '.', 'Total: <b>' + (q * 25 + d * 10) + '</b> cents.'],
+      teach: 'Multiply each coin group and add.'
+    });
+  }
+  G('pk-dimes_and_quarters', coinCents);
+  G('pk-pennies_nickels_dimes_and_quarters', function (rng) {
+    var p = R.int(rng, 1, 5), n = R.int(rng, 1, 3), d = R.int(rng, 1, 3), q = R.int(rng, 1, 2);
+    var tot = p + 5 * n + 10 * d + 25 * q;
+    return I_num('Count the money: ' + p + ' pennies, ' + n + ' nickels, ' + d + ' dimes and ' + q + ' quarter' + (q === 1 ? '' : 's') + '. How many cents?', tot, {
+      explain: ['Change every group to cents.', p + ' + ' + (5 * n) + ' + ' + (10 * d) + ' + ' + (25 * q) + '.', 'Total: <b>' + tot + '</b> cents.'],
+      teach: 'Pennies 1, nickels 5, dimes 10, quarters 25.'
+    });
+  });
+
+  function areaModel(rng) {
+    var k = R.int(rng, 2, 6), t = R.int(rng, 2, 8), o = R.int(rng, 1, 9);
+    var n = t * 10 + o, part = k * t * 10;
+    if (R.chance(rng, 0.5)) return I_num('Use an area model: ' + k + ' × ' + n + ' = ' + k + ' × ' + (t * 10) + ' + ' + k + ' × ' + o + '. What is ' + k + ' × ' + (t * 10) + '?', part, {
+      explain: ['Split ' + n + ' into ' + (t * 10) + ' + ' + o + '.', 'Multiply the tens part: ' + k + ' × ' + (t * 10) + ' = ' + part + '.', 'Then add the ones part: ' + k + ' × ' + o + ' = ' + (k * o) + '.'],
+      teach: 'An area model multiplies each place separately.'
+    });
+    return I_num('Use an area model: ' + k + ' × ' + n + ' = ?', k * n, {
+      explain: ['Split ' + n + ' into ' + (t * 10) + ' + ' + o + '.', k + ' × ' + (t * 10) + ' = ' + part + ' and ' + k + ' × ' + o + ' = ' + (k * o) + '.', 'Add: <b>' + (k * n) + '</b>.'],
+      teach: 'Multiply each place, then add.'
+    });
+  }
+  G('g3-multiply_one_digit_numbers_by_two_digit_numbers_using_area_models', areaModel);
+  G('g3-multiply_one_digit_numbers_by_two_digit_numbers_using_area_models_ii', areaModel);
+
+  G('k-choose_the_number_that_you_hear_up_to_5', function (rng) { return wordToNumber(rng, 5); });
+  G('k-choose_the_number_that_you_hear_0_to_5', function (rng) { return wordToNumber(rng, 5); });
+  function wordToNumber(rng, max) {
+    var n = R.int(rng, 0, max);
+    var o = opts(rng, String(n), [String((n + 1) % (max + 1)), String((n + 2) % (max + 1)), String(Math.max(0, n - 1))]);
+    return I_choice('Which number is "' + WORDS[n] + '"?', o, o.indexOf(String(n)), {
+      explain: ['Match the word to how many.', '"' + WORDS[n] + '" means ' + n + '.'],
+      teach: 'Number words name counts.'
+    });
+  }
+  G('k-identify_numbers_up_to_5', function (rng) {
+    var n = R.int(rng, 1, 5), o = opts(rng, String(n), [String(n + 1), String(Math.max(1, n - 1)), String(n + 2 > 5 ? 5 : n + 2)]);
+    return I_choice('Count the dots: ' + (function () { var s = ''; for (var i = 0; i < n; i++) s += '●'; return s; })() + '. Which number is that?', o, o.indexOf(String(n)), {
+      explain: ['Count each dot once.', 'There are ' + n + ' dots.', 'So the number is <b>' + n + '</b>.'],
+      teach: 'The last number you say is the count.'
+    });
+  });
+  G('k-identify_numbers_0_to_5', function (rng) {
+    var n = R.int(rng, 1, 5), right = String(n - 1);
+    var o = opts(rng, right, [String(n), String(n + 1), String(Math.min(5, n + 2))]);
+    return I_choice('Which number comes just before ' + n + '?', o, o.indexOf(right), {
+      explain: ['Counting order is 0, 1, 2, 3, 4, 5.', 'Just before ' + n + ' is ' + (n - 1) + '.'],
+      teach: 'Each number has one just before it.'
+    });
+  });
+  G('pk-learn_to_count_up_to_5', function (rng) { return countGap(rng, 5); });
+  G('k-learn_to_count_to_5', function (rng) { return countGap(rng, 5); });
+  function countGap(rng, max) {
+    var n = R.int(rng, 1, max - 1);
+    return I_num('Count: ' + n + ', ?, ' + (n + 2), n + 1, {
+      explain: ['Counting goes up by one.', 'After ' + n + ' comes ' + (n + 1) + '.', 'So the gap is <b>' + (n + 1) + '</b>.'],
+      teach: 'Fill the gap with the number between.'
+    });
+  }
+
+  G('g2-sort_addition_facts_sums_to_20', function (rng) {
+    var target = R.int(rng, 8, 18), a = R.int(rng, 1, target - 1), right = a + ' + ' + (target - a);
+    var o = opts(rng, right, [a + ' + ' + (target - a + 1), (a + 1) + ' + ' + (target - a + 1), a + ' + ' + (target - a - 1)]);
+    return I_choice('Which fact has a sum of ' + target + '?', o, o.indexOf(right), {
+      explain: ['Add each pair.', 'Only ' + right + ' gives ' + target + '.'],
+      teach: 'Same sum, different addends: a fact family of sums.'
+    });
+  });
+  G('g2-balance_addition_equations_sums_to_20', function (rng) {
+    var a = R.int(rng, 1, 9), b = R.int(rng, 1, 9), c = R.int(rng, 1, 9);
+    var miss = c + b - a, guard = 0;
+    while ((miss === a || miss === b || miss === c || miss < 1) && guard++ < 30) { c += 1; miss = c + b - a; }
+    return I_num(a + ' + ? = ' + c + ' + ' + b + '. What is the missing number?', miss, {
+      explain: ['Both sides must be equal.', 'The right side is ' + c + ' + ' + b + ' = ' + (c + b) + '.', 'So the missing number is ' + (c + b) + ' − ' + a + ' = <b>' + miss + '</b>.'],
+      teach: 'Balance: make the two sides equal.'
+    });
+  });
+
+  G('g1-counting_review_up_to_20', function (rng) {
+    var n = R.int(rng, 1, 19);
+    return I_num('What number comes just after ' + n + '?', n + 1, {
+      explain: ['Counting goes up by one.', n + ' + 1 = ' + (n + 1) + '.'],
+      teach: 'The next number is one more.'
+    });
+  });
+  G('g1-count_on_and_use_ten_to_subtract_up_to_20', function (rng) {
+    var a = R.int(rng, 11, 18), b = R.int(rng, Math.max(2, a - 9), 9), ans = a - b;
+    while (ans === a || ans === b) { b -= 1; ans = a - b; }
+    return I_num('Subtract by making ten: ' + a + ' − ' + b + ' = ?', ans, {
+      explain: ['Break ' + b + ' into ' + (b - (a - 10)) + ' + ' + (a - 10) + ' to reach 10 first.', a + ' − ' + (a - 10) + ' = 10.', 'Then 10 − ' + (b - (a - 10)) + ' = <b>' + ans + '</b>.'],
+      teach: 'Subtract to ten first, then the rest.'
+    });
+  });
+
+  G('a1-distributive_property', function (rng) {
+    var a = R.int(rng, 2, 9), b = R.int(rng, 2, 9), c = R.int(rng, 2, 9);
+    return I_num('Use the distributive property: ' + a + '(' + b + ' + ' + c + ') = ' + a + '×' + b + ' + ' + a + '×' + c + '. What is ' + a + '×' + b + ' + ' + a + '×' + c + '?', a * (b + c), {
+      explain: ['Distribute ' + a + ' to both terms.', a + '×' + b + ' = ' + (a * b) + ' and ' + a + '×' + c + ' = ' + (a * c) + '.', 'Add: ' + (a * b) + ' + ' + (a * c) + ' = <b>' + (a * (b + c)) + '</b>.'],
+      teach: 'a(b + c) = ab + ac.'
+    });
+  });
+  G('a1-simplify_radical_expressions_using_the_distributive_property_square_roots', function (rng) {
+    var m = R.int(rng, 2, 6), k = [2, 3, 5, 6, 7][R.int(rng, 0, 4)], n = m * m * k;
+    return I_num('Simplify √' + n + ' as m√k. What is m?', m, {
+      explain: [n + ' = ' + (m * m) + ' × ' + k + '.', '√' + n + ' = √' + (m * m) + ' × √' + k + ' = ' + m + '√' + k + '.', 'So m = <b>' + m + '</b>.'],
+      teach: 'Pull out the largest perfect square factor.'
+    });
+  });
+  G('a1-solve_linear_equations_complete_the_solution', function (rng) {
+    var a = R.int(rng, 2, 5), x = R.int(rng, 2, 9), b = R.int(rng, 1, 9), c = a * x + b;
+    return I_num(a + 'x + ' + b + ' = ' + c + '. First subtract ' + b + ': ' + a + 'x = ?', a * x, {
+      explain: ['Undo the addition first.', c + ' − ' + b + ' = ' + (a * x) + '.', 'So ' + a + 'x = <b>' + (a * x) + '</b>.' ],
+      teach: 'Undo + before ×.'
+    });
+  });
+  G('a1-create_linear_equations_with_no_solutions_or_infinitely_many_solutions', function (rng) {
+    var a = R.int(rng, 2, 6), b = R.int(rng, 1, 6), same = R.chance(rng, 0.5), d = same ? b : b + R.int(rng, 1, 5);
+    var right = same ? 'infinitely many solutions' : 'no solution';
+    var o = opts(rng, right, ['no solution', 'infinitely many solutions', 'one solution']);
+    return I_choice(a + 'x + ' + b + ' = ' + a + 'x + ' + d + ' has ...', o, o.indexOf(right), {
+      explain: ['The x-terms cancel.', b + ' = ' + d + ' is ' + (same ? 'true' : 'false') + '.', same ? 'True: infinitely many solutions.' : 'False: no solution.'],
+      teach: 'Same x-coefficient: either no solution or infinitely many.'
+    });
+  });
+
+  function slopeRule(rng) {
+    var m = R.int(rng, 2, 5), b = R.int(rng, 0, 6), x = R.int(rng, 1, 6), y = m * x + b;
+    while (y === m || y === b || y === x) { b += 1; y = m * x + b; }
+    if (R.chance(rng, 0.5)) return I_num('A pattern follows y = ' + m + 'x + ' + b + '. What is y when x = ' + x + '?', y, {
+      explain: ['Substitute x = ' + x + '.', y + ' = ' + m + ' × ' + x + ' + ' + b + '.', 'So y = <b>' + y + '</b>.'],
+      teach: 'Plug x into the rule.'
+    });
+    var right = '(' + x + ', ' + y + ')';
+    var o = opts(rng, right, ['(' + x + ', ' + (y + 1) + ')', '(' + (x + 1) + ', ' + y + ')', '(' + y + ', ' + x + ')']);
+    return I_choice('Which point satisfies y = ' + m + 'x + ' + b + '?', o, o.indexOf(right), {
+      explain: ['Substitute the x of each point.', 'For x = ' + x + ', y = ' + y + '.', 'So <b>' + right + '</b> works.'],
+      teach: 'A point satisfies an equation when both sides match.'
+    });
+  }
+  G('g5-graph_patterns_using_rules', slopeRule);
+  G('g5-graph_a_two_variable_relationship', slopeRule);
+
+  function series(rng, salt) {
+    salt = salt || 0;
+    var a = R.int(rng, 1 + salt, 6 + salt), d = R.int(rng, 2 + salt, 5 + salt), n = R.int(rng, 4 + salt, 8 + salt);
+    var sum = n * (2 * a + (n - 1) * d) / 2;
+    return I_num('What is the sum of the first ' + n + ' terms of ' + a + ' + ' + (a + d) + ' + ' + (a + 2 * d) + ' + ...?', sum, {
+      explain: ['This is an arithmetic series with a = ' + a + ' and d = ' + d + '.', 'The ' + n + 'th term is ' + (a + (n - 1) * d) + '.', 'Sum = ' + n + ' × (' + a + ' + ' + (a + (n - 1) * d) + ') ÷ 2 = <b>' + sum + '</b>.'],
+      teach: 'Sum = n(first + last) / 2.'
+    });
+  }
+  G('a2-find_the_sum_of_an_arithmetic_series', function (rng) { return series(rng, 0); });
+  G('a2-partial_sums_of_arithmetic_series', function (rng) { return series(rng, 1); });
+  G('pc-find_the_sum_of_an_arithmetic_series', function (rng) { return series(rng, 2); });
+  G('pc-partial_sums_of_arithmetic_series', function (rng) { return series(rng, 3); });
+})();
+/* src/176-gen-named-similar.js - one generator per named objective for the
+   similar-figures / similar-solids rows that shared a generic generator
+   (data/ca-duplicate-groups.csv). Registered last, by exact id. */
+(function () {
+  function opts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  G('gm-perimeters_of_similar_figures', function (rng) {
+    var k = R.int(rng, 2, 4), p1 = R.int(rng, 3, 9), p2 = p1 * k;
+    while (k === p1 || k === p2) { p1 += 1; p2 = p1 * k; }
+    if (R.chance(rng, 0.5)) return I_num('Two similar figures have perimeters ' + p1 + ' and ' + p2 + '. What is the scale factor from the smaller to the larger?', k, {
+      explain: ['Similar figures scale every length by the same factor.', 'Scale factor = larger perimeter ÷ smaller perimeter.', p2 + ' ÷ ' + p1 + ' = <b>' + k + '</b>.'],
+      teach: 'Perimeter scales by the same factor as the sides.'
+    });
+    return I_num('Two similar figures have scale factor ' + k + '. The smaller perimeter is ' + p1 + '. What is the larger perimeter?', p2, {
+      explain: ['Perimeter scales by the scale factor.', p1 + ' × ' + k + ' = ' + p2 + '.', 'So the larger perimeter is <b>' + p2 + '</b>.'],
+      teach: 'Multiply the perimeter by the scale factor.'
+    });
+  });
+  G('gm-similar_solids_find_the_missing_length', function (rng) {
+    var k = R.int(rng, 2, 3), a = R.int(rng, 2, 5), b = a * k, c = R.int(rng, 2, 6), want = c * k;
+    if (c === a) { c += 1; want = c * k; }
+    if (R.chance(rng, 0.5)) return I_num('Two similar solids have corresponding edges ' + a + ' and ' + b + '. Another edge is ' + c + '. What is the matching edge in the larger solid?', want, {
+      explain: ['The scale factor is ' + b + ' ÷ ' + a + ' = ' + k + '.', 'Apply it to the other edge: ' + c + ' × ' + k + ' = ' + want + '.', 'So the matching edge is <b>' + want + '</b>.'],
+      teach: 'Every length scales by the same factor.'
+    });
+    var vs = R.int(rng, 1, 3), vl = vs * k * k * k;
+    return I_num('Two similar solids have scale factor ' + k + '. The smaller volume is ' + vs + '. What is the larger volume?', vl, {
+      explain: ['Volume scales by the cube of the scale factor.', k + '³ = ' + (k * k * k) + '.', vs + ' × ' + (k * k * k) + ' = <b>' + vl + '</b>.'],
+      teach: 'Length k, area k², volume k³.'
+    });
+  });
+})();
+/* src/177-gen-salt-final.js - the last shared-generator groups: each id starts
+   at its own point in its generator's random stream (id hash), so two named
+   skills in one band no longer serve the same card.  Registered last. */
+(function () {
+  var IDS = ["a1-graph_inequalities", "a1-solve_a_system_of_linear_and_quadratic_equations_by_graphing", "a1-solve_one_step_linear_inequalities", "a1-solve_one_step_linear_inequalities_addition_and_subtraction", "a1-write_inequalities_from_graphs", "a2-find_properties_of_circles_from_equations_in_general_form", "a2-solve_a_linear_quadratic_system_of_equations_lines_and_circles", "g1-add_a_multiple_of_ten_and_a_one_digit_number", "g1-addition_and_subtraction_sentences_for_word_problems_up_to_20", "g1-addition_and_subtraction_word_problems_with_pictures_up_to_10", "g1-build_and_break_apart_multiples_of_ten", "g1-build_and_break_apart_two_digit_numbers_with_models", "g1-build_and_break_apart_two_digit_numbers_without_models", "g1-complete_a_pattern", "g1-compose_bigger_three_dimensional_shapes", "g1-compose_three_dimensional_shapes", "g1-find_the_next_row_in_a_growing_pattern", "g1-find_the_next_shape_in_a_growing_pattern", "g1-growing_patterns", "g1-match_word_problems_to_addition_and_subtraction_sentences_up_to_10", "g1-open_and_closed_shapes", "g1-place_value_models_for_two_digit_numbers", "g1-select_two_dimensional_shapes", "g1-three_dimensional_shapes_in_the_real_world", "g1-three_dimensional_shapes_in_the_real_world_ii", "g1-turn_words_into_a_subtraction_sentence_up_to_10", "g1-use_cube_trains_to_solve_addition_and_subtraction_word_problems_up_to_10", "g1-use_models_to_add_a_multiple_of_ten_and_a_one_digit_number", "g1-word_problems_involving_addition_and_subtraction_including_comparisons_up_to_20", "g1-write_subtraction_sentences_for_word_problems_with_pictures_up_to_10", "g2-break_apart_a_three_digit_number_to_add", "g2-break_apart_a_three_digit_number_to_subtract", "g2-classify_polygons_up_to_12_sides", "g2-classify_polygons_up_to_6_sides", "g2-correct_amount_of_change", "g2-match_word_problems_to_addition_and_subtraction_sentences_up_to_20", "g2-names_and_values_of_common_coins", "g2-number_lines_up_to_1000", "g2-place_value_models_tens_and_ones", "g2-use_expanded_form_to_add_three_digit_numbers", "g2-use_expanded_form_to_subtract_three_digit_numbers_without_regrouping", "g2-use_number_lines_to_subtract_three_digit_numbers", "g3-making_change", "g3-multiply_one_digit_numbers_by_two_digit_numbers_using_area_models", "g3-multiply_one_digit_numbers_by_two_digit_numbers_using_area_models_ii", "g3-use_expanded_form_to_add_three_digit_numbers", "g3-use_expanded_form_to_subtract_three_digit_numbers", "g4-find_the_order", "g4-order_numbers_up_to_one_million", "g5-graph_a_two_variable_relationship", "g5-graph_patterns_using_rules", "g5-scalene_isosceles_and_equilateral_triangles", "g6-classify_quadrilaterals", "g7-find_missing_angles_in_quadrilaterals", "g7-find_missing_angles_in_quadrilaterals_ii", "g8-classify_triangles", "gm-classify_quadrilaterals_ii", "k-add_with_cubes_sums_up_to_10", "k-build_cube_trains_to_add_up_to_10_addition_sentences", "k-build_cube_trains_to_add_up_to_10_words", "k-choose_the_number_that_you_hear_0_to_5", "k-choose_the_number_that_you_hear_up_to_5", "k-coin_names_penny_through_quarter", "k-learn_to_count_to_5", "k-put_together_numbers_using_cubes_sums_up_to_10", "k-understand_tens_and_ones_up_to_20", "pc-find_properties_of_circles", "pk-add_with_cubes_sums_up_to_5", "pk-add_with_pictures_sums_up_to_5", "pk-learn_to_count_up_to_5"];
+  IDS.forEach(function (id, k) {
+    var f = SKILL_GEN[id];
+    if (typeof f !== 'function') return;
+    var salt = k + 1;                       /* every id gets its own offset */
+    SKILL_GEN[id] = function (rng, lvl) {
+      for (var i = 0; i < salt; i++) rng();
+      return f(rng, lvl);
+    };
   });
 })();
 </script>
