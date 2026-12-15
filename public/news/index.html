@@ -415,7 +415,9 @@
     box-shadow: 0 -10px 30px rgb(0 0 0 / .10);
     padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom));
   }
-  .cast-inner { display: flex; align-items: center; gap: .75rem; }
+  /* 三欄：左資訊、中間播放鍵（正中央）、右設定 */
+  .cast-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .75rem; }
+  .cast-left { display: flex; align-items: center; gap: .75rem; min-width: 0; }
   .cast-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 1.25rem; flex: none; }
   .cast-eq i { display: block; width: 3px; height: 28%; border-radius: 2px; background: var(--accent); }
   .cast-eq.playing i { animation: eq .8s ease-in-out infinite; }
@@ -459,7 +461,7 @@
   }
   .cast-play:hover { filter: brightness(1.07); }
 
-  .cast-settings { display: flex; align-items: center; gap: .35rem; flex: none; }
+  .cast-settings { display: flex; align-items: center; gap: .35rem; justify-self: end; }
   .lang-toggle {
     border: 1px solid var(--line-strong);
     background: var(--panel);
@@ -620,29 +622,30 @@
 
 <div class="cast-dock" id="castDock" hidden role="region" data-zh-aria="主播播報控制台" data-en-aria="Anchor controls" aria-label="主播播報控制台">
   <div class="wrap cast-inner">
-    <span class="cast-eq" id="castEq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-    <div class="cast-info">
-      <div class="cast-now" id="castNow" aria-live="polite">…</div>
-      <div class="cast-sub">
-        <span id="castCount"></span>
-        <button class="cast-engine" id="castEngine" type="button">…</button>
+    <div class="cast-left">
+      <span class="cast-eq" id="castEq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <div class="cast-info">
+        <div class="cast-now" id="castNow" aria-live="polite">…</div>
+        <div class="cast-sub">
+          <span id="castCount"></span>
+          <button class="cast-engine" id="castEngine" type="button">…</button>
+        </div>
       </div>
     </div>
     <div class="cast-actions">
       <button class="icon-btn" id="castPrev" type="button" data-zh-title="上一則" data-en-title="Previous" data-zh-aria="上一則" data-en-aria="Previous" title="上一則" aria-label="上一則">⏮</button>
       <button class="cast-play" id="castPlay" type="button" data-zh-title="暫停" data-en-title="Pause" data-zh-aria="暫停" data-en-aria="Pause" title="暫停" aria-label="暫停">⏸</button>
       <button class="icon-btn" id="castNext" type="button" data-zh-title="下一則" data-en-title="Next" data-zh-aria="下一則" data-en-aria="Next" title="下一則" aria-label="下一則">⏭</button>
-      <button class="icon-btn" id="castStop" type="button" data-zh-title="停止播報" data-en-title="Stop" data-zh-aria="停止播報" data-en-aria="Stop" title="停止播報" aria-label="停止播報">✕</button>
     </div>
     <div class="cast-settings">
       <button class="lang-toggle" id="castLang" type="button" data-zh-title="切換中文／英文" data-en-title="Switch Chinese / English" aria-label="切換語言">中文 ⇄</button>
-      <select id="castVoice" aria-label="主播語音" data-zh-aria="主播語音" data-en-aria="Anchor voice"></select>
       <select id="castRate" aria-label="語速" data-zh-aria="語速" data-en-aria="Speed">
         <option value="0.9">0.9×</option>
         <option value="1" selected>1.0×</option>
         <option value="1.1">1.1×</option>
         <option value="1.2">1.2×</option>
       </select>
+      <button class="icon-btn" id="castStop" type="button" data-zh-title="停止播報" data-en-title="Stop" data-zh-aria="停止播報" data-en-aria="Stop" title="停止播報" aria-label="停止播報">✕</button>
     </div>
   </div>
 </div>
@@ -2773,7 +2776,6 @@
     seed: 4242424242424242,
     rate: 24000
   };
-  const PHONON_VOICE = { id: 'phonon:Hadley', label: 'Hadley・英文女主播（本機神經）' };
   const EN_FALLBACK_VOICE = 'en-US-AvaMultilingualNeural';
   const phononState = { status: 'off', pct: 0, tts: null, promise: null, audioCtx: null };
 
@@ -2789,7 +2791,6 @@
     voice: 'zf_001',
     rate: 24000
   };
-  const KOKORO_VOICE = { id: 'kokoro:zf_001', label: 'Kokoro・中文女聲（內嵌）' };
   const kokoroState = { status: 'off', pct: 0, tts: null, promise: null };
   const TTS_CACHE_MAX = 16;
   const ttsCache = new Map();
@@ -2907,21 +2908,6 @@
       : 'English uses the on-device phonon neural voice (same as the math project). Click to re-detect the voice services.';
   }
 
-  function renderVoiceOptions() {
-    const select = $('#castVoice');
-    if (!select) return;
-    const lang = castLang();
-    if (lang === 'en') {
-      select.innerHTML = `<option value="${PHONON_VOICE.id}">${esc(L('Hadley・英文女主播（本機神經）', 'Hadley · English anchor (on-device)'))}</option>`;
-      select.value = PHONON_VOICE.id;
-    } else {
-      // 中文：內嵌 Kokoro 神經語音（曉臻僅在 Kokoro 無法載入時自動備援）
-      select.innerHTML = `<option value="${KOKORO_VOICE.id}">${esc(L('Kokoro・中文女聲（內嵌）', 'Kokoro · Mandarin voice (embedded)'))}</option>`;
-      select.value = KOKORO_VOICE.id;
-    }
-    updateEngineBadge();
-  }
-
   function renderCast() {
     const dock = $('#castDock');
     dock.hidden = !cast.active;
@@ -2978,7 +2964,7 @@
     const btn = $('#castBtn');
     const canPhonon = !!(window.AudioContext || window.webkitAudioContext);
     if (btn) btn.disabled = engine === 'system' && !('speechSynthesis' in window) && !canPhonon;
-    renderVoiceOptions();
+    updateEngineBadge();
   }
 
   async function probeNeural() {
@@ -3633,7 +3619,6 @@
       else if (seg.kind === 'outro') seg.text = outroText();
     });
     if (next === 'zh') pretranslateStories(visibleStories());
-    renderVoiceOptions();
     renderCast();
 
     // 「譯讀」開著時，介面語言跟著切換
@@ -3729,8 +3714,7 @@
   });
 
   function onVoicesChanged() {
-    if (cast.engine === 'system') renderVoiceOptions();
-    else updateEngineBadge();
+    updateEngineBadge();
   }
   if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = onVoicesChanged;
 
@@ -3748,7 +3732,6 @@
 
   $('#castRate').value = String(castRate());
   renderLangSwitch();
-  renderVoiceOptions();
   probeNeural();
   preloadNeural();
 
