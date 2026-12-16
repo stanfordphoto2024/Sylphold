@@ -674,7 +674,7 @@
   <div class="wrap">
     <p id="footData">資料來自 <a href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer">Hacker News</a>（Firebase 與 Algolia 公開 API）。翻譯採用 Google 翻譯的 zh-TW 輸出，必要時改用 MyMemory，並快取於瀏覽器；機翻可能有誤，每則標題下方保留英文原文供核對。</p>
     <p id="footAbout">非官方專案・僅供閱讀・點擊標題開啟主播稿並自動播報（按住 ⌘/Ctrl 點擊則另開原文），點擊「HN 討論」前往社群討論。快捷鍵：<kbd>R</kbd> 立即更新、<kbd>/</kbd> 搜尋、<kbd>P</kbd> 主播播報。</p>
-    <p id="footVoice">主播語音：英文使用 phonon-31m-en 本機神經女聲（Hadley，與 math 專案同款）；中文使用內嵌的 Kokoro-82M 中文神經女聲（Apache-2.0，完全在瀏覽器內執行），Kokoro 無法載入時才改用曉臻。以 http://127.0.0.1:8765 開啟時，模型會持久快取在瀏覽器內，重新整理不必重新下載。</p>
+    <p id="footVoice">主播語音：英文使用 phonon-31m-en 本機神經女聲（Hadley，與 math 專案同款）；中文使用內嵌的 Kokoro-82M 中文神經女聲（Apache-2.0，完全在瀏覽器內執行），Kokoro 無法載入或輸出異常時才改用曉臻。以 http://127.0.0.1:8765 開啟時，模型會持久快取在瀏覽器內，重新整理不必重新下載。</p>
     <p id="footScript">文章改寫使用 Pollinations 的免費語言模型（免金鑰）整理成主播稿；無法連線時退回文章重點摘要。文章內容僅用於產生該則主播稿。</p>
     <p id="footTranslate">想把其他網頁也翻成繁體中文？試試 <a href="#" data-translate-url="">譯讀 · 網頁翻譯</a>。</p>
   </div>
@@ -2786,12 +2786,15 @@
       'https://cdn.jsdelivr.net/npm/@uzen/kokoro-js/+esm',
       'https://esm.sh/@uzen/kokoro-js'
     ],
+    // kokoro-js 的 env 只是 facade，快取設定必須直接下在它內部使用的 Transformers.js 實例上。
+    // 版本需與 @uzen/kokoro-js 的 import 一致。
+    transformers: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0/+esm',
     model: 'onnx-community/Kokoro-82M-v1.1-zh-ONNX',
     voicePath: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.1-zh-ONNX/resolve/main/voices',
     voice: 'zf_001',
     rate: 24000
   };
-  const kokoroState = { status: 'off', pct: 0, tts: null, promise: null };
+  const kokoroState = { status: 'off', pct: 0, tts: null, promise: null, broken: false };
   const TTS_CACHE_MAX = 16;
   const ttsCache = new Map();
 
@@ -2892,12 +2895,15 @@
           text = 'System · ' + (v ? shortVoiceName(v.name) : 'device voice');
         }
       } else text = 'On-device neural · Hadley (standby)';
-    } else if (kokoroState.status === 'ready') {
+    } else if (kokoroState.status === 'ready' && !kokoroState.broken) {
       text = '內嵌神經語音・Kokoro';
-    } else if (kokoroState.status === 'loading') {
+    } else if (kokoroState.status === 'loading' && !kokoroState.broken) {
       text = '內嵌神經語音・下載中 ' + (kokoroState.pct || 0) + '%';
-    } else if (kokoroState.status === 'failed' && cast.engine === 'neural') {
+    } else if (cast.engine === 'neural') {
       text = '神經語音・曉臻';
+    } else if (kokoroState.broken || kokoroState.status === 'failed') {
+      const v = bestSystemVoice('你好');
+      text = '系統語音・' + (v ? shortVoiceName(v.name) : '裝置語音');
     } else {
       text = '內嵌神經語音・Kokoro（待命）';
     }
@@ -3371,12 +3377,25 @@
 
   function modelCacheOpen() {
     if (modelCacheDb) return Promise.resolve(modelCacheDb);
+    const open = version => new Promise((resolve, reject) => {
+      const req = indexedDB.open(MODEL_CACHE_DB, version);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(MODEL_CACHE_STORE)) req.result.createObjectStore(MODEL_CACHE_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
     return new Promise((resolve, reject) => {
       if (!('indexedDB' in window)) { reject(new Error('沒有 IndexedDB')); return; }
-      const req = indexedDB.open(MODEL_CACHE_DB, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(MODEL_CACHE_STORE);
-      req.onsuccess = () => { modelCacheDb = req.result; resolve(req.result); };
-      req.onerror = () => reject(req.error);
+      open(1)
+        .then(db => {
+          if (db.objectStoreNames.contains(MODEL_CACHE_STORE)) { modelCacheDb = db; resolve(db); return; }
+          // 舊的空資料庫（有版本但沒有 store）：只能關掉重建。
+          const nextVersion = db.version + 1;
+          db.close();
+          return open(nextVersion).then(rebuilt => { modelCacheDb = rebuilt; resolve(rebuilt); });
+        })
+        .catch(reject);
     });
   }
 
@@ -3419,26 +3438,31 @@
     }
   };
 
-  function loadKokoro() {
-    if (kokoroState.promise) return kokoroState.promise;
+  function loadKokoro(forceWasm = false) {
+    if (kokoroState.promise && !forceWasm) return kokoroState.promise;
     kokoroState.status = 'loading';
     kokoroState.pct = 0;
     updateEngineBadge();
     kokoroState.promise = (async () => {
       let lastError = null;
-      const gpu = !!navigator.gpu;
       for (const pkg of KOKORO.pkgs) {
         try {
           const mod = await import(pkg);
           if (!mod || !mod.KokoroTTS) throw new Error('kokoro-js 沒有 KokoroTTS');
-          if (mod.env) {
-            mod.env.useCustomCache = true;
-            mod.env.customCache = modelCache;
-            mod.env.useBrowserCache = false;
-          }
+          // 讓模型檔存在 IndexedDB：這個頁面在 oc-preview:// 之下，瀏覽器 Cache API 不可用。
+          try {
+            const tf = await import(KOKORO.transformers);
+            if (tf && tf.env) {
+              tf.env.useCustomCache = true;
+              tf.env.customCache = modelCache;
+              tf.env.useBrowserCache = false;
+            }
+          } catch { /* 版本不合時只是沒有持久快取，不影響播放 */ }
           const tts = await mod.KokoroTTS.from_pretrained(KOKORO.model, {
-            dtype: gpu ? 'fp16' : 'q8',
-            device: gpu ? 'webgpu' : 'wasm',
+            // 上游的 fp16／q8 量化檔含 NaN 零點，整份波形都會是 NaN（無聲）；
+            // q4 是唯一穩定的量化檔（WebGPU 與 wasm 都驗證過）。WebGPU 快約三倍。
+            dtype: 'q4',
+            device: !forceWasm && navigator.gpu ? 'webgpu' : 'wasm',
             voicePath: KOKORO.voicePath,
             progress_callback: p => {
               if (p && p.status === 'progress' && p.total) {
@@ -3486,8 +3510,13 @@
         try {
           tts = await loadKokoro();
         } catch {
-          finish('unavailable');
-          return;
+          // WebGPU 初始化失敗時，改用 wasm 再試一次。
+          try {
+            tts = await loadKokoro(true);
+          } catch {
+            finish('unavailable');
+            return;
+          }
         }
         if (done || session !== cast.session || !cast.playing) { finish('stopped'); return; }
 
@@ -3502,6 +3531,21 @@
 
         const data = (audio && (audio.audio || audio.data || audio.waveform)) || audio;
         if (!data || !data.length) { finish('unavailable'); return; }
+        // 某些 GPU／瀏覽器組合會讓模型輸出全 NaN 或全靜音：這種音訊不能播，
+        // 標記為壞掉，讓上層改用曉臻（本機神經語音）或系統語音。
+        let finite = 0, peak = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = Number(data[i]);
+          if (!Number.isFinite(v)) continue;
+          finite++;
+          if (Math.abs(v) > peak) peak = Math.abs(v);
+        }
+        if (!finite || finite < data.length * 0.9 || peak < 1e-4) {
+          kokoroState.broken = true;
+          updateEngineBadge();
+          finish('unavailable');
+          return;
+        }
         const rate = (audio && audio.sampling_rate) || KOKORO.rate;
 
         const ctx = phononAudioCtx();
@@ -3576,10 +3620,13 @@
       return speakSystem(text, session);
     }
 
-    // 中文：內嵌 Kokoro 優先，曉臻（本機服務）備援
-    let result = await speakKokoro(text, session);
+    // 中文：內嵌 Kokoro 優先（已確認壞掉就跳過），曉臻（本機服務）備援，最後用系統語音
+    let result = kokoroState.broken ? 'unavailable' : await speakKokoro(text, session);
     if ((result === 'unavailable' || result === 'error') && cast.engine === 'neural') {
       result = await speakNeural(text, session, NEURAL_ZH_VOICES[0].id);
+    }
+    if (result === 'unavailable' || result === 'error') {
+      result = await speakSystem(text, session);
     }
     if (result === 'unavailable' || result === 'error') {
       if (session === cast.session) {
@@ -3642,14 +3689,14 @@
     zh: {
       footData: '資料來自 <a href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer">Hacker News</a>（Firebase 與 Algolia 公開 API）。翻譯採用 Google 翻譯的 zh-TW 輸出，必要時改用 MyMemory，並快取於瀏覽器；機翻可能有誤，每則標題下方保留英文原文供核對。',
       footAbout: '非官方專案・僅供閱讀・點擊標題開啟主播稿並自動播報（按住 ⌘/Ctrl 點擊則另開原文），點擊「HN 討論」前往社群討論。快捷鍵：<kbd>R</kbd> 立即更新、<kbd>/</kbd> 搜尋、<kbd>P</kbd> 主播播報。',
-      footVoice: '主播語音：英文使用 phonon-31m-en 本機神經女聲（Hadley，與 math 專案同款）；中文使用內嵌的 Kokoro-82M 中文神經女聲（Apache-2.0，完全在瀏覽器內執行），Kokoro 無法載入時才改用曉臻。以 http://127.0.0.1:8765 開啟時，模型會持久快取在瀏覽器內，重新整理不必重新下載。',
+      footVoice: '主播語音：英文使用 phonon-31m-en 本機神經女聲（Hadley，與 math 專案同款）；中文使用內嵌的 Kokoro-82M 中文神經女聲（Apache-2.0，完全在瀏覽器內執行），Kokoro 無法載入或輸出異常時才改用曉臻。以 http://127.0.0.1:8765 開啟時，模型會持久快取在瀏覽器內，重新整理不必重新下載。',
       footScript: '文章改寫使用 Pollinations 的免費語言模型（免金鑰）整理成主播稿；無法連線時退回文章重點摘要。文章內容僅用於產生該則主播稿。',
       footTranslate: '想把其他網頁也翻成繁體中文？試試 <a href="#" data-translate-url="">譯讀 · 網頁翻譯</a>。'
     },
     en: {
       footData: 'Data from <a href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer">Hacker News</a> (Firebase and Algolia public APIs). Translations use Google Translate\'s zh-TW output, with MyMemory as a fallback, cached in your browser. Machine translation can be wrong; each headline keeps the original English below it for checking.',
       footAbout: 'Unofficial project · for reading only · click a title to open the anchor script and auto-play (hold ⌘/Ctrl to open the original instead), click “HN thread” for the community discussion. Shortcuts: <kbd>R</kbd> refresh, <kbd>/</kbd> search, <kbd>P</kbd> anchor.',
-      footVoice: 'Anchor voices: English uses phonon-31m-en on-device neural voice (Hadley, same as the math project); Chinese uses the embedded Kokoro-82M Mandarin neural voice (Apache-2.0, fully in your browser), falling back to HsiaoChen only if Kokoro cannot load. When opened at http://127.0.0.1:8765, models are cached persistently so reloads do not re-download.',
+      footVoice: 'Anchor voices: English uses phonon-31m-en on-device neural voice (Hadley, same as the math project); Chinese uses the embedded Kokoro-82M Mandarin neural voice (Apache-2.0, fully in your browser), falling back to HsiaoChen only if Kokoro cannot load or produces invalid audio. When opened at http://127.0.0.1:8765, models are cached persistently so reloads do not re-download.',
       footScript: "Article rewrites use Pollinations' free language model (no key) to turn the piece into anchor copy; if it cannot be reached, a key-point digest is used instead. Article content is only used to produce that script.",
       footTranslate: 'Want to translate other web pages into Traditional Chinese? Try <a href="#" data-translate-url="">Reader · Web translator</a>.'
     }
@@ -3722,9 +3769,9 @@
   function preloadNeural() {
     if (preloadingNeural) return;
     preloadingNeural = true;
-    const english = loadPhonon().catch(() => {});
-    // 英文先開始；最多等 20 秒就讓中文並行載入，避免英文卡住時中文永遠不載。
-    Promise.race([english, sleep(20000)])
+    // 開頁就載入神經語音：英文模型完成（或失敗）後，馬上接著載入中文模型。
+    loadPhonon()
+      .catch(() => {})
       .then(() => loadKokoro())
       .catch(() => {})
       .finally(() => { preloadingNeural = false; });
@@ -3861,8 +3908,12 @@ ${article}`;
       });
       if (!res.ok) throw new Error('改寫服務 HTTP ' + res.status);
       const data = await res.json();
-      const out = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-      if (!out || !out.trim()) throw new Error('改寫結果是空的');
+      const message = data && data.choices && data.choices[0] && data.choices[0].message;
+      let out = message && message.content;
+      if (Array.isArray(out)) {
+        out = out.map(part => (typeof part === 'string' ? part : (part && (part.text || part.content)) || '')).join(' ');
+      }
+      if (typeof out !== 'string' || !out.trim()) throw new Error('改寫結果是空的');
       return out.trim();
     } finally {
       clearTimeout(timer);
@@ -3870,17 +3921,94 @@ ${article}`;
     }
   }
 
+  /* ---------- 清掉模型輸出裡的雜訊（HTML、程式碼、特殊標記） ---------- */
+  const SCRIPT_ENTITIES = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…',
+    mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
+    middot: '·', bull: '•', copy: '©', reg: '®', trade: '™', deg: '°'
+  };
+
+  /** 解開 &quot;、&#39;、&nbsp; 這類 HTML 實體；未知的實體直接丟掉。 */
+  function decodeScriptEntities(text) {
+    return String(text).replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (match, body) => {
+      if (body[0] === '#') {
+        const hex = body[1] === 'x' || body[1] === 'X';
+        const code = parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      }
+      const named = SCRIPT_ENTITIES[body.toLowerCase()];
+      return named === undefined ? '' : named;
+    });
+  }
+
+  /** 模型有時會輸出推理用的 channel 標記：只留最後一段 final 內容，其餘標記移除。 */
+  function stripScriptMarkers(text) {
+    const source = String(text);
+    const finals = [...source.matchAll(/<\|channel\|>\s*final\s*<\|message\|>/gi)];
+    if (finals.length) {
+      const last = finals[finals.length - 1];
+      return source.slice(last.index + last[0].length);
+    }
+    const messages = [...source.matchAll(/<\|message\|>/gi)];
+    if (messages.length && /<\|channel\|>/i.test(source)) {
+      const last = messages[messages.length - 1];
+      return source.slice(last.index + last[0].length);
+    }
+    return source.replace(/<\|[^|]*\|>/g, ' ');
+  }
+
+  /** 模型偶爾把稿子包成 {"script": "…"}，拆出字串本身。 */
+  function unwrapScriptJson(text) {
+    const match = String(text).trim().match(/^\{\s*"(?:script|text|content|anchor_script|output)"\s*:\s*"([\s\S]*)"\s*\}$/i);
+    if (!match) return text;
+    try {
+      return JSON.parse('"' + match[1] + '"');
+    } catch {
+      return match[1].replace(/\\n/g, ' ').replace(/\\"/g, '"');
+    }
+  }
+
+  /** 判斷一句是不是程式碼片段（而不是主播稿）。 */
+  function looksLikeCodeLine(sentence) {
+    const s = String(sentence).trim();
+    if (!s) return false;
+    if (/^[\s{}[\]();,.<>|=+\-*/\\#&$%^~`]+$/.test(s)) return true;
+    if (/(=>|===|!==|::|<\/?[a-z][\w-]*>|#include|\bconsole\.|\bprintf?\(|\{\s*$)/i.test(s)) return true;
+    const latin = (s.match(/[A-Za-z]/g) || []).length;
+    if (latin < s.length * 0.25) return false;
+    return /(\b(?:const|let|var|function)\s+[A-Za-z_$]|\bimport\s.+from\b|\bdef\s+\w+\s*\(|\bclass\s+\w+\s*[:{(])/.test(s);
+  }
+
   function cleanScript(text) {
-    return String(text)
-      // 模型偶爾會把推理過程接在稿子後面，遇到特殊標記就截斷
-      .split(/<\/?\|[^|]*\|>/)[0]
-      .replace(/^\s*(主播稿|Anchor script|Script)\s*[:：]\s*/i, '')
-      .replace(/^(主播|旁白|ANCHOR)\s*[:：]\s*/gim, '')
-      .replace(/\[[^\]]*\]\([^)]*\)/g, '')
+    let out = unwrapScriptJson(stripScriptMarkers(String(text)));
+    out = out
+      // 程式碼區塊（含未閉合）與 HTML 標籤／註解
+      .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+      .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<\/?[a-zA-Z][^>]*>/g, ' ');
+    out = decodeScriptEntities(out);
+    return out
+      .replace(/[<>]/g, ' ') // &lt;tag&gt; 解碼後只去掉角括號，保留文字
+      .replace(/https?:\/\/[^\s）)】」』。，、；;]+/gi, ' ')
+      .replace(/\bwww\.[^\s）)】」』。，、；;]+/gi, ' ')
+      // 不可見字元（零寬空白、方向控制、BOM、被取代的字元）
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFD]/g, '')
+      // 括號裡的後設註記，例如（約 210 字）、(word count: 120)
+      .replace(/[（(]\s*(?:約|共|大約|about|around|total)?\s*\d+\s*(?:個)?\s*(?:字|詞|句|characters?|chars?|words?|sentences?)[^）)]*[）)]/gi, ' ')
+      .replace(/[（(]\s*(?:詳見|參見|見|原文|連結|出處|see|source|link)\s*[：:]?\s*[）)]/gi, ' ')
+      .replace(/(?:（\s*）|\(\s+\))/g, ' ')
+      .replace(/^\s*\|.*\|\s*$/gm, ' ')
+      .replace(/^\s*[-=]{3,}\s*$/gm, ' ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/[*_#`>]/g, '')
-      .replace(/^\s*[-•]\s*/gm, '')
+      .replace(/^\s*(?:[-•]|\d{1,2}[.、)](?=\s|[\u3400-\u9fff]))\s*/gm, '')
+      .replace(/^\s*(?:主播稿|新聞稿|播報稿|Anchor script|Script)\s*[:：]\s*/i, '')
+      .replace(/^(主播|旁白|ANCHOR)\s*[:：]\s*/gim, '')
+      .replace(/^\s*(?:導語|開場|重點|收束|結語|結尾|Lead|Lead-in|Key point|Closing)\s*[:：]\s*/gim, '')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
       .replace(/^["'「『]+|["'」』]+$/g, '')
+      .replace(/\s+([，。！？；：、])/g, '$1')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -3890,9 +4018,11 @@ ${article}`;
     if (lang === 'zh') {
       if (!/[\u3400-\u9fff]/.test(sentence)) return true;
       const latin = (sentence.match(/[A-Za-z]/g) || []).length;
-      return latin > sentence.length * 0.45 && /(chars?|sentences?|words?|we need|ensure|benchmark|structure|closing|good\.)/i.test(sentence);
+      return (latin > sentence.length * 0.45 && /(chars?|sentences?|words?|we need|ensure|benchmark|structure|closing|good\.)/i.test(sentence))
+        || /^(字數|檢查|草稿|備註|說明)[:：]/.test(sentence)
+        || /^(?:共|約|大約)?\s*\d{2,4}\s*個?字(?:左右|上下)?[。，]?$/.test(sentence);
     }
-    return /^(we need|let's|ensure|structure|good\.|no need|they ask|total|sentences?|middle|closing)/i.test(sentence)
+    return /^(we need|let's|ensure|structure|good\.|no need|they ask|total|sentences?|middle|closing|draft|check|verify|word count)/i.test(sentence)
       || /(\d+\s*[-–~]?\s*\d*\s*(chars?|words?|sentences?))|(chars? likely|sentences?:|words?:)/i.test(sentence);
   }
 
@@ -3919,8 +4049,9 @@ ${article}`;
       if (merged.length && p.length < 6) merged[merged.length - 1] += p;
       else merged.push(p);
     }
-    const kept = merged.filter(p => !looksLikeMetaLine(p, lang));
-    const usable = kept.length ? kept : merged; // 摘要備援可能是全英文，不能全被濾掉
+    const kept = merged.filter(p => !looksLikeMetaLine(p, lang) && !looksLikeCodeLine(p));
+    // 摘要備援可能是全英文，不能全被濾掉；但程式碼片段任何情況都不留。
+    const usable = kept.length ? kept : merged.filter(p => !looksLikeCodeLine(p));
 
     const pieces = [];
     for (const p of usable) {
@@ -4054,7 +4185,7 @@ ${article}`;
     const story = scriptState.story;
     if (!story || signal.aborted) return;
     const lang = castLang();
-    const key = story.url + '|' + lang + '|v1';
+    const key = story.url + '|' + lang + '|v2';
     setScriptStatus(L('正在撰寫主播稿…', 'Writing the anchor script…'));
     let text = scriptCacheGet(key);
     let source = L('主播稿', 'Anchor script');
@@ -4068,6 +4199,8 @@ ${article}`;
         source = L('重點摘要', 'Key-point digest');
       }
       if (signal.aborted || scriptState.story !== story) return;
+      // 只快取清乾淨的文字，避免舊的雜訊一直從快取重播。
+      text = cleanScript(text);
       scriptCacheSet(key, text);
     }
     const lines = splitScript(cleanScript(text), lang);
