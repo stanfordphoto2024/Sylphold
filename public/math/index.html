@@ -1508,9 +1508,13 @@ var mk = marks || [], lo = min, hi = max, mi;
 if (typeof lo === 'number' && typeof hi === 'number') for (mi = 0; mi < mk.length; mi++) { var mx = mk[mi] && mk[mi].x; if (typeof mx !== 'number' || !isFinite(mx)) continue; if (mx < lo) lo = Math.floor(mx); if (mx > hi) hi = Math.ceil(mx); }
 var mLo = Infinity, mHi = -Infinity;
 for (mi = 0; mi < mk.length; mi++) { var mv = mk[mi] && mk[mi].x; if (typeof mv === 'number' && isFinite(mv)) { if (mv < mLo) mLo = mv; if (mv > mHi) mHi = mv; } }
+if (mLo <= mHi) {
 if (typeof max === 'number' && mLo > max) lo = Math.floor(mLo);
 if (typeof min === 'number' && mHi < min) hi = Math.ceil(mHi);
-if (typeof lo === 'number' && typeof hi === 'number' && hi <= lo) hi = lo + 1;
+}
+if (!isFinite(lo)) lo = 0;
+if (!isFinite(hi)) hi = lo + 10;
+if (hi <= lo) hi = lo + 1;
 return { k: 'numline', min: lo, max: hi, marks: mk, opts: opts || {} }; },
 array: function (rows, cols, opts) { return { k: 'array', rows: rows, cols: cols, opts: opts || {} }; },
 frac: function (bars) { return { k: 'frac', bars: [].concat(bars) }; },      
@@ -43818,7 +43822,7 @@ if (txt !== right && wrongs.indexOf(txt) < 0 && 360 / altD * altN !== deg) wrong
 }
 if (wrongs.length < 2) return null;
 return UP.mc(rng, 'An angle measures ' + deg + '°. What fraction of a full circle is it?', right, wrongs, {
-visual: V.circle(deg),
+visual: V.circle({ angle: deg }),
 steps: ['A full circle is 360°, so the fraction is ' + deg + '/360.',
 deg + '/360 reduces to ' + right + '.'],
 teach: 'Any angle written over 360 is the fraction of the circle it covers.',
@@ -43832,7 +43836,7 @@ var take = BC.int(rng, 2, parts - 1);
 var deg = 360 / parts * take;
 if (deg % 1) return null;
 return I_NUM('A full turn is split into ' + parts + ' equal slices. How many degrees are in ' + take + ' of those slices?', deg, {
-visual: V.circle(deg),
+visual: V.circle({ parts: parts, take: take }),
 explain: ['Each slice is 360 ÷ ' + parts + ' = ' + 360 / parts + '°.',
 take + ' slices: ' + (360 / parts) + ' × ' + take + ' = <b>' + deg + '°</b>.'],
 teach: 'Find one slice first, then multiply by how many slices you take.',
@@ -131205,36 +131209,54 @@ return h('div', { class: 'viz' }, [wrap, caption(v.label)]);
 },
 
 numline: function (v, band) {
-var min = +v.min || 0, max = +v.max || 10, marks = v.marks || [], o = v.opts || {};
-var W = clamp((max - min) * 34 + 60, 240, 620), H = 74, x0 = 30, x1 = W - 24, y = 40;
-var X = function (t) { return x0 + (x1 - x0) * ((t - min) / ((max - min) || 1)); };
-var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
-for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
-var px = X(t);
-var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
-g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
-if (major || span <= 12) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
-}
-marks.forEach(function (mk) {
-if (!mk || mk.x == null) return;
-var px = X(+mk.x);
-if (mk.arrow) {
-g.push(s('path', { d: 'M' + px + ' ' + (y - 12) + ' l-5 -9 l10 0 z', fill: 'currentColor', opacity: .8 }));
-} else if (mk.shade != null) {
-
-var dir = String(mk.shade).indexOf('>') >= 0 ? 1 : -1;
-var tx = dir > 0 ? max : min;
-g.push(s('line', { x1: px, y1: y, x2: X(tx), y2: y, stroke: 'currentColor', 'stroke-width': 3, opacity: .7 }));
-var mcol = 'currentColor';
-g.push(s('circle', { cx: px, cy: y, r: 5, fill: mk.closed ? mcol : 'none', stroke: mcol, 'stroke-width': 2 }));
-} else {
-g.push(s('circle', { cx: px, cy: y, r: 5, class: 'pt', fill: null }));
-}
-if (mk.label != null) g.push(s('text', { x: px, y: y - 24, 'text-anchor': 'middle' }, String(mk.label)));
-});
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var min = isFinite(+v.min) ? +v.min : 0, max = isFinite(+v.max) ? +v.max : 10, marks = v.marks || [], o = v.opts || {};
+      if (max <= min) max = min + 10;
+      var W = clamp((max - min) * 34 + 60, 240, 620), x0 = 30, x1 = W - 24;
+      var X = function (t) { return x0 + (x1 - x0) * ((t - min) / ((max - min) || 1)); };
+      var norm = marks.map(function (mk) { return mk != null && typeof mk === 'object' ? mk : { x: mk }; });
+      var labs = norm.map(function (mk) {
+        if (mk.x == null || !isFinite(+mk.x) || mk.label == null) return null;
+        var t2 = String(mk.label);
+        return { x: X(+mk.x), t: t2, w: Math.max(8, t2.length * 6.2), row: 0 };
+      });
+      var rows = 0, rowBoxes = [];
+      labs.forEach(function (L, li) {
+        if (!L) return;
+        for (var ri = 0; ri < 3; ri++) {
+          if (!rowBoxes.some(function (q) { return q.row === ri && Math.abs(q.x - L.x) < (q.w + L.w) / 2 + 2; })) { L.row = ri; break; }
+        }
+        rowBoxes.push({ x: L.x, w: L.w, row: L.row });
+        if (L.row > rows) rows = L.row;
+        for (var lj = 0; lj < li; lj++) if (labs[lj] && labs[lj].t === L.t && Math.abs(labs[lj].x - L.x) < 1) L.skip = true;
+      });
+      var H = 74 + 15 * rows, y = 40 + 15 * rows;
+      var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
+      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
+        var px = X(t);
+        var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
+        g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
+        if (major || span <= 30) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
+      }
+      norm.forEach(function (mk, mi) {
+        if (mk.x == null || !isFinite(+mk.x)) return;
+        var px = X(+mk.x);
+        if (mk.arrow) {
+          g.push(s('path', { d: 'M' + px + ' ' + (y - 12) + ' l-5 -9 l10 0 z', fill: 'currentColor', opacity: .8 }));
+        } else if (mk.shade != null) {
+          var dir = String(mk.shade).indexOf('>') >= 0 ? 1 : -1;
+          var tx = dir > 0 ? max : min;
+          g.push(s('line', { x1: px, y1: y, x2: X(tx), y2: y, stroke: 'currentColor', 'stroke-width': 3, opacity: .7 }));
+          var mcol = 'currentColor';
+          g.push(s('circle', { cx: px, cy: y, r: 5, fill: mk.closed ? mcol : 'none', stroke: mcol, 'stroke-width': 2 }));
+        } else {
+          g.push(s('circle', { cx: px, cy: y, r: 5, class: 'pt', fill: null }));
+        }
+        var L2 = labs[mi];
+        if (L2 && !L2.skip) g.push(s('text', { x: px, y: y - 24 - 15 * L2.row, 'text-anchor': 'middle' }, L2.t));
+      });
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 lineplot: function (v, band) {
 var labels = v.labels || [], counts = v.counts || [], o = v.opts || {};
@@ -131412,36 +131434,53 @@ caption(out.join('  ·  ') || '—')
 },
 
 coord: function (v) {
-var o = v.opts || {}, xmin = o.xmin != null ? o.xmin : -10, xmax = o.xmax != null ? o.xmax : 10;
-var ymin = o.ymin != null ? o.ymin : -10, ymax = o.ymax != null ? o.ymax : 10;
-var W = 300, H = 300, pd = 22;
-var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / ((xmax - xmin) || 1); };
-var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / ((ymax - ymin) || 1); };
-var g = [];
-for (var gx = Math.ceil(xmin); gx <= xmax; gx++) g.push(s('line', { x1: X(gx), y1: pd, x2: X(gx), y2: H - pd, class: 'grid-l' }));
-for (var gy = Math.ceil(ymin); gy <= ymax; gy++) g.push(s('line', { x1: pd, y1: Y(gy), x2: W - pd, y2: Y(gy), class: 'grid-l' }));
-if (ymin <= 0 && ymax >= 0) g.push(s('line', { x1: pd, y1: Y(0), x2: W - pd, y2: Y(0), class: 'ax' }));
-if (xmin <= 0 && xmax >= 0) g.push(s('line', { x1: X(0), y1: pd, x2: X(0), y2: H - pd, class: 'ax' }));
-(o.shaded || []).forEach(function (sh, i) {
-if (!sh || !sh.points) return;
-g.push(s('polygon', { points: sh.points.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' '), fill: PAL[(i + 3) % PAL.length], 'fill-opacity': .16, stroke: 'none' }));
-});
-(o.lines || []).forEach(function (ln, i) {
-if (!ln) return;
-if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
-var m = +ln.m || 0, b = +ln.b || 0;
-g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
-if (ln.label) g.push(s('text', { x: W - pd - 4, y: Y(m * xmax + b) - 6, 'text-anchor': 'end', class: 'lbl' }, String(ln.label)));
-});
-(o.pts || []).forEach(function (p) {
-if (!p) return;
-var px = X(+p.x), py = Y(+p.y);
-g.push(s('circle', { cx: px, cy: py, r: 4.6, class: 'pt' }));
-if (p.label) g.push(s('text', { x: px + 7, y: py - 6 }, String(p.label)));
-else g.push(s('text', { x: px + 7, y: py - 6, class: 'lbl' }, '(' + nfmt(+p.x) + ', ' + nfmt(+p.y) + ')'));
-});
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: 300, height: 300 }, g), caption(o.label)]);
-},
+      var o = v.opts || {}, xmin = o.xmin != null ? o.xmin : -10, xmax = o.xmax != null ? o.xmax : 10;
+      var ymin = o.ymin != null ? o.ymin : -10, ymax = o.ymax != null ? o.ymax : 10;
+      var W = 300, H = 300, pd = 22;
+      var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / ((xmax - xmin) || 1); };
+      var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / ((ymax - ymin) || 1); };
+      var g = [];
+      for (var gx = Math.ceil(xmin); gx <= xmax; gx++) g.push(s('line', { x1: X(gx), y1: pd, x2: X(gx), y2: H - pd, class: 'grid-l' }));
+      for (var gy = Math.ceil(ymin); gy <= ymax; gy++) g.push(s('line', { x1: pd, y1: Y(gy), x2: W - pd, y2: Y(gy), class: 'grid-l' }));
+      if (ymin <= 0 && ymax >= 0) g.push(s('line', { x1: pd, y1: Y(0), x2: W - pd, y2: Y(0), class: 'ax' }));
+      if (xmin <= 0 && xmax >= 0) g.push(s('line', { x1: X(0), y1: pd, x2: X(0), y2: H - pd, class: 'ax' }));
+      (o.shaded || []).forEach(function (sh, i) {
+        if (!sh || !sh.points) return;
+        g.push(s('polygon', { points: sh.points.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' '), fill: PAL[(i + 3) % PAL.length], 'fill-opacity': .16, stroke: 'none' }));
+      });
+      var placedT = [];
+      var putLabel = function (t, x, y, cls) {
+        var fs = 11, tw = Math.max(8, t.length * fs * 0.55), left = Math.max(2, Math.min(W - 2 - tw, x));
+        y = Math.max(12, Math.min(H - 4, y));
+        for (var guard = 0; guard < 8; guard++) {
+          if (!placedT.some(function (q) { return left < q.left + q.w + 2 && q.left < left + tw + 2 && Math.abs(q.y - y) < 12; })) break;
+          y += 14;
+          if (y > H - 4) { y = Math.max(12, y - 28); break; }
+        }
+        placedT.push({ left: left, y: y, w: tw });
+        g.push(s('text', { x: left, y: y, 'text-anchor': 'start', class: cls || null }, t));
+      };
+      (o.lines || []).forEach(function (ln, i) {
+        if (!ln) return;
+        if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
+        var m = +ln.m || 0, b = +ln.b || 0;
+        g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
+        if (ln.label) putLabel(String(ln.label), W - pd - 4 - String(ln.label).length * 6, Y(m * xmax + b) - 6, 'lbl');
+      });
+      var ptSeen = {};
+      (o.pts || []).forEach(function (p) {
+        if (!p) return;
+        var px = X(+p.x), py = Y(+p.y);
+        if (!isFinite(px) || !isFinite(py)) return;
+        var lab = p.label ? String(p.label) : '(' + nfmt(+p.x) + ', ' + nfmt(+p.y) + ')';
+        var pkey = Math.round(px) + '|' + Math.round(py) + '|' + lab;
+        if (ptSeen[pkey]) return;
+        ptSeen[pkey] = 1;
+        g.push(s('circle', { cx: px, cy: py, r: 4.6, class: 'pt' }));
+        putLabel(lab, px + 7, py - 6, p.label ? null : 'lbl');
+      });
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: 300, height: 300 }, g), caption(o.label)]);
+    },
 
 graph: function (v) {
 var o = v.opts || {}, fns = v.fns || o.fns || [];
@@ -131480,39 +131519,65 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 },
 
 angle: function (v) {
-var deg = ((+v.a || 0) % 360 + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-var a1 = 0, a2 = deg * Math.PI / 180;
-var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
-var large = deg > 180 ? 1 : 0;
-var g = [
-s('path', { d: 'M' + vx + ' ' + vy + ' L' + p1[0] + ' ' + p1[1], class: 'ax', stroke: 'currentColor', 'stroke-width': 2 }),
-s('path', { d: 'M' + vx + ' ' + vy + ' L' + p2[0] + ' ' + p2[1], stroke: 'var(--accent)', 'stroke-width': 2.4 }),
-s('path', { d: 'M' + (vx + 30) + ' ' + vy + ' A30 30 0 ' + large + ' 0 ' + (vx + 30 * Math.cos(a2)) + ' ' + (vy - 30 * Math.sin(a2)), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 })
-];
-var mid = a2 / 2;
-
-if (!v.noTotal) {
-g.push(s('text', { x: vx + 44 * Math.cos(mid), y: vy - 44 * Math.sin(mid) + 4, 'text-anchor': 'middle' }, nfmt(deg) + '°'));
-}
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var deg = ((+v.a || 0) % 360 + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
+      var a1 = 0, a2 = deg * Math.PI / 180;
+      var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
+      var large = deg > 180 ? 1 : 0;
+      var g = [
+        s('path', { d: 'M' + vx + ' ' + vy + ' L' + p1[0] + ' ' + p1[1], class: 'ax', stroke: 'currentColor', 'stroke-width': 2 }),
+        s('path', { d: 'M' + vx + ' ' + vy + ' L' + p2[0] + ' ' + p2[1], stroke: 'var(--accent)', 'stroke-width': 2.4 }),
+        s('path', { d: 'M' + (vx + 30) + ' ' + vy + ' A30 30 0 ' + large + ' 0 ' + (vx + 30 * Math.cos(a2)) + ' ' + (vy - 30 * Math.sin(a2)), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 })
+      ];
+      var mid = a2 / 2;
+       
+      if (!v.noTotal) {
+        var lt = nfmt(deg) + '°', lw = lt.length * 6.5;
+        var lx = Math.max(lw / 2 + 3, Math.min(W - lw / 2 - 3, vx + 44 * Math.cos(mid)));
+        var ly = Math.max(12, Math.min(H - 4, vy - 44 * Math.sin(mid) + 4));
+        g.push(s('text', { x: lx, y: ly, 'text-anchor': 'middle' }, lt));
+      }
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 circle: function (v) {
-var o = v.opts || {}, slices = o.slices || [];
-var tot = slices.reduce(function (a, x) { return a + (+x.v || 0); }, 0) || 1;
-var C = 78, R = 62, ang = -Math.PI / 2, g = [], legend = h('div', { style: { fontSize: '12.5px', lineHeight: '1.7' } });
-slices.forEach(function (sl, i) {
-var frac = (+sl.v || 0) / tot, a0 = ang, a1 = ang + frac * Math.PI * 2; ang = a1;
-var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
-g.push(s('path', {
-d: 'M' + C + ' ' + C + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + R + ' ' + R + ' 0 ' + (frac > .5 ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z',
-fill: PAL[i % PAL.length], 'fill-opacity': .85, stroke: 'var(--card)', 'stroke-width': 1.5
-}));
-legend.appendChild(h('div', {}, [h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', background: PAL[i % PAL.length], marginRight: '6px' } }), String(sl.label != null ? sl.label : sl.v) + ' · ' + Math.round(frac * 100) + '%']));
-});
-return h('div', { class: 'viz', style: { display: 'flex', gap: '14px', alignItems: 'center' } },
-[s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, g), legend]);
-},
+      var o = v.opts || {};
+      if (typeof o === 'number') o = { angle: o };
+      var slices = o.slices || [];
+      var C = 78, R = 62;
+      if (!slices.length && (o.parts || o.angle != null)) {
+        var dg = [], nParts = o.parts ? Math.max(2, Math.min(24, Math.round(+o.parts))) : 0;
+        dg.push(s('circle', { cx: C, cy: C, r: R, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5 }));
+        if (nParts) {
+          for (var q = 0; q < nParts; q++) {
+            var aa = -Math.PI / 2 + q * 2 * Math.PI / nParts;
+            dg.push(s('line', { x1: C, y1: C, x2: C + R * Math.cos(aa), y2: C + R * Math.sin(aa), stroke: 'currentColor', 'stroke-width': 1 }));
+          }
+          var take = Math.max(0, Math.min(nParts, Math.round(+o.take || 0)));
+          for (q = 0; q < take; q++) {
+            var b0 = -Math.PI / 2 + q * 2 * Math.PI / nParts, b1 = b0 + 2 * Math.PI / nParts;
+            dg.push(s('path', { d: 'M' + C + ' ' + C + ' L' + (C + R * Math.cos(b0)) + ' ' + (C + R * Math.sin(b0)) + ' A' + R + ' ' + R + ' 0 0 1 ' + (C + R * Math.cos(b1)) + ' ' + (C + R * Math.sin(b1)) + ' Z', fill: 'var(--accent)', 'fill-opacity': .25, stroke: 'none' }));
+          }
+        } else {
+          var ang0 = Math.max(0, Math.min(360, +o.angle || 0)), e0 = -Math.PI / 2, e1 = e0 + ang0 * Math.PI / 180;
+          dg.push(s('path', { d: 'M' + C + ' ' + C + ' L' + (C + R * Math.cos(e0)) + ' ' + (C + R * Math.sin(e0)) + ' A' + R + ' ' + R + ' 0 ' + (ang0 > 180 ? 1 : 0) + ' 1 ' + (C + R * Math.cos(e1)) + ' ' + (C + R * Math.sin(e1)) + ' Z', fill: 'var(--accent)', 'fill-opacity': .25, stroke: 'var(--accent)', 'stroke-width': 1.5 }));
+          dg.push(s('line', { x1: C, y1: C, x2: C + R * Math.cos(e0), y2: C + R * Math.sin(e0), stroke: 'currentColor', 'stroke-width': 1.5 }));
+        }
+        return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, dg), caption(o.label)]);
+      }
+      var tot = slices.reduce(function (a, x) { return a + (+x.v || 0); }, 0) || 1;
+      var ang = -Math.PI / 2, g = [], legend = h('div', { style: { fontSize: '12.5px', lineHeight: '1.7' } });
+      slices.forEach(function (sl, i) {
+        var frac = (+sl.v || 0) / tot, a0 = ang, a1 = ang + frac * Math.PI * 2; ang = a1;
+        var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
+        g.push(s('path', {
+          d: 'M' + C + ' ' + C + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + R + ' ' + R + ' 0 ' + (frac > .5 ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z',
+          fill: PAL[i % PAL.length], 'fill-opacity': .85, stroke: 'var(--card)', 'stroke-width': 1.5
+        }));
+        if (sl.label != null) legend.appendChild(h('div', {}, [h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', background: PAL[i % PAL.length], marginRight: '6px' } }), String(sl.label) + ' · ' + Math.round(frac * 100) + '%']));
+      });
+      return h('div', { class: 'viz', style: { display: 'flex', gap: '14px', alignItems: 'center' } },
+        [s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, g), legend]);
+    },
 
 barchart: function (v) {
 var data = (v.data || []).slice(0, 10), o = v.opts || {};
@@ -131529,58 +131594,63 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 },
 
 boxplot: function (v) {
-var st = v.st || {}, o = v.opts || {};
-var vals = [st.min, st.q1, st.med, st.q3, st.max].filter(function (x) { return x != null && isFinite(x); });
-var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-var W = 340, H = 96, pd = 26, y = 44;
-var X = function (t) { return pd + (W - 2 * pd) * (t - lo) / ((hi - lo) || 1); };
-var g = [s('line', { x1: pd - 10, y1: y, x2: W - pd + 10, y2: y, class: 'ax' })];
-if (st.min != null && st.max != null) {
-g.push(s('line', { x1: X(st.min), y1: y, x2: X(st.q1), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.q3), y1: y, x2: X(st.max), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.min), y1: y - 9, x2: X(st.min), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.max), y1: y - 9, x2: X(st.max), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('rect', { x: X(st.q1), y: y - 16, width: Math.max(X(st.q3) - X(st.q1), 2), height: 32, class: 'box' }));
-g.push(s('line', { x1: X(st.med), y1: y - 16, x2: X(st.med), y2: y + 16, stroke: 'var(--accent)', 'stroke-width': 2.4 }));
-[['min', st.min], ['Q1', st.q1], ['med', st.med], ['Q3', st.q3], ['max', st.max]].forEach(function (p) {
-if (p[1] == null) return;
-g.push(s('text', { x: X(p[1]), y: y + 32, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+p[1])));
-});
-}
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var st = v.st || {}, o = v.opts || {};
+      var vals = [st.min, st.q1, st.med, st.q3, st.max].filter(function (x) { return x != null && isFinite(x); });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      var W = 340, H = 96, pd = 26, y = 44;
+      var X = function (t) { return pd + (W - 2 * pd) * (t - lo) / ((hi - lo) || 1); };
+      var g = [s('line', { x1: pd - 10, y1: y, x2: W - pd + 10, y2: y, class: 'ax' })];
+      if (st.min != null && st.max != null) {
+        g.push(s('line', { x1: X(st.min), y1: y, x2: X(st.q1), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.q3), y1: y, x2: X(st.max), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.min), y1: y - 9, x2: X(st.min), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.max), y1: y - 9, x2: X(st.max), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('rect', { x: X(st.q1), y: y - 16, width: Math.max(X(st.q3) - X(st.q1), 2), height: 32, class: 'box' }));
+        g.push(s('line', { x1: X(st.med), y1: y - 16, x2: X(st.med), y2: y + 16, stroke: 'var(--accent)', 'stroke-width': 2.4 }));
+        [['min', st.min], ['Q1', st.q1], ['med', st.med], ['Q3', st.q3], ['max', st.max]].forEach(function (p, pi) {
+          if (p[1] == null) return;
+          g.push(s('text', { x: X(p[1]), y: y + 32 + (pi % 2) * 15, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+p[1])));
+        });
+      }
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 scatter: function (v) {
-var pts = v.pts || [], o = v.opts || {};
-var xs = pts.map(function (p) { return +p[0]; }), ys = pts.map(function (p) { return +p[1]; });
-var xmin = o.xmin != null ? o.xmin : Math.min.apply(null, xs), xmax = o.xmax != null ? o.xmax : Math.max.apply(null, xs);
-var ymin = o.ymin != null ? o.ymin : Math.min.apply(null, ys), ymax = o.ymax != null ? o.ymax : Math.max.apply(null, ys);
-if (!isFinite(xmin)) { xmin = 0; xmax = 10; ymin = 0; ymax = 10; }
-if (xmax - xmin < 1e-9) { xmax += 1; xmin -= 1; } if (ymax - ymin < 1e-9) { ymax += 1; ymin -= 1; }
-var W = 300, H = 230, pd = 30;
-var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / (xmax - xmin); };
-var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / (ymax - ymin); };
-var g = [s('line', { x1: pd, y1: H - pd, x2: W - 8, y2: H - pd, class: 'ax' }), s('line', { x1: pd, y1: 10, x2: pd, y2: H - pd, class: 'ax' })];
-if (o.line) {
-var ln = typeof o.line === 'string' ? { expr: o.line } : o.line;
-if (ln.m != null) {
-var m = +ln.m, b = +ln.b || 0;
-g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-} else if (ln.expr && root.evalExpr) {
-var d = '';
-for (var i = 0; i <= 40; i++) {
-var xx = xmin + (xmax - xmin) * i / 40, yy = root.evalExpr(ln.expr, { x: xx });
-if (!isFinite(yy)) continue;
-d += (d ? ' L' : 'M') + X(xx).toFixed(1) + ' ' + Y(yy).toFixed(1);
-}
-g.push(s('path', { d: d, fill: 'none', stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-}
-}
-pts.forEach(function (p) { g.push(s('circle', { cx: X(+p[0]), cy: Y(+p[1]), r: 4.4, class: 'pt' })); });
-if (o.xlabel) g.push(s('text', { x: W - 10, y: H - 8, 'text-anchor': 'end', class: 'lbl' }, String(o.xlabel)));
-if (o.ylabel) g.push(s('text', { x: 6, y: 14, class: 'lbl' }, String(o.ylabel)));
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var pts = (v.pts || []).map(function (p) {
+        if (Array.isArray(p)) return [+p[0], +p[1]];
+        return p && typeof p === 'object' ? [+p.x, +p.y] : [NaN, NaN];
+      }).filter(function (p) { return isFinite(p[0]) && isFinite(p[1]); });
+      var o = v.opts || {};
+      var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+      var xmin = o.xmin != null ? o.xmin : Math.min.apply(null, xs), xmax = o.xmax != null ? o.xmax : Math.max.apply(null, xs);
+      var ymin = o.ymin != null ? o.ymin : Math.min.apply(null, ys), ymax = o.ymax != null ? o.ymax : Math.max.apply(null, ys);
+      if (!isFinite(xmin)) { xmin = 0; xmax = 10; ymin = 0; ymax = 10; }
+      if (!isFinite(xmax) || xmax - xmin < 1e-9) { xmax = xmin + 1; xmin -= 1; }
+      if (!isFinite(ymax) || ymax - ymin < 1e-9) { ymax = ymin + 1; ymin -= 1; }
+      var W = 300, H = 230, pd = 30;
+      var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / (xmax - xmin); };
+      var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / (ymax - ymin); };
+      var g = [s('line', { x1: pd, y1: H - pd, x2: W - 8, y2: H - pd, class: 'ax' }), s('line', { x1: pd, y1: 10, x2: pd, y2: H - pd, class: 'ax' })];
+      if (o.line) {
+        var ln = typeof o.line === 'string' ? { expr: o.line } : o.line;
+        if (ln.m != null) {
+          var m = +ln.m, b = +ln.b || 0;
+          g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+        } else if (ln.expr && root.evalExpr) {
+          var d = '';
+          for (var i = 0; i <= 40; i++) {
+            var xx = xmin + (xmax - xmin) * i / 40, yy = root.evalExpr(ln.expr, { x: xx });
+            if (!isFinite(yy)) continue;
+            d += (d ? ' L' : 'M') + X(xx).toFixed(1) + ' ' + Y(yy).toFixed(1);
+          }
+          g.push(s('path', { d: d, fill: 'none', stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+        }
+      }
+      pts.forEach(function (p) { g.push(s('circle', { cx: X(+p[0]), cy: Y(+p[1]), r: 4.4, class: 'pt' })); });
+      if (o.xlabel) g.push(s('text', { x: W - 10, y: H - 8, 'text-anchor': 'end', class: 'lbl' }, String(o.xlabel)));
+      if (o.ylabel) g.push(s('text', { x: 6, y: 14, class: 'lbl' }, String(o.ylabel)));
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 tree: function (v) {
 var levels = v.levels || [], o = v.opts || {}, W = 300, rowH = 44, H = Math.max(levels.length * rowH + 20, 90);
@@ -148716,36 +148786,54 @@ return h('div', { class: 'viz' }, [wrap, caption(v.label)]);
 },
 
 numline: function (v, band) {
-var min = +v.min || 0, max = +v.max || 10, marks = v.marks || [], o = v.opts || {};
-var W = clamp((max - min) * 34 + 60, 240, 620), H = 74, x0 = 30, x1 = W - 24, y = 40;
-var X = function (t) { return x0 + (x1 - x0) * ((t - min) / ((max - min) || 1)); };
-var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
-for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
-var px = X(t);
-var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
-g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
-if (major || span <= 12) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
-}
-marks.forEach(function (mk) {
-if (!mk || mk.x == null) return;
-var px = X(+mk.x);
-if (mk.arrow) {
-g.push(s('path', { d: 'M' + px + ' ' + (y - 12) + ' l-5 -9 l10 0 z', fill: 'currentColor', opacity: .8 }));
-} else if (mk.shade != null) {
-
-var dir = String(mk.shade).indexOf('>') >= 0 ? 1 : -1;
-var tx = dir > 0 ? max : min;
-g.push(s('line', { x1: px, y1: y, x2: X(tx), y2: y, stroke: 'currentColor', 'stroke-width': 3, opacity: .7 }));
-var mcol = 'currentColor';
-g.push(s('circle', { cx: px, cy: y, r: 5, fill: mk.closed ? mcol : 'none', stroke: mcol, 'stroke-width': 2 }));
-} else {
-g.push(s('circle', { cx: px, cy: y, r: 5, class: 'pt', fill: null }));
-}
-if (mk.label != null) g.push(s('text', { x: px, y: y - 24, 'text-anchor': 'middle' }, String(mk.label)));
-});
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var min = isFinite(+v.min) ? +v.min : 0, max = isFinite(+v.max) ? +v.max : 10, marks = v.marks || [], o = v.opts || {};
+      if (max <= min) max = min + 10;
+      var W = clamp((max - min) * 34 + 60, 240, 620), x0 = 30, x1 = W - 24;
+      var X = function (t) { return x0 + (x1 - x0) * ((t - min) / ((max - min) || 1)); };
+      var norm = marks.map(function (mk) { return mk != null && typeof mk === 'object' ? mk : { x: mk }; });
+      var labs = norm.map(function (mk) {
+        if (mk.x == null || !isFinite(+mk.x) || mk.label == null) return null;
+        var t2 = String(mk.label);
+        return { x: X(+mk.x), t: t2, w: Math.max(8, t2.length * 6.2), row: 0 };
+      });
+      var rows = 0, rowBoxes = [];
+      labs.forEach(function (L, li) {
+        if (!L) return;
+        for (var ri = 0; ri < 3; ri++) {
+          if (!rowBoxes.some(function (q) { return q.row === ri && Math.abs(q.x - L.x) < (q.w + L.w) / 2 + 2; })) { L.row = ri; break; }
+        }
+        rowBoxes.push({ x: L.x, w: L.w, row: L.row });
+        if (L.row > rows) rows = L.row;
+        for (var lj = 0; lj < li; lj++) if (labs[lj] && labs[lj].t === L.t && Math.abs(labs[lj].x - L.x) < 1) L.skip = true;
+      });
+      var H = 74 + 15 * rows, y = 40 + 15 * rows;
+      var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
+      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
+        var px = X(t);
+        var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
+        g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
+        if (major || span <= 30) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
+      }
+      norm.forEach(function (mk, mi) {
+        if (mk.x == null || !isFinite(+mk.x)) return;
+        var px = X(+mk.x);
+        if (mk.arrow) {
+          g.push(s('path', { d: 'M' + px + ' ' + (y - 12) + ' l-5 -9 l10 0 z', fill: 'currentColor', opacity: .8 }));
+        } else if (mk.shade != null) {
+          var dir = String(mk.shade).indexOf('>') >= 0 ? 1 : -1;
+          var tx = dir > 0 ? max : min;
+          g.push(s('line', { x1: px, y1: y, x2: X(tx), y2: y, stroke: 'currentColor', 'stroke-width': 3, opacity: .7 }));
+          var mcol = 'currentColor';
+          g.push(s('circle', { cx: px, cy: y, r: 5, fill: mk.closed ? mcol : 'none', stroke: mcol, 'stroke-width': 2 }));
+        } else {
+          g.push(s('circle', { cx: px, cy: y, r: 5, class: 'pt', fill: null }));
+        }
+        var L2 = labs[mi];
+        if (L2 && !L2.skip) g.push(s('text', { x: px, y: y - 24 - 15 * L2.row, 'text-anchor': 'middle' }, L2.t));
+      });
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 lineplot: function (v, band) {
 var labels = v.labels || [], counts = v.counts || [], o = v.opts || {};
@@ -148923,36 +149011,53 @@ caption(out.join('  ·  ') || '—')
 },
 
 coord: function (v) {
-var o = v.opts || {}, xmin = o.xmin != null ? o.xmin : -10, xmax = o.xmax != null ? o.xmax : 10;
-var ymin = o.ymin != null ? o.ymin : -10, ymax = o.ymax != null ? o.ymax : 10;
-var W = 300, H = 300, pd = 22;
-var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / ((xmax - xmin) || 1); };
-var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / ((ymax - ymin) || 1); };
-var g = [];
-for (var gx = Math.ceil(xmin); gx <= xmax; gx++) g.push(s('line', { x1: X(gx), y1: pd, x2: X(gx), y2: H - pd, class: 'grid-l' }));
-for (var gy = Math.ceil(ymin); gy <= ymax; gy++) g.push(s('line', { x1: pd, y1: Y(gy), x2: W - pd, y2: Y(gy), class: 'grid-l' }));
-if (ymin <= 0 && ymax >= 0) g.push(s('line', { x1: pd, y1: Y(0), x2: W - pd, y2: Y(0), class: 'ax' }));
-if (xmin <= 0 && xmax >= 0) g.push(s('line', { x1: X(0), y1: pd, x2: X(0), y2: H - pd, class: 'ax' }));
-(o.shaded || []).forEach(function (sh, i) {
-if (!sh || !sh.points) return;
-g.push(s('polygon', { points: sh.points.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' '), fill: PAL[(i + 3) % PAL.length], 'fill-opacity': .16, stroke: 'none' }));
-});
-(o.lines || []).forEach(function (ln, i) {
-if (!ln) return;
-if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
-var m = +ln.m || 0, b = +ln.b || 0;
-g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
-if (ln.label) g.push(s('text', { x: W - pd - 4, y: Y(m * xmax + b) - 6, 'text-anchor': 'end', class: 'lbl' }, String(ln.label)));
-});
-(o.pts || []).forEach(function (p) {
-if (!p) return;
-var px = X(+p.x), py = Y(+p.y);
-g.push(s('circle', { cx: px, cy: py, r: 4.6, class: 'pt' }));
-if (p.label) g.push(s('text', { x: px + 7, y: py - 6 }, String(p.label)));
-else g.push(s('text', { x: px + 7, y: py - 6, class: 'lbl' }, '(' + nfmt(+p.x) + ', ' + nfmt(+p.y) + ')'));
-});
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: 300, height: 300 }, g), caption(o.label)]);
-},
+      var o = v.opts || {}, xmin = o.xmin != null ? o.xmin : -10, xmax = o.xmax != null ? o.xmax : 10;
+      var ymin = o.ymin != null ? o.ymin : -10, ymax = o.ymax != null ? o.ymax : 10;
+      var W = 300, H = 300, pd = 22;
+      var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / ((xmax - xmin) || 1); };
+      var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / ((ymax - ymin) || 1); };
+      var g = [];
+      for (var gx = Math.ceil(xmin); gx <= xmax; gx++) g.push(s('line', { x1: X(gx), y1: pd, x2: X(gx), y2: H - pd, class: 'grid-l' }));
+      for (var gy = Math.ceil(ymin); gy <= ymax; gy++) g.push(s('line', { x1: pd, y1: Y(gy), x2: W - pd, y2: Y(gy), class: 'grid-l' }));
+      if (ymin <= 0 && ymax >= 0) g.push(s('line', { x1: pd, y1: Y(0), x2: W - pd, y2: Y(0), class: 'ax' }));
+      if (xmin <= 0 && xmax >= 0) g.push(s('line', { x1: X(0), y1: pd, x2: X(0), y2: H - pd, class: 'ax' }));
+      (o.shaded || []).forEach(function (sh, i) {
+        if (!sh || !sh.points) return;
+        g.push(s('polygon', { points: sh.points.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' '), fill: PAL[(i + 3) % PAL.length], 'fill-opacity': .16, stroke: 'none' }));
+      });
+      var placedT = [];
+      var putLabel = function (t, x, y, cls) {
+        var fs = 11, tw = Math.max(8, t.length * fs * 0.55), left = Math.max(2, Math.min(W - 2 - tw, x));
+        y = Math.max(12, Math.min(H - 4, y));
+        for (var guard = 0; guard < 8; guard++) {
+          if (!placedT.some(function (q) { return left < q.left + q.w + 2 && q.left < left + tw + 2 && Math.abs(q.y - y) < 12; })) break;
+          y += 14;
+          if (y > H - 4) { y = Math.max(12, y - 28); break; }
+        }
+        placedT.push({ left: left, y: y, w: tw });
+        g.push(s('text', { x: left, y: y, 'text-anchor': 'start', class: cls || null }, t));
+      };
+      (o.lines || []).forEach(function (ln, i) {
+        if (!ln) return;
+        if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
+        var m = +ln.m || 0, b = +ln.b || 0;
+        g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
+        if (ln.label) putLabel(String(ln.label), W - pd - 4 - String(ln.label).length * 6, Y(m * xmax + b) - 6, 'lbl');
+      });
+      var ptSeen = {};
+      (o.pts || []).forEach(function (p) {
+        if (!p) return;
+        var px = X(+p.x), py = Y(+p.y);
+        if (!isFinite(px) || !isFinite(py)) return;
+        var lab = p.label ? String(p.label) : '(' + nfmt(+p.x) + ', ' + nfmt(+p.y) + ')';
+        var pkey = Math.round(px) + '|' + Math.round(py) + '|' + lab;
+        if (ptSeen[pkey]) return;
+        ptSeen[pkey] = 1;
+        g.push(s('circle', { cx: px, cy: py, r: 4.6, class: 'pt' }));
+        putLabel(lab, px + 7, py - 6, p.label ? null : 'lbl');
+      });
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: 300, height: 300 }, g), caption(o.label)]);
+    },
 
 graph: function (v) {
 var o = v.opts || {}, fns = v.fns || o.fns || [];
@@ -148991,39 +149096,65 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 },
 
 angle: function (v) {
-var deg = ((+v.a || 0) % 360 + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-var a1 = 0, a2 = deg * Math.PI / 180;
-var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
-var large = deg > 180 ? 1 : 0;
-var g = [
-s('path', { d: 'M' + vx + ' ' + vy + ' L' + p1[0] + ' ' + p1[1], class: 'ax', stroke: 'currentColor', 'stroke-width': 2 }),
-s('path', { d: 'M' + vx + ' ' + vy + ' L' + p2[0] + ' ' + p2[1], stroke: 'var(--accent)', 'stroke-width': 2.4 }),
-s('path', { d: 'M' + (vx + 30) + ' ' + vy + ' A30 30 0 ' + large + ' 0 ' + (vx + 30 * Math.cos(a2)) + ' ' + (vy - 30 * Math.sin(a2)), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 })
-];
-var mid = a2 / 2;
-
-if (!v.noTotal) {
-g.push(s('text', { x: vx + 44 * Math.cos(mid), y: vy - 44 * Math.sin(mid) + 4, 'text-anchor': 'middle' }, nfmt(deg) + '°'));
-}
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var deg = ((+v.a || 0) % 360 + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
+      var a1 = 0, a2 = deg * Math.PI / 180;
+      var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
+      var large = deg > 180 ? 1 : 0;
+      var g = [
+        s('path', { d: 'M' + vx + ' ' + vy + ' L' + p1[0] + ' ' + p1[1], class: 'ax', stroke: 'currentColor', 'stroke-width': 2 }),
+        s('path', { d: 'M' + vx + ' ' + vy + ' L' + p2[0] + ' ' + p2[1], stroke: 'var(--accent)', 'stroke-width': 2.4 }),
+        s('path', { d: 'M' + (vx + 30) + ' ' + vy + ' A30 30 0 ' + large + ' 0 ' + (vx + 30 * Math.cos(a2)) + ' ' + (vy - 30 * Math.sin(a2)), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 })
+      ];
+      var mid = a2 / 2;
+       
+      if (!v.noTotal) {
+        var lt = nfmt(deg) + '°', lw = lt.length * 6.5;
+        var lx = Math.max(lw / 2 + 3, Math.min(W - lw / 2 - 3, vx + 44 * Math.cos(mid)));
+        var ly = Math.max(12, Math.min(H - 4, vy - 44 * Math.sin(mid) + 4));
+        g.push(s('text', { x: lx, y: ly, 'text-anchor': 'middle' }, lt));
+      }
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 circle: function (v) {
-var o = v.opts || {}, slices = o.slices || [];
-var tot = slices.reduce(function (a, x) { return a + (+x.v || 0); }, 0) || 1;
-var C = 78, R = 62, ang = -Math.PI / 2, g = [], legend = h('div', { style: { fontSize: '12.5px', lineHeight: '1.7' } });
-slices.forEach(function (sl, i) {
-var frac = (+sl.v || 0) / tot, a0 = ang, a1 = ang + frac * Math.PI * 2; ang = a1;
-var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
-g.push(s('path', {
-d: 'M' + C + ' ' + C + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + R + ' ' + R + ' 0 ' + (frac > .5 ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z',
-fill: PAL[i % PAL.length], 'fill-opacity': .85, stroke: 'var(--card)', 'stroke-width': 1.5
-}));
-legend.appendChild(h('div', {}, [h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', background: PAL[i % PAL.length], marginRight: '6px' } }), String(sl.label != null ? sl.label : sl.v) + ' · ' + Math.round(frac * 100) + '%']));
-});
-return h('div', { class: 'viz', style: { display: 'flex', gap: '14px', alignItems: 'center' } },
-[s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, g), legend]);
-},
+      var o = v.opts || {};
+      if (typeof o === 'number') o = { angle: o };
+      var slices = o.slices || [];
+      var C = 78, R = 62;
+      if (!slices.length && (o.parts || o.angle != null)) {
+        var dg = [], nParts = o.parts ? Math.max(2, Math.min(24, Math.round(+o.parts))) : 0;
+        dg.push(s('circle', { cx: C, cy: C, r: R, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5 }));
+        if (nParts) {
+          for (var q = 0; q < nParts; q++) {
+            var aa = -Math.PI / 2 + q * 2 * Math.PI / nParts;
+            dg.push(s('line', { x1: C, y1: C, x2: C + R * Math.cos(aa), y2: C + R * Math.sin(aa), stroke: 'currentColor', 'stroke-width': 1 }));
+          }
+          var take = Math.max(0, Math.min(nParts, Math.round(+o.take || 0)));
+          for (q = 0; q < take; q++) {
+            var b0 = -Math.PI / 2 + q * 2 * Math.PI / nParts, b1 = b0 + 2 * Math.PI / nParts;
+            dg.push(s('path', { d: 'M' + C + ' ' + C + ' L' + (C + R * Math.cos(b0)) + ' ' + (C + R * Math.sin(b0)) + ' A' + R + ' ' + R + ' 0 0 1 ' + (C + R * Math.cos(b1)) + ' ' + (C + R * Math.sin(b1)) + ' Z', fill: 'var(--accent)', 'fill-opacity': .25, stroke: 'none' }));
+          }
+        } else {
+          var ang0 = Math.max(0, Math.min(360, +o.angle || 0)), e0 = -Math.PI / 2, e1 = e0 + ang0 * Math.PI / 180;
+          dg.push(s('path', { d: 'M' + C + ' ' + C + ' L' + (C + R * Math.cos(e0)) + ' ' + (C + R * Math.sin(e0)) + ' A' + R + ' ' + R + ' 0 ' + (ang0 > 180 ? 1 : 0) + ' 1 ' + (C + R * Math.cos(e1)) + ' ' + (C + R * Math.sin(e1)) + ' Z', fill: 'var(--accent)', 'fill-opacity': .25, stroke: 'var(--accent)', 'stroke-width': 1.5 }));
+          dg.push(s('line', { x1: C, y1: C, x2: C + R * Math.cos(e0), y2: C + R * Math.sin(e0), stroke: 'currentColor', 'stroke-width': 1.5 }));
+        }
+        return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, dg), caption(o.label)]);
+      }
+      var tot = slices.reduce(function (a, x) { return a + (+x.v || 0); }, 0) || 1;
+      var ang = -Math.PI / 2, g = [], legend = h('div', { style: { fontSize: '12.5px', lineHeight: '1.7' } });
+      slices.forEach(function (sl, i) {
+        var frac = (+sl.v || 0) / tot, a0 = ang, a1 = ang + frac * Math.PI * 2; ang = a1;
+        var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
+        g.push(s('path', {
+          d: 'M' + C + ' ' + C + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + R + ' ' + R + ' 0 ' + (frac > .5 ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z',
+          fill: PAL[i % PAL.length], 'fill-opacity': .85, stroke: 'var(--card)', 'stroke-width': 1.5
+        }));
+        if (sl.label != null) legend.appendChild(h('div', {}, [h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', background: PAL[i % PAL.length], marginRight: '6px' } }), String(sl.label) + ' · ' + Math.round(frac * 100) + '%']));
+      });
+      return h('div', { class: 'viz', style: { display: 'flex', gap: '14px', alignItems: 'center' } },
+        [s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, g), legend]);
+    },
 
 barchart: function (v) {
 var data = (v.data || []).slice(0, 10), o = v.opts || {};
@@ -149040,58 +149171,63 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 },
 
 boxplot: function (v) {
-var st = v.st || {}, o = v.opts || {};
-var vals = [st.min, st.q1, st.med, st.q3, st.max].filter(function (x) { return x != null && isFinite(x); });
-var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-var W = 340, H = 96, pd = 26, y = 44;
-var X = function (t) { return pd + (W - 2 * pd) * (t - lo) / ((hi - lo) || 1); };
-var g = [s('line', { x1: pd - 10, y1: y, x2: W - pd + 10, y2: y, class: 'ax' })];
-if (st.min != null && st.max != null) {
-g.push(s('line', { x1: X(st.min), y1: y, x2: X(st.q1), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.q3), y1: y, x2: X(st.max), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.min), y1: y - 9, x2: X(st.min), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.max), y1: y - 9, x2: X(st.max), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('rect', { x: X(st.q1), y: y - 16, width: Math.max(X(st.q3) - X(st.q1), 2), height: 32, class: 'box' }));
-g.push(s('line', { x1: X(st.med), y1: y - 16, x2: X(st.med), y2: y + 16, stroke: 'var(--accent)', 'stroke-width': 2.4 }));
-[['min', st.min], ['Q1', st.q1], ['med', st.med], ['Q3', st.q3], ['max', st.max]].forEach(function (p) {
-if (p[1] == null) return;
-g.push(s('text', { x: X(p[1]), y: y + 32, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+p[1])));
-});
-}
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var st = v.st || {}, o = v.opts || {};
+      var vals = [st.min, st.q1, st.med, st.q3, st.max].filter(function (x) { return x != null && isFinite(x); });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      var W = 340, H = 96, pd = 26, y = 44;
+      var X = function (t) { return pd + (W - 2 * pd) * (t - lo) / ((hi - lo) || 1); };
+      var g = [s('line', { x1: pd - 10, y1: y, x2: W - pd + 10, y2: y, class: 'ax' })];
+      if (st.min != null && st.max != null) {
+        g.push(s('line', { x1: X(st.min), y1: y, x2: X(st.q1), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.q3), y1: y, x2: X(st.max), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.min), y1: y - 9, x2: X(st.min), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.max), y1: y - 9, x2: X(st.max), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('rect', { x: X(st.q1), y: y - 16, width: Math.max(X(st.q3) - X(st.q1), 2), height: 32, class: 'box' }));
+        g.push(s('line', { x1: X(st.med), y1: y - 16, x2: X(st.med), y2: y + 16, stroke: 'var(--accent)', 'stroke-width': 2.4 }));
+        [['min', st.min], ['Q1', st.q1], ['med', st.med], ['Q3', st.q3], ['max', st.max]].forEach(function (p, pi) {
+          if (p[1] == null) return;
+          g.push(s('text', { x: X(p[1]), y: y + 32 + (pi % 2) * 15, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+p[1])));
+        });
+      }
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 scatter: function (v) {
-var pts = v.pts || [], o = v.opts || {};
-var xs = pts.map(function (p) { return +p[0]; }), ys = pts.map(function (p) { return +p[1]; });
-var xmin = o.xmin != null ? o.xmin : Math.min.apply(null, xs), xmax = o.xmax != null ? o.xmax : Math.max.apply(null, xs);
-var ymin = o.ymin != null ? o.ymin : Math.min.apply(null, ys), ymax = o.ymax != null ? o.ymax : Math.max.apply(null, ys);
-if (!isFinite(xmin)) { xmin = 0; xmax = 10; ymin = 0; ymax = 10; }
-if (xmax - xmin < 1e-9) { xmax += 1; xmin -= 1; } if (ymax - ymin < 1e-9) { ymax += 1; ymin -= 1; }
-var W = 300, H = 230, pd = 30;
-var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / (xmax - xmin); };
-var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / (ymax - ymin); };
-var g = [s('line', { x1: pd, y1: H - pd, x2: W - 8, y2: H - pd, class: 'ax' }), s('line', { x1: pd, y1: 10, x2: pd, y2: H - pd, class: 'ax' })];
-if (o.line) {
-var ln = typeof o.line === 'string' ? { expr: o.line } : o.line;
-if (ln.m != null) {
-var m = +ln.m, b = +ln.b || 0;
-g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-} else if (ln.expr && root.evalExpr) {
-var d = '';
-for (var i = 0; i <= 40; i++) {
-var xx = xmin + (xmax - xmin) * i / 40, yy = root.evalExpr(ln.expr, { x: xx });
-if (!isFinite(yy)) continue;
-d += (d ? ' L' : 'M') + X(xx).toFixed(1) + ' ' + Y(yy).toFixed(1);
-}
-g.push(s('path', { d: d, fill: 'none', stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-}
-}
-pts.forEach(function (p) { g.push(s('circle', { cx: X(+p[0]), cy: Y(+p[1]), r: 4.4, class: 'pt' })); });
-if (o.xlabel) g.push(s('text', { x: W - 10, y: H - 8, 'text-anchor': 'end', class: 'lbl' }, String(o.xlabel)));
-if (o.ylabel) g.push(s('text', { x: 6, y: 14, class: 'lbl' }, String(o.ylabel)));
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var pts = (v.pts || []).map(function (p) {
+        if (Array.isArray(p)) return [+p[0], +p[1]];
+        return p && typeof p === 'object' ? [+p.x, +p.y] : [NaN, NaN];
+      }).filter(function (p) { return isFinite(p[0]) && isFinite(p[1]); });
+      var o = v.opts || {};
+      var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+      var xmin = o.xmin != null ? o.xmin : Math.min.apply(null, xs), xmax = o.xmax != null ? o.xmax : Math.max.apply(null, xs);
+      var ymin = o.ymin != null ? o.ymin : Math.min.apply(null, ys), ymax = o.ymax != null ? o.ymax : Math.max.apply(null, ys);
+      if (!isFinite(xmin)) { xmin = 0; xmax = 10; ymin = 0; ymax = 10; }
+      if (!isFinite(xmax) || xmax - xmin < 1e-9) { xmax = xmin + 1; xmin -= 1; }
+      if (!isFinite(ymax) || ymax - ymin < 1e-9) { ymax = ymin + 1; ymin -= 1; }
+      var W = 300, H = 230, pd = 30;
+      var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / (xmax - xmin); };
+      var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / (ymax - ymin); };
+      var g = [s('line', { x1: pd, y1: H - pd, x2: W - 8, y2: H - pd, class: 'ax' }), s('line', { x1: pd, y1: 10, x2: pd, y2: H - pd, class: 'ax' })];
+      if (o.line) {
+        var ln = typeof o.line === 'string' ? { expr: o.line } : o.line;
+        if (ln.m != null) {
+          var m = +ln.m, b = +ln.b || 0;
+          g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+        } else if (ln.expr && root.evalExpr) {
+          var d = '';
+          for (var i = 0; i <= 40; i++) {
+            var xx = xmin + (xmax - xmin) * i / 40, yy = root.evalExpr(ln.expr, { x: xx });
+            if (!isFinite(yy)) continue;
+            d += (d ? ' L' : 'M') + X(xx).toFixed(1) + ' ' + Y(yy).toFixed(1);
+          }
+          g.push(s('path', { d: d, fill: 'none', stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+        }
+      }
+      pts.forEach(function (p) { g.push(s('circle', { cx: X(+p[0]), cy: Y(+p[1]), r: 4.4, class: 'pt' })); });
+      if (o.xlabel) g.push(s('text', { x: W - 10, y: H - 8, 'text-anchor': 'end', class: 'lbl' }, String(o.xlabel)));
+      if (o.ylabel) g.push(s('text', { x: 6, y: 14, class: 'lbl' }, String(o.ylabel)));
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 tree: function (v) {
 var levels = v.levels || [], o = v.opts || {}, W = 300, rowH = 44, H = Math.max(levels.length * rowH + 20, 90);
@@ -166227,36 +166363,54 @@ return h('div', { class: 'viz' }, [wrap, caption(v.label)]);
 },
 
 numline: function (v, band) {
-var min = +v.min || 0, max = +v.max || 10, marks = v.marks || [], o = v.opts || {};
-var W = clamp((max - min) * 34 + 60, 240, 620), H = 74, x0 = 30, x1 = W - 24, y = 40;
-var X = function (t) { return x0 + (x1 - x0) * ((t - min) / ((max - min) || 1)); };
-var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
-for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
-var px = X(t);
-var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
-g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
-if (major || span <= 12) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
-}
-marks.forEach(function (mk) {
-if (!mk || mk.x == null) return;
-var px = X(+mk.x);
-if (mk.arrow) {
-g.push(s('path', { d: 'M' + px + ' ' + (y - 12) + ' l-5 -9 l10 0 z', fill: 'currentColor', opacity: .8 }));
-} else if (mk.shade != null) {
-
-var dir = String(mk.shade).indexOf('>') >= 0 ? 1 : -1;
-var tx = dir > 0 ? max : min;
-g.push(s('line', { x1: px, y1: y, x2: X(tx), y2: y, stroke: 'currentColor', 'stroke-width': 3, opacity: .7 }));
-var mcol = 'currentColor';
-g.push(s('circle', { cx: px, cy: y, r: 5, fill: mk.closed ? mcol : 'none', stroke: mcol, 'stroke-width': 2 }));
-} else {
-g.push(s('circle', { cx: px, cy: y, r: 5, class: 'pt', fill: null }));
-}
-if (mk.label != null) g.push(s('text', { x: px, y: y - 24, 'text-anchor': 'middle' }, String(mk.label)));
-});
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var min = isFinite(+v.min) ? +v.min : 0, max = isFinite(+v.max) ? +v.max : 10, marks = v.marks || [], o = v.opts || {};
+      if (max <= min) max = min + 10;
+      var W = clamp((max - min) * 34 + 60, 240, 620), x0 = 30, x1 = W - 24;
+      var X = function (t) { return x0 + (x1 - x0) * ((t - min) / ((max - min) || 1)); };
+      var norm = marks.map(function (mk) { return mk != null && typeof mk === 'object' ? mk : { x: mk }; });
+      var labs = norm.map(function (mk) {
+        if (mk.x == null || !isFinite(+mk.x) || mk.label == null) return null;
+        var t2 = String(mk.label);
+        return { x: X(+mk.x), t: t2, w: Math.max(8, t2.length * 6.2), row: 0 };
+      });
+      var rows = 0, rowBoxes = [];
+      labs.forEach(function (L, li) {
+        if (!L) return;
+        for (var ri = 0; ri < 3; ri++) {
+          if (!rowBoxes.some(function (q) { return q.row === ri && Math.abs(q.x - L.x) < (q.w + L.w) / 2 + 2; })) { L.row = ri; break; }
+        }
+        rowBoxes.push({ x: L.x, w: L.w, row: L.row });
+        if (L.row > rows) rows = L.row;
+        for (var lj = 0; lj < li; lj++) if (labs[lj] && labs[lj].t === L.t && Math.abs(labs[lj].x - L.x) < 1) L.skip = true;
+      });
+      var H = 74 + 15 * rows, y = 40 + 15 * rows;
+      var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
+      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
+        var px = X(t);
+        var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
+        g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
+        if (major || span <= 30) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
+      }
+      norm.forEach(function (mk, mi) {
+        if (mk.x == null || !isFinite(+mk.x)) return;
+        var px = X(+mk.x);
+        if (mk.arrow) {
+          g.push(s('path', { d: 'M' + px + ' ' + (y - 12) + ' l-5 -9 l10 0 z', fill: 'currentColor', opacity: .8 }));
+        } else if (mk.shade != null) {
+          var dir = String(mk.shade).indexOf('>') >= 0 ? 1 : -1;
+          var tx = dir > 0 ? max : min;
+          g.push(s('line', { x1: px, y1: y, x2: X(tx), y2: y, stroke: 'currentColor', 'stroke-width': 3, opacity: .7 }));
+          var mcol = 'currentColor';
+          g.push(s('circle', { cx: px, cy: y, r: 5, fill: mk.closed ? mcol : 'none', stroke: mcol, 'stroke-width': 2 }));
+        } else {
+          g.push(s('circle', { cx: px, cy: y, r: 5, class: 'pt', fill: null }));
+        }
+        var L2 = labs[mi];
+        if (L2 && !L2.skip) g.push(s('text', { x: px, y: y - 24 - 15 * L2.row, 'text-anchor': 'middle' }, L2.t));
+      });
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 lineplot: function (v, band) {
 var labels = v.labels || [], counts = v.counts || [], o = v.opts || {};
@@ -166434,36 +166588,53 @@ caption(out.join('  ·  ') || '—')
 },
 
 coord: function (v) {
-var o = v.opts || {}, xmin = o.xmin != null ? o.xmin : -10, xmax = o.xmax != null ? o.xmax : 10;
-var ymin = o.ymin != null ? o.ymin : -10, ymax = o.ymax != null ? o.ymax : 10;
-var W = 300, H = 300, pd = 22;
-var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / ((xmax - xmin) || 1); };
-var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / ((ymax - ymin) || 1); };
-var g = [];
-for (var gx = Math.ceil(xmin); gx <= xmax; gx++) g.push(s('line', { x1: X(gx), y1: pd, x2: X(gx), y2: H - pd, class: 'grid-l' }));
-for (var gy = Math.ceil(ymin); gy <= ymax; gy++) g.push(s('line', { x1: pd, y1: Y(gy), x2: W - pd, y2: Y(gy), class: 'grid-l' }));
-if (ymin <= 0 && ymax >= 0) g.push(s('line', { x1: pd, y1: Y(0), x2: W - pd, y2: Y(0), class: 'ax' }));
-if (xmin <= 0 && xmax >= 0) g.push(s('line', { x1: X(0), y1: pd, x2: X(0), y2: H - pd, class: 'ax' }));
-(o.shaded || []).forEach(function (sh, i) {
-if (!sh || !sh.points) return;
-g.push(s('polygon', { points: sh.points.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' '), fill: PAL[(i + 3) % PAL.length], 'fill-opacity': .16, stroke: 'none' }));
-});
-(o.lines || []).forEach(function (ln, i) {
-if (!ln) return;
-if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
-var m = +ln.m || 0, b = +ln.b || 0;
-g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
-if (ln.label) g.push(s('text', { x: W - pd - 4, y: Y(m * xmax + b) - 6, 'text-anchor': 'end', class: 'lbl' }, String(ln.label)));
-});
-(o.pts || []).forEach(function (p) {
-if (!p) return;
-var px = X(+p.x), py = Y(+p.y);
-g.push(s('circle', { cx: px, cy: py, r: 4.6, class: 'pt' }));
-if (p.label) g.push(s('text', { x: px + 7, y: py - 6 }, String(p.label)));
-else g.push(s('text', { x: px + 7, y: py - 6, class: 'lbl' }, '(' + nfmt(+p.x) + ', ' + nfmt(+p.y) + ')'));
-});
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: 300, height: 300 }, g), caption(o.label)]);
-},
+      var o = v.opts || {}, xmin = o.xmin != null ? o.xmin : -10, xmax = o.xmax != null ? o.xmax : 10;
+      var ymin = o.ymin != null ? o.ymin : -10, ymax = o.ymax != null ? o.ymax : 10;
+      var W = 300, H = 300, pd = 22;
+      var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / ((xmax - xmin) || 1); };
+      var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / ((ymax - ymin) || 1); };
+      var g = [];
+      for (var gx = Math.ceil(xmin); gx <= xmax; gx++) g.push(s('line', { x1: X(gx), y1: pd, x2: X(gx), y2: H - pd, class: 'grid-l' }));
+      for (var gy = Math.ceil(ymin); gy <= ymax; gy++) g.push(s('line', { x1: pd, y1: Y(gy), x2: W - pd, y2: Y(gy), class: 'grid-l' }));
+      if (ymin <= 0 && ymax >= 0) g.push(s('line', { x1: pd, y1: Y(0), x2: W - pd, y2: Y(0), class: 'ax' }));
+      if (xmin <= 0 && xmax >= 0) g.push(s('line', { x1: X(0), y1: pd, x2: X(0), y2: H - pd, class: 'ax' }));
+      (o.shaded || []).forEach(function (sh, i) {
+        if (!sh || !sh.points) return;
+        g.push(s('polygon', { points: sh.points.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' '), fill: PAL[(i + 3) % PAL.length], 'fill-opacity': .16, stroke: 'none' }));
+      });
+      var placedT = [];
+      var putLabel = function (t, x, y, cls) {
+        var fs = 11, tw = Math.max(8, t.length * fs * 0.55), left = Math.max(2, Math.min(W - 2 - tw, x));
+        y = Math.max(12, Math.min(H - 4, y));
+        for (var guard = 0; guard < 8; guard++) {
+          if (!placedT.some(function (q) { return left < q.left + q.w + 2 && q.left < left + tw + 2 && Math.abs(q.y - y) < 12; })) break;
+          y += 14;
+          if (y > H - 4) { y = Math.max(12, y - 28); break; }
+        }
+        placedT.push({ left: left, y: y, w: tw });
+        g.push(s('text', { x: left, y: y, 'text-anchor': 'start', class: cls || null }, t));
+      };
+      (o.lines || []).forEach(function (ln, i) {
+        if (!ln) return;
+        if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
+        var m = +ln.m || 0, b = +ln.b || 0;
+        g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
+        if (ln.label) putLabel(String(ln.label), W - pd - 4 - String(ln.label).length * 6, Y(m * xmax + b) - 6, 'lbl');
+      });
+      var ptSeen = {};
+      (o.pts || []).forEach(function (p) {
+        if (!p) return;
+        var px = X(+p.x), py = Y(+p.y);
+        if (!isFinite(px) || !isFinite(py)) return;
+        var lab = p.label ? String(p.label) : '(' + nfmt(+p.x) + ', ' + nfmt(+p.y) + ')';
+        var pkey = Math.round(px) + '|' + Math.round(py) + '|' + lab;
+        if (ptSeen[pkey]) return;
+        ptSeen[pkey] = 1;
+        g.push(s('circle', { cx: px, cy: py, r: 4.6, class: 'pt' }));
+        putLabel(lab, px + 7, py - 6, p.label ? null : 'lbl');
+      });
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: 300, height: 300 }, g), caption(o.label)]);
+    },
 
 graph: function (v) {
 var o = v.opts || {}, fns = v.fns || o.fns || [];
@@ -166502,39 +166673,65 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 },
 
 angle: function (v) {
-var deg = ((+v.a || 0) % 360 + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-var a1 = 0, a2 = deg * Math.PI / 180;
-var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
-var large = deg > 180 ? 1 : 0;
-var g = [
-s('path', { d: 'M' + vx + ' ' + vy + ' L' + p1[0] + ' ' + p1[1], class: 'ax', stroke: 'currentColor', 'stroke-width': 2 }),
-s('path', { d: 'M' + vx + ' ' + vy + ' L' + p2[0] + ' ' + p2[1], stroke: 'var(--accent)', 'stroke-width': 2.4 }),
-s('path', { d: 'M' + (vx + 30) + ' ' + vy + ' A30 30 0 ' + large + ' 0 ' + (vx + 30 * Math.cos(a2)) + ' ' + (vy - 30 * Math.sin(a2)), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 })
-];
-var mid = a2 / 2;
-
-if (!v.noTotal) {
-g.push(s('text', { x: vx + 44 * Math.cos(mid), y: vy - 44 * Math.sin(mid) + 4, 'text-anchor': 'middle' }, nfmt(deg) + '°'));
-}
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var deg = ((+v.a || 0) % 360 + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
+      var a1 = 0, a2 = deg * Math.PI / 180;
+      var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
+      var large = deg > 180 ? 1 : 0;
+      var g = [
+        s('path', { d: 'M' + vx + ' ' + vy + ' L' + p1[0] + ' ' + p1[1], class: 'ax', stroke: 'currentColor', 'stroke-width': 2 }),
+        s('path', { d: 'M' + vx + ' ' + vy + ' L' + p2[0] + ' ' + p2[1], stroke: 'var(--accent)', 'stroke-width': 2.4 }),
+        s('path', { d: 'M' + (vx + 30) + ' ' + vy + ' A30 30 0 ' + large + ' 0 ' + (vx + 30 * Math.cos(a2)) + ' ' + (vy - 30 * Math.sin(a2)), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 })
+      ];
+      var mid = a2 / 2;
+       
+      if (!v.noTotal) {
+        var lt = nfmt(deg) + '°', lw = lt.length * 6.5;
+        var lx = Math.max(lw / 2 + 3, Math.min(W - lw / 2 - 3, vx + 44 * Math.cos(mid)));
+        var ly = Math.max(12, Math.min(H - 4, vy - 44 * Math.sin(mid) + 4));
+        g.push(s('text', { x: lx, y: ly, 'text-anchor': 'middle' }, lt));
+      }
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 circle: function (v) {
-var o = v.opts || {}, slices = o.slices || [];
-var tot = slices.reduce(function (a, x) { return a + (+x.v || 0); }, 0) || 1;
-var C = 78, R = 62, ang = -Math.PI / 2, g = [], legend = h('div', { style: { fontSize: '12.5px', lineHeight: '1.7' } });
-slices.forEach(function (sl, i) {
-var frac = (+sl.v || 0) / tot, a0 = ang, a1 = ang + frac * Math.PI * 2; ang = a1;
-var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
-g.push(s('path', {
-d: 'M' + C + ' ' + C + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + R + ' ' + R + ' 0 ' + (frac > .5 ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z',
-fill: PAL[i % PAL.length], 'fill-opacity': .85, stroke: 'var(--card)', 'stroke-width': 1.5
-}));
-legend.appendChild(h('div', {}, [h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', background: PAL[i % PAL.length], marginRight: '6px' } }), String(sl.label != null ? sl.label : sl.v) + ' · ' + Math.round(frac * 100) + '%']));
-});
-return h('div', { class: 'viz', style: { display: 'flex', gap: '14px', alignItems: 'center' } },
-[s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, g), legend]);
-},
+      var o = v.opts || {};
+      if (typeof o === 'number') o = { angle: o };
+      var slices = o.slices || [];
+      var C = 78, R = 62;
+      if (!slices.length && (o.parts || o.angle != null)) {
+        var dg = [], nParts = o.parts ? Math.max(2, Math.min(24, Math.round(+o.parts))) : 0;
+        dg.push(s('circle', { cx: C, cy: C, r: R, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5 }));
+        if (nParts) {
+          for (var q = 0; q < nParts; q++) {
+            var aa = -Math.PI / 2 + q * 2 * Math.PI / nParts;
+            dg.push(s('line', { x1: C, y1: C, x2: C + R * Math.cos(aa), y2: C + R * Math.sin(aa), stroke: 'currentColor', 'stroke-width': 1 }));
+          }
+          var take = Math.max(0, Math.min(nParts, Math.round(+o.take || 0)));
+          for (q = 0; q < take; q++) {
+            var b0 = -Math.PI / 2 + q * 2 * Math.PI / nParts, b1 = b0 + 2 * Math.PI / nParts;
+            dg.push(s('path', { d: 'M' + C + ' ' + C + ' L' + (C + R * Math.cos(b0)) + ' ' + (C + R * Math.sin(b0)) + ' A' + R + ' ' + R + ' 0 0 1 ' + (C + R * Math.cos(b1)) + ' ' + (C + R * Math.sin(b1)) + ' Z', fill: 'var(--accent)', 'fill-opacity': .25, stroke: 'none' }));
+          }
+        } else {
+          var ang0 = Math.max(0, Math.min(360, +o.angle || 0)), e0 = -Math.PI / 2, e1 = e0 + ang0 * Math.PI / 180;
+          dg.push(s('path', { d: 'M' + C + ' ' + C + ' L' + (C + R * Math.cos(e0)) + ' ' + (C + R * Math.sin(e0)) + ' A' + R + ' ' + R + ' 0 ' + (ang0 > 180 ? 1 : 0) + ' 1 ' + (C + R * Math.cos(e1)) + ' ' + (C + R * Math.sin(e1)) + ' Z', fill: 'var(--accent)', 'fill-opacity': .25, stroke: 'var(--accent)', 'stroke-width': 1.5 }));
+          dg.push(s('line', { x1: C, y1: C, x2: C + R * Math.cos(e0), y2: C + R * Math.sin(e0), stroke: 'currentColor', 'stroke-width': 1.5 }));
+        }
+        return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, dg), caption(o.label)]);
+      }
+      var tot = slices.reduce(function (a, x) { return a + (+x.v || 0); }, 0) || 1;
+      var ang = -Math.PI / 2, g = [], legend = h('div', { style: { fontSize: '12.5px', lineHeight: '1.7' } });
+      slices.forEach(function (sl, i) {
+        var frac = (+sl.v || 0) / tot, a0 = ang, a1 = ang + frac * Math.PI * 2; ang = a1;
+        var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
+        g.push(s('path', {
+          d: 'M' + C + ' ' + C + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + R + ' ' + R + ' 0 ' + (frac > .5 ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z',
+          fill: PAL[i % PAL.length], 'fill-opacity': .85, stroke: 'var(--card)', 'stroke-width': 1.5
+        }));
+        if (sl.label != null) legend.appendChild(h('div', {}, [h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', background: PAL[i % PAL.length], marginRight: '6px' } }), String(sl.label) + ' · ' + Math.round(frac * 100) + '%']));
+      });
+      return h('div', { class: 'viz', style: { display: 'flex', gap: '14px', alignItems: 'center' } },
+        [s('svg', { viewBox: '0 0 156 156', width: 156, height: 156 }, g), legend]);
+    },
 
 barchart: function (v) {
 var data = (v.data || []).slice(0, 10), o = v.opts || {};
@@ -166551,58 +166748,63 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 },
 
 boxplot: function (v) {
-var st = v.st || {}, o = v.opts || {};
-var vals = [st.min, st.q1, st.med, st.q3, st.max].filter(function (x) { return x != null && isFinite(x); });
-var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-var W = 340, H = 96, pd = 26, y = 44;
-var X = function (t) { return pd + (W - 2 * pd) * (t - lo) / ((hi - lo) || 1); };
-var g = [s('line', { x1: pd - 10, y1: y, x2: W - pd + 10, y2: y, class: 'ax' })];
-if (st.min != null && st.max != null) {
-g.push(s('line', { x1: X(st.min), y1: y, x2: X(st.q1), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.q3), y1: y, x2: X(st.max), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.min), y1: y - 9, x2: X(st.min), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('line', { x1: X(st.max), y1: y - 9, x2: X(st.max), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
-g.push(s('rect', { x: X(st.q1), y: y - 16, width: Math.max(X(st.q3) - X(st.q1), 2), height: 32, class: 'box' }));
-g.push(s('line', { x1: X(st.med), y1: y - 16, x2: X(st.med), y2: y + 16, stroke: 'var(--accent)', 'stroke-width': 2.4 }));
-[['min', st.min], ['Q1', st.q1], ['med', st.med], ['Q3', st.q3], ['max', st.max]].forEach(function (p) {
-if (p[1] == null) return;
-g.push(s('text', { x: X(p[1]), y: y + 32, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+p[1])));
-});
-}
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var st = v.st || {}, o = v.opts || {};
+      var vals = [st.min, st.q1, st.med, st.q3, st.max].filter(function (x) { return x != null && isFinite(x); });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      var W = 340, H = 96, pd = 26, y = 44;
+      var X = function (t) { return pd + (W - 2 * pd) * (t - lo) / ((hi - lo) || 1); };
+      var g = [s('line', { x1: pd - 10, y1: y, x2: W - pd + 10, y2: y, class: 'ax' })];
+      if (st.min != null && st.max != null) {
+        g.push(s('line', { x1: X(st.min), y1: y, x2: X(st.q1), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.q3), y1: y, x2: X(st.max), y2: y, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.min), y1: y - 9, x2: X(st.min), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('line', { x1: X(st.max), y1: y - 9, x2: X(st.max), y2: y + 9, stroke: 'currentColor', 'stroke-width': 1.6 }));
+        g.push(s('rect', { x: X(st.q1), y: y - 16, width: Math.max(X(st.q3) - X(st.q1), 2), height: 32, class: 'box' }));
+        g.push(s('line', { x1: X(st.med), y1: y - 16, x2: X(st.med), y2: y + 16, stroke: 'var(--accent)', 'stroke-width': 2.4 }));
+        [['min', st.min], ['Q1', st.q1], ['med', st.med], ['Q3', st.q3], ['max', st.max]].forEach(function (p, pi) {
+          if (p[1] == null) return;
+          g.push(s('text', { x: X(p[1]), y: y + 32 + (pi % 2) * 15, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+p[1])));
+        });
+      }
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 scatter: function (v) {
-var pts = v.pts || [], o = v.opts || {};
-var xs = pts.map(function (p) { return +p[0]; }), ys = pts.map(function (p) { return +p[1]; });
-var xmin = o.xmin != null ? o.xmin : Math.min.apply(null, xs), xmax = o.xmax != null ? o.xmax : Math.max.apply(null, xs);
-var ymin = o.ymin != null ? o.ymin : Math.min.apply(null, ys), ymax = o.ymax != null ? o.ymax : Math.max.apply(null, ys);
-if (!isFinite(xmin)) { xmin = 0; xmax = 10; ymin = 0; ymax = 10; }
-if (xmax - xmin < 1e-9) { xmax += 1; xmin -= 1; } if (ymax - ymin < 1e-9) { ymax += 1; ymin -= 1; }
-var W = 300, H = 230, pd = 30;
-var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / (xmax - xmin); };
-var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / (ymax - ymin); };
-var g = [s('line', { x1: pd, y1: H - pd, x2: W - 8, y2: H - pd, class: 'ax' }), s('line', { x1: pd, y1: 10, x2: pd, y2: H - pd, class: 'ax' })];
-if (o.line) {
-var ln = typeof o.line === 'string' ? { expr: o.line } : o.line;
-if (ln.m != null) {
-var m = +ln.m, b = +ln.b || 0;
-g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-} else if (ln.expr && root.evalExpr) {
-var d = '';
-for (var i = 0; i <= 40; i++) {
-var xx = xmin + (xmax - xmin) * i / 40, yy = root.evalExpr(ln.expr, { x: xx });
-if (!isFinite(yy)) continue;
-d += (d ? ' L' : 'M') + X(xx).toFixed(1) + ' ' + Y(yy).toFixed(1);
-}
-g.push(s('path', { d: d, fill: 'none', stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-}
-}
-pts.forEach(function (p) { g.push(s('circle', { cx: X(+p[0]), cy: Y(+p[1]), r: 4.4, class: 'pt' })); });
-if (o.xlabel) g.push(s('text', { x: W - 10, y: H - 8, 'text-anchor': 'end', class: 'lbl' }, String(o.xlabel)));
-if (o.ylabel) g.push(s('text', { x: 6, y: 14, class: 'lbl' }, String(o.ylabel)));
-return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
-},
+      var pts = (v.pts || []).map(function (p) {
+        if (Array.isArray(p)) return [+p[0], +p[1]];
+        return p && typeof p === 'object' ? [+p.x, +p.y] : [NaN, NaN];
+      }).filter(function (p) { return isFinite(p[0]) && isFinite(p[1]); });
+      var o = v.opts || {};
+      var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+      var xmin = o.xmin != null ? o.xmin : Math.min.apply(null, xs), xmax = o.xmax != null ? o.xmax : Math.max.apply(null, xs);
+      var ymin = o.ymin != null ? o.ymin : Math.min.apply(null, ys), ymax = o.ymax != null ? o.ymax : Math.max.apply(null, ys);
+      if (!isFinite(xmin)) { xmin = 0; xmax = 10; ymin = 0; ymax = 10; }
+      if (!isFinite(xmax) || xmax - xmin < 1e-9) { xmax = xmin + 1; xmin -= 1; }
+      if (!isFinite(ymax) || ymax - ymin < 1e-9) { ymax = ymin + 1; ymin -= 1; }
+      var W = 300, H = 230, pd = 30;
+      var X = function (x) { return pd + (W - 2 * pd) * (x - xmin) / (xmax - xmin); };
+      var Y = function (y) { return H - pd - (H - 2 * pd) * (y - ymin) / (ymax - ymin); };
+      var g = [s('line', { x1: pd, y1: H - pd, x2: W - 8, y2: H - pd, class: 'ax' }), s('line', { x1: pd, y1: 10, x2: pd, y2: H - pd, class: 'ax' })];
+      if (o.line) {
+        var ln = typeof o.line === 'string' ? { expr: o.line } : o.line;
+        if (ln.m != null) {
+          var m = +ln.m, b = +ln.b || 0;
+          g.push(s('line', { x1: X(xmin), y1: Y(m * xmin + b), x2: X(xmax), y2: Y(m * xmax + b), stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+        } else if (ln.expr && root.evalExpr) {
+          var d = '';
+          for (var i = 0; i <= 40; i++) {
+            var xx = xmin + (xmax - xmin) * i / 40, yy = root.evalExpr(ln.expr, { x: xx });
+            if (!isFinite(yy)) continue;
+            d += (d ? ' L' : 'M') + X(xx).toFixed(1) + ' ' + Y(yy).toFixed(1);
+          }
+          g.push(s('path', { d: d, fill: 'none', stroke: PAL[3], 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+        }
+      }
+      pts.forEach(function (p) { g.push(s('circle', { cx: X(+p[0]), cy: Y(+p[1]), r: 4.4, class: 'pt' })); });
+      if (o.xlabel) g.push(s('text', { x: W - 10, y: H - 8, 'text-anchor': 'end', class: 'lbl' }, String(o.xlabel)));
+      if (o.ylabel) g.push(s('text', { x: 6, y: 14, class: 'lbl' }, String(o.ylabel)));
+      return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H }, g), caption(o.label)]);
+    },
 
 tree: function (v) {
 var levels = v.levels || [], o = v.opts || {}, W = 300, rowH = 44, H = Math.max(levels.length * rowH + 20, 90);
@@ -173338,7 +173540,38 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
       teach: 'Undo a subtraction by adding the result back.', b: 0.1
     });
   }
+  function divFacts(rng, limit, mix) {
+    var b = R.int(rng, 2, 9), q = R.int(rng, 2, Math.min(9, Math.floor(limit / b))), a = b * q, guard = 0;
+    while (guard++ < 20 && (a === b || a === q || b === q)) { b = R.int(rng, 2, 9); q = R.int(rng, 2, Math.min(9, Math.floor(limit / b))); a = b * q; }
+    if (mix && R.chance(rng, 0.5)) {
+      if (R.chance(rng, 0.5)) return I_num('Complete the sentence: ' + a + ' = ___ × ' + q, b, {
+        explain: ['Multiplication and division undo each other.', 'Ask what times ' + q + ' gives ' + a + ': ' + a + ' ÷ ' + q + ' = ' + b + '.', 'So the missing factor is <b>' + b + '</b>.'],
+        teach: 'A missing factor is the product divided by the other factor.'
+      });
+      return I_num('Complete the sentence: ' + a + ' = ' + b + ' × ___', q, {
+        explain: ['Multiplication and division undo each other.', 'Ask what times ' + b + ' gives ' + a + ': ' + a + ' ÷ ' + b + ' = ' + q + '.', 'So the missing factor is <b>' + q + '</b>.'],
+        teach: 'A missing factor is the product divided by the other factor.'
+      });
+    }
+    var hid = R.int(rng, 0, 2);
+    if (hid === 0) return I_num('Complete the sentence: ___ ÷ ' + b + ' = ' + q, a, {
+      explain: ['The dividend is the number being shared.', 'Divisor × quotient = dividend: ' + b + ' × ' + q + ' = ' + a + '.', 'So the missing number is <b>' + a + '</b>.'],
+      teach: 'Dividend = divisor × quotient.'
+    });
+    if (hid === 1) return I_num('Complete the sentence: ' + a + ' ÷ ___ = ' + q, b, {
+      explain: ['Ask what times ' + q + ' gives ' + a + '.', a + ' ÷ ' + q + ' = ' + b + '.', 'So the missing divisor is <b>' + b + '</b>.'],
+      teach: 'Divisor = dividend ÷ quotient.'
+    });
+    return I_num('Complete the sentence: ' + a + ' ÷ ' + b + ' = ___', q, {
+      explain: [a + ' is shared into ' + b + ' equal groups.', a + ' ÷ ' + b + ' = ' + q + '.', 'So the quotient is <b>' + q + '</b>.'],
+      teach: 'Quotient = dividend ÷ divisor.'
+    });
+  }
   var MAP = {
+    'g3-division_facts_up_to_10_select_the_missing_numbers': function (rng) { return divFacts(rng, 10, false); },
+    'g4-division_facts_to_10_find_the_missing_number': function (rng) { return divFacts(rng, 10, false); },
+    'g4-division_facts_to_12_find_the_missing_number': function (rng) { return divFacts(rng, 12, false); },
+    'g3-multiplication_and_division_facts_up_to_10_find_the_missing_number': function (rng) { return divFacts(rng, 10, true); },
     'a1-divide_polynomials_by_monomials': monoDiv,
     'a1-divide_polynomials_using_long_division': longDiv,
     'a2-divide_polynomials_using_long_division': longDiv,
@@ -173641,8 +173874,895 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
       teach: 'A point is on the line exactly when its coordinates satisfy the equation.', b: 0.15
     });
   }
+  function expEq(a, b, decay) {
+    return 'y = ' + (a === 1 ? '' : a + '·') + (decay ? '(1/' + b + ')^x' : b + '^x');
+  }
+  function expGraph(a, b, decay) {
+    return V.graph([{ expr: a + '*' + b + (decay ? '^(-x)' : '^x'), color: 'var(--accent)' }], {
+      xmin: -2, xmax: 2, ymin: -1, ymax: a * b * b + 1, label: 'an exponential function'
+    });
+  }
+  function expFacts(rng) {
+    var b = R.pick(rng, [2, 3]), a = R.pick(rng, [1, 2]), decay = R.chance(rng, 0.4);
+    var eq = expEq(a, b, decay), vis = expGraph(a, b, decay), coef = a === 1 ? '' : a + '·';
+    var t = R.int(rng, 0, 3);
+    if (t === 0) {
+      var right = decay ? 'exponential decay' : 'exponential growth';
+      var o0 = R.shuffle(rng, ['exponential growth', 'exponential decay']);
+      return I_choice('The graph of ' + eq + ' is shown. Does it show exponential growth or exponential decay?', o0, o0.indexOf(right), {
+        visual: vis,
+        explain: ['An exponential function has the form y = a·b^x with a > 0 and b > 0.',
+          decay ? 'Here the factor is 1/' + b + ', which is between 0 and 1.' : 'Here the factor is ' + b + ', which is greater than 1.',
+          decay ? 'Each step right multiplies y by a number below 1, so the curve falls: <b>exponential decay</b>.' : 'Each step right multiplies y by a number above 1, so the curve rises: <b>exponential growth</b>.'],
+        teach: 'b > 1 gives growth; 0 < b < 1 gives decay.', b: 0.1
+      });
+    }
+    if (t === 1) {
+      return I_num('The graph of ' + eq + ' is shown. What is its y-intercept? (Give the y-coordinate.)', a, {
+        visual: vis,
+        explain: ['The y-intercept is the y-value where the graph crosses the y-axis, at x = 0.',
+          'Substitute x = 0: y = ' + coef + (decay ? '(1/' + b + ')' : b) + '^0 = ' + coef + '1.',
+          'So the y-intercept is <b>' + a + '</b>, the point (0, ' + a + ').'],
+        teach: 'At x = 0, b^0 = 1, so y = a.', b: 0.1
+      });
+    }
+    if (t === 2) {
+      var o2 = R.shuffle(rng, ['y = 0', 'y = ' + (a + 1), 'y = 1', 'x = 0']);
+      return I_choice('The graph of ' + eq + ' is shown. What is the equation of its horizontal asymptote?', o2, o2.indexOf('y = 0'), {
+        visual: vis,
+        explain: ['For y = a·b^x, the term b^x gets closer and closer to 0 as x moves one way.',
+          'So a·b^x gets closer to 0, and the curve flattens against the line y = 0.',
+          'The horizontal asymptote is <b>y = 0</b>.'],
+        teach: 'A plain exponential y = a·b^x has the x-axis, y = 0, as its horizontal asymptote.', b: 0.15
+      });
+    }
+    var o3 = R.shuffle(rng, [eq, expEq(a, b, !decay), 'y = −' + coef + b + '^x', 'y = ' + a + 'x + ' + (a + 1)]);
+    return I_choice('The graph of an exponential function is shown. Which equation matches it?', o3, o3.indexOf(eq), {
+      visual: vis,
+      explain: ['Compare the shape of the curve with each option.',
+        decay ? 'The curve falls as x increases, so the base is between 0 and 1.' : 'The curve rises as x increases, so the base is greater than 1.',
+        'It stays above the x-axis and crosses the y-axis at (0, ' + a + '), which only <b>' + eq + '</b> does.'],
+      teach: 'Read the direction (growth or decay) and the y-intercept to match a graph to its equation.', b: 0.15
+    });
+  }
+  function linOrExp(rng, mode) {
+    var par = function (n) { return n < 0 ? '(' + n + ')' : String(n); };
+    var expo = R.chance(rng, 0.5);
+    var useTable = mode === 'table' || (mode !== 'graph' && R.chance(rng, 0.5));
+    var xs = [0, 1, 2, 3], ys = [], expr = '', a = 1, b = 2, m = 2, c = 0;
+    if (expo) {
+      a = R.pick(rng, [1, 2, 3]); b = R.pick(rng, [2, 3]);
+      xs.forEach(function (x) { ys.push(a * Math.pow(b, x)); });
+      expr = a + '*' + b + '^x';
+    } else {
+      m = R.pick(rng, useTable ? [2, 3, 4] : [2, 3, 4, -2]); c = R.int(rng, -4, 5);
+      xs.forEach(function (x) { ys.push(m * x + c); });
+      expr = m + '*x+(' + c + ')';
+    }
+    var vis = useTable
+      ? V.table(['x', 'y'], xs.map(function (x, i) { return [x, ys[i]]; }))
+      : V.graph([{ expr: expr, color: 'var(--accent)' }], { xmin: -1, xmax: 3, ymin: expo ? -1 : null, label: 'the function' });
+    var t = useTable ? R.int(rng, 0, 1) : 0;
+    if (t === 0) {
+      var right = expo ? 'exponential' : 'linear';
+      var o = R.shuffle(rng, ['linear', 'exponential']);
+      return I_choice('The ' + (useTable ? 'table' : 'graph') + ' shows a function. Which kind is it?', o, o.indexOf(right), {
+        visual: vis,
+        explain: useTable
+          ? ['Look at how y changes when x goes up by 1.',
+            expo ? 'The ratios of consecutive y-values are all ' + b + ' (' + ys[1] + ' ÷ ' + ys[0] + ' = ' + b + ', and so on).'
+              : 'The differences of consecutive y-values are all ' + m + ' (' + par(ys[1]) + ' − ' + par(ys[0]) + ' = ' + m + ', and so on).',
+            expo ? 'A constant ratio means <b>exponential</b>.' : 'A constant difference means <b>linear</b>.']
+          : ['A linear function graphs as a straight line.',
+            expo ? 'This graph is curved: it keeps getting steeper as x grows.' : 'This graph is a straight line with a constant slope.',
+            expo ? 'A curve with a constant multiplicative pattern is <b>exponential</b>.' : 'A straight line is <b>linear</b>.'],
+        teach: 'A constant difference between y-values is linear; a constant ratio is exponential.', b: 0.1
+      });
+    }
+    if (expo) {
+      return I_num('The table shows an exponential function. What is its growth factor?', b, {
+        visual: vis,
+        explain: ['Divide each y-value by the one before it.',
+          ys[1] + ' ÷ ' + ys[0] + ' = ' + b + ', ' + ys[2] + ' ÷ ' + ys[1] + ' = ' + b + ', ' + ys[3] + ' ÷ ' + ys[2] + ' = ' + b + '.',
+          'The growth factor is <b>' + b + '</b>.'],
+        teach: 'In y = a·b^x, b is the growth factor: each x-step multiplies y by b.', b: 0.15
+      });
+    }
+    return I_num('The table shows a linear function. What is its rate of change?', m, {
+      visual: vis,
+      explain: ['Subtract each y-value from the one after it.',
+        par(ys[1]) + ' − ' + par(ys[0]) + ' = ' + m + ', ' + par(ys[2]) + ' − ' + par(ys[1]) + ' = ' + m + ', ' + par(ys[3]) + ' − ' + par(ys[2]) + ' = ' + m + '.',
+        'The rate of change is <b>' + m + '</b>.'],
+      teach: 'In y = mx + c, m is the rate of change: each x-step adds m to y.', b: 0.15
+    });
+  }
+  function uniqueOpts(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) if (o.indexOf(pad[i % 3]) < 0) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  function expGrowth(rng) {
+    var rate = R.pick(rng, [5, 8, 10, 12, 20, 25, 50]);
+    var t = R.int(rng, 0, 4);
+    if (t === 0) {
+      var decay0 = R.chance(rng, 0.5), f0 = (decay0 ? 1 - rate / 100 : 1 + rate / 100).toFixed(2), a0 = R.pick(rng, [200, 300, 500, 800, 1200]);
+      var o0 = R.shuffle(rng, ['grows', 'decays']);
+      return I_choice('A quantity is modelled by y = ' + a0 + '·(' + f0 + ')^x. As x increases, the quantity', o0, o0.indexOf(decay0 ? 'decays' : 'grows'), {
+        explain: ['The base of the exponential is ' + f0 + '.',
+          decay0 ? 'It is less than 1, so each step multiplies y by a number below 1.' : 'It is greater than 1, so each step multiplies y by a number above 1.',
+          decay0 ? 'The quantity <b>decays</b>.' : 'The quantity <b>grows</b>.'],
+        teach: 'A base above 1 grows; a base between 0 and 1 decays.'
+      });
+    }
+    if (t === 1) {
+      var decay1 = R.chance(rng, 0.5), f1 = (decay1 ? 1 - rate / 100 : 1 + rate / 100).toFixed(2), a1 = R.pick(rng, [150, 240, 400, 750]);
+      return I_num('A quantity is modelled by y = ' + a1 + '·(' + f1 + ')^x. What is the percent ' + (decay1 ? 'decay' : 'growth') + ' rate per unit x?', rate, {
+        explain: ['The multiplier is ' + f1 + '.',
+          decay1 ? 'For decay, multiplier = 1 − r, so r = 1 − ' + f1 + ' = ' + (rate / 100) + '.' : 'For growth, multiplier = 1 + r, so r = ' + f1 + ' − 1 = ' + (rate / 100) + '.',
+          'As a percent, the rate is <b>' + rate + '%</b>.'],
+        teach: 'Multiplier 1 + r means growth r; multiplier 1 − r means decay r (r as a decimal).'
+      });
+    }
+    if (t === 2) {
+      var decay2 = R.chance(rng, 0.5), right2 = (decay2 ? 1 - rate / 100 : 1 + rate / 100).toFixed(2);
+      var o2 = uniqueOpts(rng, right2, [(rate / 100).toFixed(2), (decay2 ? 1 + rate / 100 : 1 - rate / 100).toFixed(2), rate + '%', (parseFloat(right2) + 0.1).toFixed(2)]);
+      return I_choice('A quantity ' + (decay2 ? 'decreases' : 'increases') + ' by ' + rate + '% each year. What is the yearly ' + (decay2 ? 'decay' : 'growth') + ' factor?', o2, o2.indexOf(right2), {
+        explain: [decay2 ? 'A decrease of ' + rate + '% leaves ' + (100 - rate) + '% of the quantity.' : 'An increase of ' + rate + '% gives ' + (100 + rate) + '% of the quantity.',
+          'As a decimal that is ' + right2 + '.',
+          'So the factor is <b>' + right2 + '</b>.'],
+        teach: 'Growth factor = 1 + r; decay factor = 1 − r (r as a decimal).'
+      });
+    }
+    if (t === 3) {
+      var rows = [
+        { a: 1000, r: 10, n: 2, d: false }, { a: 500, r: 20, n: 2, d: false }, { a: 400, r: 25, n: 2, d: false },
+        { a: 800, r: 50, n: 1, d: false }, { a: 1000, r: 10, n: 3, d: false }, { a: 300, r: 20, n: 1, d: false },
+        { a: 1000, r: 10, n: 2, d: true }, { a: 500, r: 20, n: 2, d: true }, { a: 400, r: 25, n: 2, d: true },
+        { a: 800, r: 50, n: 1, d: true }
+      ];
+      var q3 = rows[R.int(rng, 0, rows.length - 1)];
+      var val3 = q3.a * Math.pow(q3.d ? 1 - q3.r / 100 : 1 + q3.r / 100, q3.n);
+      var thing = R.pick(rng, ['machine', 'car', 'painting', 'computer']);
+      return I_num('A ' + thing + ' is worth $' + q3.a + ' and ' + (q3.d ? 'loses' : 'gains') + ' ' + q3.r + '% of its value each year. What is it worth after ' + q3.n + ' year' + (q3.n === 1 ? '' : 's') + '?', val3, {
+        explain: ['Each year the value is multiplied by ' + (q3.d ? 1 - q3.r / 100 : 1 + q3.r / 100) + '.',
+          'After ' + q3.n + ' year' + (q3.n === 1 ? '' : 's') + ': ' + q3.a + ' × ' + (q3.d ? 1 - q3.r / 100 : 1 + q3.r / 100) + (q3.n === 1 ? '' : ' × ' + (q3.d ? 1 - q3.r / 100 : 1 + q3.r / 100)) + '.',
+          'The value is <b>$' + val3 + '</b>.'],
+        teach: 'Repeated percent change multiplies by the same factor once per period.',
+        unit: '$'
+      });
+    }
+    var a4 = R.pick(rng, [500, 1200, 2000, 5000]), decay4 = R.chance(rng, 0.5);
+    var f4 = (decay4 ? 1 - rate / 100 : 1 + rate / 100).toFixed(2);
+    var right4 = a4 + '·(' + f4 + ')^x';
+    var o4 = uniqueOpts(rng, right4, [a4 + '·(' + (decay4 ? 1 + rate / 100 : 1 - rate / 100).toFixed(2) + ')^x',
+      a4 + '·(' + (rate / 100).toFixed(2) + ')^x', a4 + (decay4 ? ' − ' : ' + ') + (a4 * rate / 100) + 'x']);
+    return I_choice('An item is worth $' + a4 + ' and ' + (decay4 ? 'loses' : 'gains') + ' ' + rate + '% of its value each year. Which function gives its value after x years?', o4, o4.indexOf(right4), {
+      explain: [decay4 ? 'Losing ' + rate + '% leaves ' + (100 - rate) + '%, so the factor is ' + f4 + '.' : 'Gaining ' + rate + '% gives ' + (100 + rate) + '%, so the factor is ' + f4 + '.',
+        'The starting value is $' + a4 + ', multiplied once per year: ' + right4 + '.',
+        'So the model is <b>' + right4 + '</b>.'],
+      teach: 'A percent change per year is an exponential: start · (factor)^x.'
+    });
+  }
+  function expDomainRange(rng, mode) {
+    var a = R.pick(rng, [1, 2, 3]), b = R.pick(rng, [2, 3]), c = R.int(rng, -3, 3);
+    var lead = a === 1 ? '' : a + '·';
+    var eq = 'y = ' + lead + b + '^x' + (c === 0 ? '' : (c > 0 ? ' + ' + c : ' − ' + (-c)));
+    var showGraph = mode === 'graph' ? true : mode === 'eq' ? false : R.chance(rng, 0.5);
+    var vis = showGraph ? V.graph([{ expr: a + '*' + b + '^x+(' + c + ')', color: 'var(--accent)' }], { xmin: -2, xmax: 2, ymin: c - 2, label: 'the function' }) : null;
+    if (R.chance(rng, 0.5)) {
+      var right = 'all real numbers';
+      var o = uniqueOpts(rng, right, ['x > 0', 'x ≥ 0', 'x > ' + c, 'x > 1']);
+      return I_choice('What is the domain of ' + eq + '?', o, o.indexOf(right), {
+        visual: vis,
+        explain: ['The domain is the set of allowed x-values.',
+          'The power ' + b + '^x is defined for every real x, since the base is positive.',
+          'So the domain is <b>all real numbers</b>.'],
+        teach: 'An exponential function accepts every real x; nothing in the exponent restricts it.'
+      });
+    }
+    var right2 = 'y > ' + c;
+    var o2 = uniqueOpts(rng, right2, ['y > 0', 'y ≥ ' + c, 'all real numbers', 'y > ' + (c + 1)]);
+    return I_choice('What is the range of ' + eq + '?', o2, o2.indexOf(right2), {
+      visual: vis,
+      explain: [b + '^x is always positive, so ' + lead + b + '^x > 0.',
+        'Then ' + eq + ' > ' + c + ': the whole graph sits above the line y = ' + c + '.',
+        'It approaches y = ' + c + ' but never reaches it, so the range is <b>' + right2 + '</b>.'],
+      teach: 'For a·b^x + c with a > 0, the range is y > c, with y = c as the asymptote.'
+    });
+  }
+  function matchExp(rng) {
+    var a = R.pick(rng, [1, 2, 3]), b = R.pick(rng, [2, 3]);
+    var useTable = R.chance(rng, 0.5), decay = useTable ? false : R.chance(rng, 0.4);
+    var eqOf = function (aa, bb, dd) { return 'y = ' + (aa === 1 ? '' : aa + '·') + (dd ? '(1/' + bb + ')' : bb) + '^x'; };
+    var eq = eqOf(a, b, decay), xs = [0, 1, 2, 3];
+    var ys = xs.map(function (x) { return decay ? a / Math.pow(b, x) : a * Math.pow(b, x); });
+    var vis = useTable
+      ? V.table(['x', 'y'], xs.map(function (x, i) { return [x, ys[i]]; }))
+      : V.graph([{ expr: a + '*' + b + (decay ? '^(-x)' : '^x'), color: 'var(--accent)' }], { xmin: -2, xmax: 3, ymin: -1, label: 'the function' });
+    var wrongs = useTable
+      ? [eqOf(a, b, true), eqOf(a + 1, b, decay), eqOf(a, b === 2 ? 3 : 2, decay)]
+      : [eqOf(a, b, !decay), 'y = −' + eqOf(a, b, decay).slice(4), 'y = ' + a + 'x + ' + a];
+    var o = uniqueOpts(rng, eq, wrongs);
+    return I_choice('Which equation matches the ' + (useTable ? 'table' : 'graph') + '?', o, o.indexOf(eq), {
+      visual: vis,
+      explain: useTable
+        ? ['At x = 0 the table gives y = ' + a + ', so the starting value is ' + a + '.',
+          'Each step multiplies y by ' + b + ': ' + ys[1] + ' ÷ ' + ys[0] + ' = ' + b + '.',
+          'So the equation is <b>' + eq + '</b>.']
+        : [decay ? 'The curve falls as x increases, so the base is between 0 and 1.' : 'The curve rises as x increases, so the base is greater than 1.',
+          'It stays above the x-axis and crosses the y-axis at (0, ' + a + ').',
+          'Only <b>' + eq + '</b> has that direction and y-intercept.'],
+      teach: 'Match the direction (growth or decay) and the y-intercept to choose the equation.'
+    });
+  }
+  function expWord(rng) {
+    var t = R.int(rng, 0, 4);
+    if (t === 0) {
+      var a0 = R.pick(rng, [200, 300, 400, 500]), n0 = R.int(rng, 2, 3), v0 = a0 * Math.pow(2, n0);
+      return I_num('A population of ' + a0 + ' doubles each year. What is the population after ' + n0 + ' years?', v0, {
+        explain: ['Doubling means multiplying by 2 each year.', 'After ' + n0 + ' years: ' + a0 + ' × ' + new Array(n0 + 1).join('2 × ').replace(/ × $/, '') + '.', a0 + ' × ' + Math.pow(2, n0) + ' = <b>' + v0 + '</b>.'],
+        teach: 'Repeated doubling is multiplication by a power of 2.'
+      });
+    }
+    if (t === 1) {
+      var a1 = R.pick(rng, [400, 800, 1200, 1600]), n1 = R.int(rng, 1, 2), v1 = a1 / Math.pow(2, n1);
+      return I_num('A ' + a1 + ' g sample halves every hour. How many grams remain after ' + n1 + ' hour' + (n1 === 1 ? '' : 's') + '?', v1, {
+        explain: ['Halving means dividing by 2 each hour.', 'After ' + n1 + ' hour' + (n1 === 1 ? '' : 's') + ': ' + a1 + ' ÷ ' + Math.pow(2, n1) + '.', 'That leaves <b>' + v1 + '</b> g.'],
+        teach: 'Repeated halving divides by a power of 2.'
+      });
+    }
+    if (t === 2 || t === 3) {
+      var rows = t === 2
+        ? [{ a: 1000, r: 10, n: 2 }, { a: 2000, r: 10, n: 2 }, { a: 500, r: 20, n: 2 }, { a: 800, r: 25, n: 2 }, { a: 1000, r: 5, n: 1 }, { a: 400, r: 25, n: 1 }, { a: 1500, r: 20, n: 1 }]
+        : [{ a: 2000, r: 10, n: 2 }, { a: 1200, r: 25, n: 2 }, { a: 800, r: 50, n: 1 }, { a: 5000, r: 20, n: 1 }];
+      var q = rows[R.int(rng, 0, rows.length - 1)];
+      var f = t === 2 ? 1 + q.r / 100 : 1 - q.r / 100, vv = Math.round(q.a * Math.pow(f, q.n));
+      var word = t === 2 ? 'earns' : 'loses';
+      return I_num('A ' + (t === 2 ? 'savings account holds' : 'machine is worth') + ' $' + q.a + ' and ' + word + ' ' + q.r + '% each year. What is ' + (t === 2 ? 'the balance' : 'it worth') + ' after ' + q.n + ' year' + (q.n === 1 ? '' : 's') + '?', vv, {
+        explain: [t === 2 ? 'Each year the balance is multiplied by 1 + ' + q.r + '% = ' + f + '.' : 'Each year the value is multiplied by 1 − ' + q.r + '% = ' + f + '.',
+          'After ' + q.n + ' year' + (q.n === 1 ? '' : 's') + ': ' + q.a + ' × ' + f + (q.n === 1 ? '' : ' × ' + f) + '.',
+          'The result is <b>$' + vv + '</b>.'],
+        teach: 'A percent change per year is repeated multiplication by the same factor.',
+        unit: '$'
+      });
+    }
+    var a4 = R.pick(rng, [200, 400]), f4 = R.pick(rng, [1.5, 2.5]), v4 = a4 * f4 * f4;
+    return I_num('A quantity starts at ' + a4 + ' and is multiplied by ' + f4 + ' each year. What is it after 2 years?', v4, {
+      explain: ['Multiply by the factor once per year.', a4 + ' × ' + f4 + ' × ' + f4 + '.', a4 + ' × ' + (f4 * f4) + ' = <b>' + v4 + '</b>.'],
+      teach: 'A repeated multiplier grows the quantity by that power.'
+    });
+  }
+  function unitInterval(rng) {
+    var a = R.pick(rng, [1, 2, 3, 5]), b = R.pick(rng, [2, 3, 4]);
+    if (R.chance(rng, 0.5)) {
+      var ys = [0, 1, 2, 3].map(function (x) { return a * Math.pow(b, x); });
+      return I_num('The table shows y = a·b^x. By what factor does y change when x increases by 1?', b, {
+        visual: V.table(['x', 'y'], [0, 1, 2, 3].map(function (x, i) { return [x, ys[i]]; })),
+        explain: ['Divide a y-value by the one before it.',
+          ys[1] + ' ÷ ' + ys[0] + ' = ' + b + ', and ' + ys[2] + ' ÷ ' + ys[1] + ' = ' + b + '.',
+          'So the factor is <b>' + b + '</b>.'],
+        teach: 'A constant ratio between consecutive values is the unit-interval factor.'
+      });
+    }
+    var k = R.int(rng, 1, 3), f0 = a * Math.pow(b, k), f1 = f0 * b, guard = 0;
+    while (guard++ < 20 && (f0 === b || f1 === b || k === b)) { k += 1; f0 = a * Math.pow(b, k); f1 = f0 * b; }
+    return I_num('An exponential function has f(' + k + ') = ' + f0 + ' and f(' + (k + 1) + ') = ' + f1 + '. By what factor does f change over one unit?', b, {
+      explain: ['The two inputs differ by one unit.',
+        'Divide the outputs: ' + f1 + ' ÷ ' + f0 + ' = ' + b + '.',
+        'The factor is <b>' + b + '</b>.'],
+      teach: 'Over equal intervals an exponential function changes by the same factor.'
+    });
+  }
+  function quadEq(a, h, k) {
+    return 'y = ' + (a === 1 ? '' : a === -1 ? '−' : a) + '(x ' + (h > 0 ? '− ' + h : '+ ' + (-h)) + ')²' + (k > 0 ? ' + ' + k : k < 0 ? ' − ' + (-k) : '');
+  }
+  function matchQuad(rng) {
+    var a = R.chance(rng, 0.5) ? 1 : -1, h = R.pick(rng, [-2, -1, 1, 2]), k = R.pick(rng, [-2, -1, 1, 2]);
+    var eq = quadEq(a, h, k);
+    var o = uniqueOpts(rng, eq, [quadEq(-a, h, k), quadEq(a, -h, k), quadEq(a, h, -k)]);
+    return I_choice('Which equation matches the graph?', o, o.indexOf(eq), {
+      visual: V.graph([{ expr: a + '*(x-(' + h + '))^2+(' + k + ')', color: 'var(--accent)' }], { xmin: h - 4, xmax: h + 4, ymin: k - 5, ymax: k + 5, label: 'the parabola' }),
+      explain: ['The parabola opens ' + (a > 0 ? 'upward' : 'downward') + ', so a is ' + (a > 0 ? 'positive' : 'negative') + '.',
+        'Its vertex is at (' + h + ', ' + k + '), ' + (h > 0 ? 'right of' : 'left of') + ' the y-axis and ' + (k > 0 ? 'above' : 'below') + ' the x-axis.',
+        'Only <b>' + eq + '</b> has that sign and vertex.'],
+      teach: 'In y = a(x − h)² + k, the sign of a gives the opening and (h, k) is the vertex.'
+    });
+  }
+  function quadPoly(a, b, c) {
+    var s = (a === 1 ? '' : a === -1 ? '−' : a) + 'x²';
+    if (b) s += (b > 0 ? ' + ' : ' − ') + (Math.abs(b) === 1 ? '' : Math.abs(b)) + 'x';
+    if (c) s += (c > 0 ? ' + ' : ' − ') + Math.abs(c);
+    return 'y = ' + s;
+  }
+  function quadStd(a, h, k) { return quadPoly(a, -2 * a * h, a * h * h + k); }
+  function quadFact(a, r1, r2) {
+    var f = function (r) { return '(x ' + (r > 0 ? '− ' + r : '+ ' + (-r)) + ')'; };
+    return 'y = ' + (a === 1 ? '' : a === -1 ? '−' : a) + f(r1) + f(r2);
+  }
+  function writeQuad(rng, kind) {
+    if (kind === 'any') kind = R.pick(rng, ['zeros', 'vertex', 'vertexPoint', 'stdVertexPoint', 'factPoint', 'stdFactPoint', 'threePoints']);
+    var nz = function () { return R.pick(rng, [-3, -2, -1, 1, 2, 3]); };
+    var a = R.pick(rng, [1, 2, -1]), h = nz(), k = nz(), guard = 0;
+    if (kind === 'zeros' || kind === 'factPoint') {
+      var r1 = nz(), r2 = nz();
+      while (guard++ < 20 && r1 === r2) r2 = nz();
+      if (kind === 'zeros') {
+        var eq0 = quadFact(1, r1, r2);
+        var o0 = uniqueOpts(rng, eq0, [quadFact(1, -r1, -r2), quadFact(1, r1, -r2), quadFact(1, -r1, r2)]);
+        return I_choice('A quadratic function has zeros ' + r1 + ' and ' + r2 + '. Which is its equation?', o0, o0.indexOf(eq0), {
+          explain: ['A zero r gives the factor (x − r).',
+            'The zeros ' + r1 + ' and ' + r2 + ' give (x ' + (r1 > 0 ? '− ' + r1 : '+ ' + (-r1)) + ') and (x ' + (r2 > 0 ? '− ' + r2 : '+ ' + (-r2)) + ').',
+            'So the function is <b>' + eq0 + '</b>.'],
+          teach: 'Zeros r₁ and r₂ mean factors (x − r₁)(x − r₂).'
+        });
+      }
+      var d = R.pick(rng, [1, 2]), p = r1 + d;
+      while (guard++ < 20 && p === r2) { d += 1; p = r1 + d; }
+      var vp = a * (p - r1) * (p - r2);
+      var eq1 = quadFact(a, r1, r2);
+      var o1 = uniqueOpts(rng, eq1, [quadFact(-a, r1, r2), quadFact(a, -r1, -r2), quadFact(a, r1, -r2)]);
+      return I_choice('A quadratic function has x-intercepts ' + r1 + ' and ' + r2 + ' and passes through (' + p + ', ' + vp + '). Which is its equation?', o1, o1.indexOf(eq1), {
+        explain: ['The intercepts give y = a(x ' + (r1 > 0 ? '− ' + r1 : '+ ' + (-r1)) + ')(x ' + (r2 > 0 ? '− ' + r2 : '+ ' + (-r2)) + ').',
+          'Substitute (' + p + ', ' + vp + '): ' + vp + ' = a(' + (p - r1) + ')(' + (p - r2) + ') = ' + ((p - r1) * (p - r2)) + 'a, so a = ' + a + '.',
+          'So the function is <b>' + eq1 + '</b>.'],
+        teach: 'Use the intercepts for the factors, then one point for a.'
+      });
+    }
+    if (kind === 'vertexPoint') {
+      var d2 = R.pick(rng, [1, 2]), p2 = h + d2, v2 = k + a * d2 * d2;
+      var eq2 = quadEq(a, h, k);
+      var o2 = uniqueOpts(rng, eq2, [quadEq(-a, h, k), quadEq(a, -h, k), quadEq(a, h, -k)]);
+      return I_choice('A parabola has vertex (' + h + ', ' + k + ') and passes through (' + p2 + ', ' + v2 + '). Which is its equation?', o2, o2.indexOf(eq2), {
+        explain: ['Vertex form is y = a(x − h)² + k with (h, k) the vertex.',
+          'Substitute (' + p2 + ', ' + v2 + '): ' + v2 + ' = a(' + d2 + ')² + ' + k + ', so a = ' + a + '.',
+          'So the function is <b>' + eq2 + '</b>.'],
+        teach: 'Fill h and k from the vertex, then solve for a with the other point.'
+      });
+    }
+    if (kind === 'stdVertexPoint') {
+      var d3 = R.pick(rng, [1, 2]), p3 = h + d3, v3 = k + a * d3 * d3;
+      var eqS = quadStd(a, h, k);
+      var oS = uniqueOpts(rng, eqS, [quadStd(-a, h, k), quadStd(a, -h, k), quadStd(a, h, -k)]);
+      return I_choice('A parabola has vertex (' + h + ', ' + k + ') and passes through (' + p3 + ', ' + v3 + '). Which is its equation in standard form?', oS, oS.indexOf(eqS), {
+        explain: ['Start from vertex form y = a(x − h)² + k.',
+          'Substitute (' + p3 + ', ' + v3 + '): ' + v3 + ' = a(' + d3 + ')² + ' + k + ', so a = ' + a + '.',
+          'Expanding ' + quadEq(a, h, k) + ' gives <b>' + eqS + '</b>.'],
+        teach: 'Find a in vertex form, then expand to standard form.'
+      });
+    }
+    if (kind === 'stdFactPoint') {
+      var r3 = nz(), r4 = nz();
+      while (guard++ < 20 && (r3 === r4 || r3 + r4 === 0)) r4 = nz();
+      var d4 = R.pick(rng, [1, 2]), p4 = r3 + d4;
+      while (guard++ < 20 && p4 === r4) { d4 += 1; p4 = r3 + d4; }
+      var v4 = a * (p4 - r3) * (p4 - r4);
+      var eq4 = quadPoly(a, -a * (r3 + r4), a * r3 * r4);
+      var o4 = uniqueOpts(rng, eq4, [quadPoly(-a, a * (r3 + r4), -a * r3 * r4), quadPoly(a, -a * (r3 - r4), -a * r3 * r4), quadPoly(a, a * (r3 + r4), a * r3 * r4)]);
+      return I_choice('A quadratic function has x-intercepts ' + r3 + ' and ' + r4 + ' and passes through (' + p4 + ', ' + v4 + '). Which is its equation in standard form?', o4, o4.indexOf(eq4), {
+        explain: ['The intercepts give y = a(x ' + (r3 > 0 ? '− ' + r3 : '+ ' + (-r3)) + ')(x ' + (r4 > 0 ? '− ' + r4 : '+ ' + (-r4)) + ').',
+          'Substitute (' + p4 + ', ' + v4 + '): ' + v4 + ' = a(' + (p4 - r3) + ')(' + (p4 - r4) + '), so a = ' + a + '.',
+          'Expanding gives <b>' + eq4 + '</b>.'],
+        teach: 'Intercepts give the factors, a point gives a, and expanding gives standard form.'
+      });
+    }
+    if (kind === 'threePoints') {
+      var eq5 = quadEq(a, h, k);
+      var o5 = uniqueOpts(rng, eq5, [quadEq(-a, h, k), quadEq(a, -h, k), quadEq(a, h, -k)]);
+      return I_choice('A quadratic function passes through (' + (h - 1) + ', ' + (k + a) + '), (' + h + ', ' + k + ') and (' + (h + 1) + ', ' + (k + a) + '). Which is its equation?', o5, o5.indexOf(eq5), {
+        explain: ['The middle point (' + h + ', ' + k + ') is the vertex: the two others are symmetric about it.',
+          'From the vertex to (' + (h + 1) + ', ' + (k + a) + '), the rise over one unit is ' + a + ', so a = ' + a + '.',
+          'So the function is <b>' + eq5 + '</b>.'],
+        teach: 'Three symmetric points reveal the vertex and the stretch.'
+      });
+    }
+    var b0 = -2 * h, c0 = h * h + k;
+    var eq3 = quadEq(1, h, k);
+    var o3 = uniqueOpts(rng, eq3, [quadEq(1, -h, k), quadEq(1, h, -k), quadEq(-1, h, k)]);
+    return I_choice('Write ' + quadPoly(1, b0, c0) + ' in vertex form.', o3, o3.indexOf(eq3), {
+      explain: ['Half of the x-coefficient ' + b0 + ' is ' + (-h) + ', so the square is (x ' + (h > 0 ? '− ' + h : '+ ' + (-h)) + ')².',
+        'That square contributes ' + (h * h) + ', and the constant is ' + c0 + ', so the leftover is ' + k + '.',
+        'The vertex form is <b>' + eq3 + '</b>.'],
+      teach: 'Complete the square to go from standard form to vertex form.'
+    });
+  }
+  function graphQuad(rng, mode) {
+    var a = R.pick(rng, [1, -1, 2]), h = R.pick(rng, [-3, -2, -1, 1, 2, 3]), k = R.pick(rng, [-3, -2, -1, 1, 2, 3]), guard = 0;
+    while (guard++ < 20 && Math.abs(h) === Math.abs(k)) k = R.pick(rng, [-3, -2, -1, 1, 2, 3]);
+    var useV = mode === 'vertex' ? true : mode === 'standard' ? false : R.chance(rng, 0.5);
+    var eq = useV ? quadEq(a, h, k) : quadStd(a, h, k);
+    var vis = V.graph([{ expr: a + '*(x-(' + h + '))^2+(' + k + ')', color: 'var(--accent)' }], { xmin: h - 3, xmax: h + 3, ymin: k - 8, ymax: k + 8, label: 'the parabola' });
+    var t = R.int(rng, 0, 2);
+    if (t === 0) {
+      var right = '(' + h + ', ' + k + ')';
+      var o = uniqueOpts(rng, right, ['(' + (-h) + ', ' + k + ')', '(' + h + ', ' + (-k) + ')', '(' + k + ', ' + h + ')']);
+      return I_choice('The graph of ' + eq + ' is shown. What is its vertex?', o, o.indexOf(right), {
+        visual: vis,
+        explain: useV
+          ? ['In y = a(x − h)² + k the vertex is (h, k).', 'Here h = ' + h + ' and k = ' + k + '.', 'So the vertex is <b>(' + h + ', ' + k + ')</b>.']
+          : ['The x-coordinate of the vertex is −b/(2a).', 'With a = ' + a + ' and b = ' + (-2 * a * h) + ', x = ' + h + '.', 'Substituting gives y = ' + k + ', so the vertex is <b>(' + h + ', ' + k + ')</b>.'],
+        teach: 'The vertex is (h, k) in vertex form, or (−b/2a, f(−b/2a)) in standard form.'
+      });
+    }
+    if (t === 1) {
+      var right1 = 'x = ' + h;
+      var o1 = uniqueOpts(rng, right1, ['x = ' + (-h), 'x = ' + k, 'y = ' + h]);
+      return I_choice('The graph of ' + eq + ' is shown. What is its axis of symmetry?', o1, o1.indexOf(right1), {
+        visual: vis,
+        explain: ['The axis of symmetry is the vertical line through the vertex.',
+          'The vertex is (' + h + ', ' + k + '), so the line is x = ' + h + '.',
+          'The answer is <b>' + right1 + '</b>.'],
+        teach: 'Axis of symmetry: x = h = −b/(2a).'
+      });
+    }
+    var right2 = a > 0 ? 'up' : 'down';
+    var o2 = R.shuffle(rng, ['up', 'down']);
+    return I_choice('The graph of ' + eq + ' is shown. Which way does the parabola open?', o2, o2.indexOf(right2), {
+      visual: vis,
+      explain: ['The sign of the x² coefficient decides the opening.',
+        'Here a = ' + a + ', which is ' + (a > 0 ? 'positive' : 'negative') + '.',
+        'So the parabola opens <b>' + right2 + '</b>.'],
+      teach: 'a > 0 opens up; a < 0 opens down.'
+    });
+  }
+  function quadRange(rng, mode) {
+    var a = R.pick(rng, [1, -1, 2]), h = R.pick(rng, [-3, -2, -1, 1, 2, 3]), k = R.int(rng, -3, 3);
+    var eq = quadEq(a, h, k);
+    var showGraph = mode === 'graph' ? true : mode === 'eq' ? false : R.chance(rng, 0.5);
+    var vis = showGraph ? V.graph([{ expr: a + '*(x-(' + h + '))^2+(' + k + ')', color: 'var(--accent)' }], { xmin: h - 3, xmax: h + 3, ymin: k - 8, ymax: k + 8, label: 'the parabola' }) : null;
+    if (R.chance(rng, 0.5)) {
+      var right = 'all real numbers';
+      var o = uniqueOpts(rng, right, ['x ≥ ' + h, 'x ≥ 0', 'y ≥ ' + k]);
+      return I_choice('What is the domain of ' + eq + '?', o, o.indexOf(right), {
+        visual: vis,
+        explain: ['The domain is the set of allowed x-values.',
+          'A quadratic is a polynomial, and a polynomial is defined for every real x.',
+          'So the domain is <b>all real numbers</b>.'],
+        teach: 'Every quadratic function has domain all real numbers.'
+      });
+    }
+    var right2 = a > 0 ? 'y ≥ ' + k : 'y ≤ ' + k;
+    var o2 = uniqueOpts(rng, right2, a > 0 ? ['y > ' + k, 'y ≤ ' + k, 'all real numbers'] : ['y < ' + k, 'y ≥ ' + k, 'all real numbers']);
+    return I_choice('What is the range of ' + eq + '?', o2, o2.indexOf(right2), {
+      visual: vis,
+      explain: ['A square is never negative: (x ' + (h > 0 ? '− ' + h : '+ ' + (-h)) + ')² ≥ 0.',
+        a > 0 ? 'Multiplying by ' + a + ' keeps it nonnegative, and adding ' + k + ' gives y ≥ ' + k + '.' : 'Multiplying by ' + a + ' makes it nonpositive, and adding ' + k + ' gives y ≤ ' + k + '.',
+        'The vertex (' + h + ', ' + k + ') is the ' + (a > 0 ? 'lowest' : 'highest') + ' point, so the range is <b>' + right2 + '</b>.'],
+      teach: 'For y = a(x − h)² + k: if a > 0 the range is y ≥ k, if a < 0 it is y ≤ k.'
+    });
+  }
+  function polyDomainRange(rng) {
+    var deg = R.pick(rng, [1, 2, 3]), h = R.pick(rng, [-3, -2, -1, 1, 2, 3]), k = R.int(rng, -3, 3);
+    var a = R.pick(rng, [1, -1, 2]), askDomain = R.chance(rng, 0.5), eq, right, wrongs, why;
+    if (deg === 1) {
+      eq = 'y = ' + (a === 1 ? '' : a === -1 ? '−' : a) + 'x' + (k > 0 ? ' + ' + k : k < 0 ? ' − ' + (-k) : '');
+    } else if (deg === 2) {
+      eq = quadEq(a, h, k);
+    } else {
+      eq = 'y = ' + (a === 1 ? '' : a === -1 ? '−' : a) + '(x ' + (h > 0 ? '− ' + h : '+ ' + (-h)) + ')³' + (k > 0 ? ' + ' + k : k < 0 ? ' − ' + (-k) : '');
+    }
+    if (askDomain) {
+      right = 'all real numbers';
+      wrongs = ['x ≥ 0', 'x ≥ ' + h, 'y ≥ ' + k];
+      why = ['The domain is the set of allowed x-values.',
+        'A polynomial has no restrictions - no division by x and no square root - so every real x is allowed.',
+        'The domain is <b>all real numbers</b>.'];
+    } else if (deg === 2) {
+      right = a > 0 ? 'y ≥ ' + k : 'y ≤ ' + k;
+      wrongs = [a > 0 ? 'y > ' + k : 'y < ' + k, a > 0 ? 'y ≤ ' + k : 'y ≥ ' + k, 'all real numbers'];
+      why = ['A square is never negative, so ' + (a > 0 ? '' : '−') + '(x ' + (h > 0 ? '− ' + h : '+ ' + (-h)) + ')² is ' + (a > 0 ? 'at least 0' : 'at most 0') + '.',
+        'The vertex (' + h + ', ' + k + ') is the ' + (a > 0 ? 'lowest' : 'highest') + ' point.',
+        'So the range is <b>' + right + '</b>.'];
+    } else {
+      right = 'all real numbers';
+      wrongs = ['y ≥ 0', 'y ≥ ' + k, 'y > 0'];
+      why = ['The degree is ' + deg + ', which is odd.',
+        'An odd-degree polynomial runs from very negative to very positive y, so it takes every real value.',
+        'The range is <b>all real numbers</b>.'];
+    }
+    var o = uniqueOpts(rng, right, wrongs);
+    return I_choice('What is the ' + (askDomain ? 'domain' : 'range') + ' of ' + eq + '?', o, o.indexOf(right), {
+      explain: why,
+      teach: 'Polynomials always have domain all real numbers; the range depends on the degree and the leading sign.'
+    });
+  }
+  function compareLin(rng, allowGraph) {
+    var mf = R.pick(rng, [-2, 1, 2, 3]), cf = R.int(rng, -4, 5);
+    var mg = R.pick(rng, [-3, -1, 2, 4]), cg = R.int(rng, -4, 5), guard = 0;
+    while (guard++ < 20 && (mg === mf || cg === cf)) { mg = R.pick(rng, [-3, -1, 2, 4]); cg = R.int(rng, -4, 5); }
+    var useGraph = allowGraph && R.chance(rng, 0.5);
+    var vis = useGraph
+      ? V.coord({ lines: [{ m: mg, b: cg, label: 'function g' }], label: 'function g' })
+      : V.table(['x', 'y'], [0, 1, 2, 3].map(function (x) { return [x, mg * x + cg]; }));
+    var lead = 'The first function is y = ' + mf + 'x' + (cf > 0 ? ' + ' + cf : cf < 0 ? ' − ' + (-cf) : '') + '. The second function is shown in the ' + (useGraph ? 'graph' : 'table') + '. ';
+    var t = R.int(rng, 0, 2);
+    if (t === 0) {
+      var right = mf > mg ? 'the first one' : 'the second one';
+      var o = R.shuffle(rng, ['the first one', 'the second one']);
+      return I_choice(lead + 'Which has the greater rate of change?', o, o.indexOf(right), {
+        visual: vis,
+        explain: ['The first function has rate of change ' + mf + ' (the coefficient of x).',
+          'The second has rate of change ' + mg + (useGraph ? ' (its rise over one unit).' : ' (each x-step changes y by ' + mg + ').'),
+          'Since ' + (mf > mg ? mf + ' > ' + mg : mg + ' > ' + mf) + ', <b>' + right + '</b> has the greater rate.'],
+        teach: 'The rate of change of a line is its slope: the x-coefficient.'
+      });
+    }
+    if (t === 1) {
+      var k = R.int(rng, 0, 3), fv = mf * k + cf, gv = mg * k + cg;
+      while (guard++ < 20 && fv === gv) { k = R.int(rng, 0, 3); fv = mf * k + cf; gv = mg * k + cg; }
+      var right1 = fv > gv ? 'the first one' : 'the second one';
+      var o1 = R.shuffle(rng, ['the first one', 'the second one']);
+      return I_choice(lead + 'At x = ' + k + ', which has the greater value?', o1, o1.indexOf(right1), {
+        visual: vis,
+        explain: ['First function: ' + mf + '(' + k + ') ' + (cf >= 0 ? '+ ' : '− ') + Math.abs(cf) + ' = ' + fv + '.',
+          'Second function at x = ' + k + ': ' + gv + '.',
+          'So <b>' + right1 + '</b> is greater (' + Math.max(fv, gv) + ' > ' + Math.min(fv, gv) + ').'],
+        teach: 'Evaluate both functions at the same x, then compare.'
+      });
+    }
+    var right2 = cf > cg ? 'the first one' : 'the second one';
+    var o2 = R.shuffle(rng, ['the first one', 'the second one']);
+    return I_choice(lead + 'Which has the greater y-intercept?', o2, o2.indexOf(right2), {
+      visual: vis,
+      explain: ['The first function has y-intercept ' + cf + '.',
+        'The second has y-intercept ' + cg + (useGraph ? ' (where its line crosses the y-axis).' : ' (its y-value at x = 0).'),
+        'So <b>' + right2 + '</b> has the greater y-intercept.'],
+      teach: 'The y-intercept is the constant term, or y at x = 0.'
+    });
+  }
+  function describeGrowth(rng) {
+    var kind = R.pick(rng, ['linUp', 'linDown', 'expUp', 'expDown']);
+    var xs = [0, 1, 2, 3], ys = [], right, step = 0;
+    var base = R.pick(rng, [2, 3]), d = R.int(rng, 2, 5), c = R.int(rng, -4, 4), a = R.pick(rng, [1, 2, 3]);
+    if (kind === 'linUp' || kind === 'linDown') {
+      step = kind === 'linUp' ? d : -d;
+      xs.forEach(function (x) { ys.push(step * x + c); });
+      right = kind === 'linUp' ? 'adds ' + d + ' each step' : 'subtracts ' + d + ' each step';
+    } else {
+      if (kind === 'expDown') a = Math.pow(base, 3);
+      xs.forEach(function (x) { ys.push(kind === 'expUp' ? a * Math.pow(base, x) : a / Math.pow(base, x)); });
+      right = kind === 'expUp' ? 'multiplies by ' + base + ' each step' : 'divides by ' + base + ' each step';
+    }
+    var wrongs = [
+      kind === 'linUp' || kind === 'linDown' ? 'multiplies by ' + d + ' each step' : 'adds ' + base + ' each step',
+      kind === 'linUp' ? 'adds ' + (d + 1) + ' each step' : kind === 'linDown' ? 'subtracts ' + (d + 1) + ' each step' : kind === 'expUp' ? 'multiplies by ' + (base + 1) + ' each step' : 'divides by ' + (base + 1) + ' each step',
+      kind === 'linUp' ? 'subtracts ' + d + ' each step' : kind === 'linDown' ? 'adds ' + d + ' each step' : kind === 'expUp' ? 'divides by ' + base + ' each step' : 'multiplies by ' + base + ' each step'
+    ];
+    var o = uniqueOpts(rng, right, wrongs);
+    return I_choice('The table shows a function. Describe how y changes when x increases by 1.', o, o.indexOf(right), {
+      visual: V.table(['x', 'y'], xs.map(function (x, i) { return [x, ys[i]]; })),
+      explain: ['Look at the y-values in order: ' + ys.join(', ') + '.',
+        kind === 'linUp' || kind === 'linDown' ? 'The difference is always ' + step + '.' : 'The ratio is always ' + (kind === 'expUp' ? base : '1/' + base) + '.',
+        'So the rule <b>' + right + '</b>.'],
+      teach: 'A constant difference means adding or subtracting; a constant ratio means multiplying or dividing.'
+    });
+  }
+  function linEq(m, c) { return 'y = ' + m + 'x' + (c > 0 ? ' + ' + c : c < 0 ? ' − ' + (-c) : ''); }
+  function writeFromTable(rng, kinds, allowGraph) {
+    if (allowGraph && R.chance(rng, 0.4)) return matchExp(rng);
+    var kind = R.pick(rng, kinds), xs = [0, 1, 2, 3], ys = [], right, m = 2, c = 1, a = 1, b = 2, qb = 0, qc = 0;
+    if (kind === 'linear') {
+      m = R.pick(rng, [2, 3, -2]); c = R.int(rng, -5, 5);
+      xs.forEach(function (x) { ys.push(m * x + c); });
+      right = linEq(m, c);
+    } else if (kind === 'exponential') {
+      a = R.pick(rng, [1, 2, 3]); b = R.pick(rng, [2, 3]);
+      xs.forEach(function (x) { ys.push(a * Math.pow(b, x)); });
+      right = 'y = ' + (a === 1 ? '' : a + '·') + b + '^x';
+    } else {
+      qb = R.pick(rng, [-2, 0, 2]); qc = R.int(rng, -3, 3);
+      xs.forEach(function (x) { ys.push(x * x + qb * x + qc); });
+      right = quadPoly(1, qb, qc);
+    }
+    var cand = [linEq(R.pick(rng, [2, 4]), R.int(rng, 1, 4)), 'y = ' + R.pick(rng, [2, 3]) + '^x',
+      quadPoly(1, R.pick(rng, [-1, 1, 3]), R.int(rng, -2, 2)),
+      kind === 'exponential' ? 'y = ' + (a === 1 ? 2 : a) + '·' + b + '^x' : kind === 'linear' ? linEq(m + 1, c) : quadPoly(1, qb + 1, qc)];
+    var wrongs = cand.filter(function (w) {
+      return xs.every(function (x, i) { return evalExpr(w.replace(/^y = /, ''), { x: x }) !== ys[i]; });
+    });
+    var o = uniqueOpts(rng, right, wrongs);
+    return I_choice('Which function matches the table?', o, o.indexOf(right), {
+      visual: V.table(['x', 'y'], xs.map(function (x, i) { return [x, ys[i]]; })),
+      explain: ['Compare how y changes when x goes up by 1.',
+        kind === 'linear' ? 'The differences are constant (' + m + '), so the rule is linear.'
+          : kind === 'exponential' ? 'The ratios are constant (' + b + '), so the rule is exponential.'
+            : 'The differences change steadily (constant second difference), so the rule is quadratic.',
+        'Only <b>' + right + '</b> matches the table.'],
+      teach: 'A constant difference is linear, a constant ratio is exponential, and a constant second difference is quadratic.'
+    });
+  }
+  function quadWord(rng) {
+    var t = R.int(rng, 0, 2), guard = 0;
+    if (t === 0) {
+      var w = R.int(rng, 2, 9), d = R.int(rng, 1, 5), A = w * (w + d);
+      while (guard++ < 20 && (w === d || [A, d].indexOf(w) >= 0)) { w = R.int(rng, 2, 9); A = w * (w + d); }
+      return I_num('A rectangle has area ' + A + ' and its length is ' + d + ' more than its width. What is its width?', w, {
+        explain: ['Let the width be w; then the length is w + ' + d + '.',
+          'The area gives w(w + ' + d + ') = ' + A + ', that is w² + ' + d + 'w − ' + A + ' = 0.',
+          'Factoring: (w − ' + w + ')(w + ' + (w + d) + ') = 0, so the width is <b>' + w + '</b>.'],
+        teach: 'Area problems become quadratics: width × length = area.'
+      });
+    }
+    if (t === 1) {
+      var T = R.int(rng, 3, 8), s = R.int(rng, 2, 4);
+      while (guard++ < 20 && T <= s) T = R.int(rng, 3, 8);
+      var v = T - s, h0 = T * s;
+      return I_num('A ball is thrown so that its height after t seconds is h = −t² + ' + (v === 1 ? '' : v) + 't + ' + h0 + '. When does it hit the ground?', T, {
+        explain: ['It hits the ground when h = 0.',
+          '−t² + ' + (v === 1 ? '' : v) + 't + ' + h0 + ' = 0 becomes t² − ' + (v === 1 ? '' : v) + 't − ' + h0 + ' = 0.',
+          'Factoring: (t − ' + T + ')(t + ' + s + ') = 0, so t = <b>' + T + '</b> seconds (the negative time is discarded).'],
+        teach: 'Set the height to zero and solve; a negative time is discarded.'
+      });
+    }
+    var n = R.int(rng, 2, 12), P = n * (n + 1);
+    return I_num('Two consecutive positive integers have a product of ' + P + '. What is the smaller one?', n, {
+      explain: ['Let the smaller be n; the next is n + 1.',
+        'n(n + 1) = ' + P + ' gives n² + n − ' + P + ' = 0.',
+        'Factoring: (n − ' + n + ')(n + ' + (n + 1) + ') = 0, so n = <b>' + n + '</b>.'],
+      teach: 'Consecutive integers are n and n + 1.'
+    });
+  }
+  function quadTable(rng) {
+    var a = R.pick(rng, [1, -1, 2]), b = R.int(rng, -3, 3), c = R.int(rng, -4, 4);
+    var xs = [-2, -1, 0, 1, 2], ys = xs.map(function (x) { return a * x * x + b * x + c; });
+    var hide = R.int(rng, 0, 4), guard = 0;
+    while (guard++ < 20 && ys.indexOf(ys[hide]) !== hide) hide = R.int(rng, 0, 4);
+    var xv = xs[hide], ans = ys[hide];
+    var right = String(ans);
+    var o = uniqueOpts(rng, right, [String(a * xv * xv - b * xv + c), String(a * xv * xv + b * xv - c), String(ys[hide === 0 ? 1 : hide - 1]), String(a * xv * xv + b * xv)]);
+    return I_choice('The table shows y = ' + quadPoly(a, b, c).slice(4) + '. What is y when x = ' + xv + '?', o, o.indexOf(right), {
+      visual: V.table(['x', 'y'], xs.map(function (x, i) { return [x, i === hide ? '?' : ys[i]]; })),
+      explain: ['Substitute x = ' + xv + ' into the rule.',
+        'x² = ' + (xv * xv) + ', so ' + (a === 1 ? '' : a) + 'x² = ' + (a * xv * xv) + (b ? '; ' + b + 'x = ' + (b * xv) : '') + '.',
+        'Then ' + (a * xv * xv) + (b ? (b * xv >= 0 ? ' + ' : ' − ') + Math.abs(b * xv) : '') + (c >= 0 ? ' + ' : ' − ') + Math.abs(c) + ' = ' + ans + '.'],
+      teach: 'Evaluate a quadratic by substituting x, squaring first, then adding the rest.'
+    });
+  }
+  function quadFormula(rng) {
+    var t = R.int(rng, 0, 2), guard = 0, b, c, D, eq, r1, r2;
+    if (t < 2) {
+      do {
+        b = R.int(rng, -7, 7); c = R.int(rng, -6, 9); D = b * b - 4 * c;
+      } while (guard++ < 60 && ((D < 0 && t === 0) || [Math.abs(b), Math.abs(c)].indexOf(t === 0 ? D : (D > 0 ? 2 : D === 0 ? 1 : 0)) >= 0));
+      if (t === 0 && D < 0) { c = Math.floor(b * b / 4); D = b * b - 4 * c; }
+      eq = quadPoly(1, b, c).slice(4);
+      if (t === 0) {
+        return I_num('What is the discriminant of ' + eq + ' = 0?', D, {
+          explain: ['The discriminant is D = b² − 4ac.', 'Here a = 1, b = ' + b + ', c = ' + c + ': D = (' + b + ')² − 4(1)(' + c + ') = ' + D + '.', 'So <b>D = ' + D + '</b>.'],
+          teach: 'D = b² − 4ac decides how many real solutions a quadratic has.'
+        });
+      }
+      var count = D > 0 ? 2 : D === 0 ? 1 : 0;
+      return I_num('How many real solutions does ' + eq + ' = 0 have?', count, {
+        explain: ['The discriminant is D = b² − 4ac = (' + b + ')² − 4(1)(' + c + ') = ' + D + '.',
+          D > 0 ? 'A positive discriminant gives two real solutions.' : D === 0 ? 'A zero discriminant gives exactly one real solution.' : 'A negative discriminant gives no real solutions.',
+          'So the answer is <b>' + count + '</b>.'],
+        teach: 'D > 0: two; D = 0: one; D < 0: none.'
+      });
+    }
+    do {
+      r1 = R.int(rng, -6, 6); r2 = R.int(rng, -6, 6);
+      b = -(r1 + r2); c = r1 * r2; D = b * b - 4 * c;
+    } while (guard++ < 50 && (r1 === r2 || Math.abs(r1) === Math.abs(r2) || r1 === 0 || r2 === 0));
+    eq = quadPoly(1, b, c).slice(4);
+    var lo = Math.min(r1, r2), hi = Math.max(r1, r2);
+    var right = 'x = ' + lo + ' or x = ' + hi;
+    var o = uniqueOpts(rng, right, ['x = ' + (-lo) + ' or x = ' + (-hi), 'x = ' + lo + ' or x = ' + (-hi), 'x = ' + (lo + hi) + ' or x = ' + (lo * hi)]);
+    return I_choice('Solve ' + eq + ' = 0 using the quadratic formula.', o, o.indexOf(right), {
+      explain: ['Here a = 1, b = ' + b + ', c = ' + c + ', so D = b² − 4ac = ' + D + '.',
+        '√D = ' + Math.sqrt(D) + ', so x = (−b ± √D)/2 = (' + (-b) + ' ± ' + Math.sqrt(D) + ')/2.',
+        'The solutions are <b>' + right + '</b>.'],
+      teach: 'x = (−b ± √(b² − 4ac)) / (2a).'
+    });
+  }
+  function quadIneq(rng, graphMode) {
+    var r1 = R.int(rng, -5, 2), r2 = r1 + R.int(rng, 1, 4);
+    var op = R.pick(rng, ['<', '>', '≤', '≥']);
+    var eq = quadPoly(1, -(r1 + r2), r1 * r2).slice(4);
+    var between = op === '<' || op === '≤', closed = op === '≤' || op === '≥';
+    var right = between
+      ? r1 + (closed ? ' ≤ x ≤ ' : ' < x < ') + r2
+      : 'x ' + (closed ? '≤ ' : '< ') + r1 + ' or x ' + (closed ? '≥ ' : '> ') + r2;
+    var wrongs = between
+      ? [r1 + (closed ? ' < x < ' : ' ≤ x ≤ ') + r2, 'x < ' + r1 + ' or x > ' + r2, 'x < ' + r2]
+      : [r1 + (closed ? ' ≤ x ≤ ' : ' < x < ') + r2, 'x ' + (closed ? '< ' : '≤ ') + r1 + ' and x ' + (closed ? '> ' : '≥ ') + r2, 'x > ' + r1];
+    var o = uniqueOpts(rng, right, wrongs);
+    var vis = graphMode ? V.graph([{ expr: '(x-(' + r1 + '))*(x-(' + r2 + '))', color: 'var(--accent)' }], { xmin: r1 - 2, xmax: r2 + 2, ymin: -8, ymax: 8, label: 'the parabola' }) : null;
+    return I_choice((graphMode ? 'The graph of y = ' + eq + ' is shown. ' : '') + 'Solve the quadratic inequality ' + eq + ' ' + op + ' 0.', o, o.indexOf(right), {
+      visual: vis,
+      explain: ['Factor: ' + eq + ' = (x ' + (r1 > 0 ? '− ' + r1 : '+ ' + (-r1)) + ')(x ' + (r2 > 0 ? '− ' + r2 : '+ ' + (-r2)) + ').',
+        'The parabola opens upward and crosses the x-axis at ' + r1 + ' and ' + r2 + ': it is below the axis between them and above outside.',
+        'So ' + eq + ' ' + op + ' 0 gives <b>' + right + '</b>.'],
+      teach: 'A positive quadratic is negative between its roots and positive outside them.'
+    });
+  }
+  function unitIntervalLin(rng) {
+    var m = R.pick(rng, [2, 3, 4, -2, -3]), c = R.int(rng, -5, 5);
+    var right = String(m), o = uniqueOpts(rng, right, [String(-m), String(c), String(m + c), String(m + 1), String(m - 1)]);
+    if (R.chance(rng, 0.5)) {
+      var ys = [0, 1, 2, 3].map(function (x) { return m * x + c; });
+      return I_choice('The table shows a linear function. By how much does y change when x increases by 1?', o, o.indexOf(right), {
+        visual: V.table(['x', 'y'], [0, 1, 2, 3].map(function (x, i) { return [x, ys[i]]; })),
+        explain: ['Subtract consecutive y-values.', ys[1] + ' − ' + ys[0] + ' = ' + m + ', and ' + ys[2] + ' − ' + ys[1] + ' = ' + m + '.', 'The change is <b>' + m + '</b> per unit.'],
+        teach: 'In a linear table the difference of consecutive y-values is constant.'
+      });
+    }
+    var x1 = R.int(rng, 0, 3), x2 = x1 + R.int(rng, 1, 3), y1 = m * x1 + c, y2 = m * x2 + c, guard = 0;
+    while (guard++ < 20 && [x1, x2, y1, y2].indexOf(m) >= 0) { x1 += 1; x2 = x1 + 2; y1 = m * x1 + c; y2 = m * x2 + c; }
+    return I_choice('A linear function passes through (' + x1 + ', ' + y1 + ') and (' + x2 + ', ' + y2 + '). What is its rate of change?', o, o.indexOf(right), {
+      explain: ['Rate of change = (y₂ − y₁)/(x₂ − x₁).', '(' + y2 + ' − ' + y1 + ')/(' + x2 + ' − ' + x1 + ') = ' + (y2 - y1) + '/' + (x2 - x1) + '.', 'That simplifies to <b>' + m + '</b>.'],
+      teach: 'Slope is the change in y over the change in x.'
+    });
+  }
+  function logGraph(rng) {
+    var b = R.pick(rng, [2, 3]), h = R.pick(rng, [-3, -2, -1, 1, 2, 3]), k = R.pick(rng, [-2, -1, 1, 2]);
+    var inner = 'x ' + (h > 0 ? '− ' + h : '+ ' + (-h));
+    var eq = 'y = log_' + b + '(' + inner + ')' + (k > 0 ? ' + ' + k : ' − ' + (-k));
+    var vis = V.graph([{ expr: 'ln(x-(' + h + '))/ln(' + b + ')+(' + k + ')', color: 'var(--accent)' }], { xmin: h - 2, xmax: h + 8, ymin: k - 3, ymax: k + 4, label: 'the function' });
+    var t = R.int(rng, 0, 2);
+    if (t === 0) {
+      var right = 'x > ' + h;
+      var o = uniqueOpts(rng, right, ['x > 0', 'x ≥ ' + h, 'all real numbers']);
+      return I_choice('What is the domain of ' + eq + '?', o, o.indexOf(right), {
+        visual: vis,
+        explain: ['The input of a logarithm must be positive.', inner + ' > 0, so x > ' + h + '.', 'The graph only exists to the right of the asymptote: <b>' + right + '</b>.'],
+        teach: 'log(u) needs u > 0, so the domain of log(x − h) is x > h.'
+      });
+    }
+    if (t === 1) {
+      var right1 = 'x = ' + h;
+      var o1 = uniqueOpts(rng, right1, ['x = 0', 'y = ' + k, 'x = ' + (-h)]);
+      return I_choice('What is the vertical asymptote of ' + eq + '?', o1, o1.indexOf(right1), {
+        visual: vis,
+        explain: ['The logarithm is undefined when its input is 0: ' + inner + ' = 0 at x = ' + h + '.', 'As x approaches ' + h + ' from the right, the logarithm drops without bound.', 'So the vertical asymptote is <b>' + right1 + '</b>.'],
+        teach: 'The vertical asymptote of log(x − h) is x = h.'
+      });
+    }
+    var p = R.int(rng, 1, 2), xv = h + Math.pow(b, p), yv = p + k;
+    var right2 = String(yv);
+    var o2 = uniqueOpts(rng, right2, [String(p), String(k), String(p - k)]);
+    return I_choice('The graph of ' + eq + ' is shown. What is y when x = ' + xv + '?', o2, o2.indexOf(right2), {
+      visual: vis,
+      explain: ['Substitute: y = log_' + b + '(' + xv + ' ' + (h > 0 ? '− ' + h : '+ ' + (-h)) + ')' + (k > 0 ? ' + ' + k : ' − ' + (-k)) + '.',
+        'x = ' + xv + ' makes the input ' + Math.pow(b, p) + ', and log_' + b + '(' + Math.pow(b, p) + ') = ' + p + '.',
+        'So y = ' + p + (k > 0 ? ' + ' + k : ' − ' + (-k)) + ' = <b>' + yv + '</b>.'],
+      teach: 'Evaluate the logarithm by writing the input as a power of the base.'
+    });
+  }
+  function compareGrowth(rng, three) {
+    var m = R.pick(rng, [2, 3, 5]), c = R.int(rng, 1, 9), a = R.pick(rng, [2, 3]), b = R.pick(rng, [2, 3]);
+    var lin = 'y = ' + m + 'x + ' + c, exp = 'y = ' + a + '·' + b + '^x', quad = 'y = x²';
+    var fns = three ? [lin, exp, quad] : [lin, exp];
+    if (R.chance(rng, 0.5)) {
+      var o = R.shuffle(rng, fns.slice());
+      return I_choice('As x becomes very large, which of these functions grows fastest?', o, o.indexOf(exp), {
+        explain: ['A linear function adds the same amount each step; an exponential multiplies by the same factor.',
+          'The exponential ' + exp + ' eventually overtakes any polynomial.',
+          'So the fastest-growing one is <b>' + exp + '</b>.'],
+        teach: 'For large x, exponential growth beats quadratic, and quadratic beats linear.'
+      });
+    }
+    var x = R.pick(rng, [2, 3, 4, 5]), vals = [], guard = 0;
+    var value = function (i) { return i === 0 ? m * x + c : i === 1 ? a * Math.pow(b, x) : x * x; };
+    while (guard++ < 20) {
+      vals = fns.map(function (f, i) { return value(i); });
+      if (vals.filter(function (v, i) { return vals.indexOf(v) === i; }).length === vals.length) break;
+      x += 1;
+    }
+    var best = 0;
+    vals.forEach(function (v, i) { if (v > vals[best]) best = i; });
+    var o2 = R.shuffle(rng, fns.slice());
+    return I_choice('At x = ' + x + ', which of these functions has the greatest value?', o2, o2.indexOf(fns[best]), {
+      explain: fns.map(function (f, i) { return f + ' gives ' + vals[i] + '.'; }).concat(['The greatest is <b>' + fns[best] + '</b> at ' + vals[best] + '.']),
+      teach: 'Compare by evaluating every function at the same x.'
+    });
+  }
+  function quadChars(rng, mode) {
+    var a = R.pick(rng, [1, -1, 2]), h = R.pick(rng, [-3, -2, -1, 1, 2, 3]), k = R.pick(rng, [-3, -2, -1, 1, 2, 3]), guard = 0;
+    while (guard++ < 20 && Math.abs(h) === Math.abs(k)) k = R.pick(rng, [-3, -2, -1, 1, 2, 3]);
+    var t = R.int(rng, 0, 3);
+    var yint = a * h * h + k;
+    while (t === 1 && guard++ < 40 && [a, Math.abs(h), Math.abs(k)].indexOf(yint) >= 0) { k = R.pick(rng, [-3, -2, -1, 1, 2, 3]); yint = a * h * h + k; }
+    var eq = quadEq(a, h, k);
+    var showGraph = mode === 'graph' ? true : mode === 'eq' ? false : R.chance(rng, 0.5);
+    var vis = showGraph ? V.graph([{ expr: a + '*(x-(' + h + '))^2+(' + k + ')', color: 'var(--accent)' }], { xmin: h - 3, xmax: h + 3, ymin: k - 8, ymax: k + 8, label: 'the parabola' }) : null;
+    if (t === 0) {
+      var right = '(' + h + ', ' + k + ')';
+      var o = uniqueOpts(rng, right, ['(' + (-h) + ', ' + k + ')', '(' + h + ', ' + (-k) + ')', '(' + k + ', ' + h + ')']);
+      return I_choice('What is the vertex of ' + eq + '?', o, o.indexOf(right), {
+        visual: vis,
+        explain: ['In y = a(x − h)² + k the vertex is (h, k).', 'Here h = ' + h + ' and k = ' + k + '.', 'So the vertex is <b>(' + h + ', ' + k + ')</b>.'],
+        teach: 'Vertex form shows the vertex directly as (h, k).'
+      });
+    }
+    if (t === 1) {
+      var right1 = String(yint);
+      var o1 = uniqueOpts(rng, right1, [String(k), String(a * h * h - k), String(a * h + k)]);
+      return I_choice('What is the y-intercept of ' + eq + '?', o1, o1.indexOf(right1), {
+        visual: vis,
+        explain: ['The y-intercept is the value at x = 0.',
+          'y = ' + a + '(0 ' + (h > 0 ? '− ' + h : '+ ' + (-h)) + ')² ' + (k > 0 ? '+ ' + k : '− ' + (-k)) + ' = ' + a + '·' + (h * h) + ' ' + (k > 0 ? '+ ' + k : '− ' + (-k)) + '.',
+          'So the y-intercept is <b>' + yint + '</b>.'],
+        teach: 'Substitute x = 0 to find where the graph crosses the y-axis.'
+      });
+    }
+    if (t === 2) {
+      var word = a > 0 ? 'minimum' : 'maximum', other = a > 0 ? 'maximum' : 'minimum';
+      var right2 = word + ' ' + k;
+      var o2 = uniqueOpts(rng, right2, [other + ' ' + k, word + ' ' + (-k), word + ' ' + (k + 1)]);
+      return I_choice('Does ' + eq + ' have a maximum or a minimum, and what is its value?', o2, o2.indexOf(right2), {
+        visual: vis,
+        explain: ['The vertex (' + h + ', ' + k + ') is the ' + (a > 0 ? 'lowest' : 'highest') + ' point because a = ' + a + ' is ' + (a > 0 ? 'positive' : 'negative') + '.',
+          'The value there is y = ' + k + '.',
+          'So the function has a <b>' + right2 + '</b>.'],
+        teach: 'a > 0 gives a minimum at the vertex; a < 0 gives a maximum.'
+      });
+    }
+    var right3 = a > 0 ? 'up' : 'down';
+    var o3 = R.shuffle(rng, ['up', 'down']);
+    return I_choice('Which way does the graph of ' + eq + ' open?', o3, o3.indexOf(right3), {
+      visual: vis,
+      explain: ['The sign of the x² coefficient decides.', 'Here a = ' + a + ', which is ' + (a > 0 ? 'positive' : 'negative') + '.', 'So the parabola opens <b>' + right3 + '</b>.'],
+      teach: 'a > 0 opens up; a < 0 opens down.'
+    });
+  }
+  var WRITE_QUAD = {
+    'a1-write_a_quadratic_function_from_its_zeros': 'zeros', 'a2-write_a_quadratic_function_from_its_zeros': 'zeros',
+    'a1-write_a_quadratic_function_in_vertex_form': 'vertex', 'a2-write_a_quadratic_function_in_vertex_form': 'vertex',
+    'a1-write_a_quadratic_function_in_vertex_form_from_its_vertex_and_another_point': 'vertexPoint',
+    'a1-write_a_quadratic_function_in_standard_form_from_its_vertex_and_another_point': 'stdVertexPoint',
+    'a2-write_a_quadratic_function_in_standard_form_from_its_vertex_and_another_point': 'stdVertexPoint',
+    'a1-write_a_quadratic_function_in_factored_form_from_its_x_intercepts_and_another_point': 'factPoint',
+    'a2-write_a_quadratic_function_in_factored_form_from_its_x_intercepts_and_another_point': 'factPoint',
+    'a1-write_a_quadratic_function_in_standard_form_from_its_x_intercepts_and_another_point': 'stdFactPoint',
+    'a2-write_a_quadratic_function_in_standard_form_from_its_x_intercepts_and_another_point': 'stdFactPoint',
+    'a2-write_a_quadratic_function_from_three_points': 'threePoints',
+    'a2-write_a_quadratic_function_mixed_review': 'any'
+  };
   (typeof SKILLS !== 'undefined' && SKILLS || []).forEach(function (sk) {
     if (sk.id === 'a1-checkpoint_graph_and_analyze_functions') G(sk.id, linAnalysis);
+    if (sk.id === 'a2-domain_and_range_of_polynomial_functions' || sk.id === 'pc-domain_and_range_of_polynomials') G(sk.id, polyDomainRange);
+    if (/^(g8-compare_linear_functions_tables_graphs_and_equations|g8-checkpoint_compare_linear_functions|a1-compare_linear_functions_graphs_and_equations|a1-compare_linear_functions_tables_graphs_and_equations)$/.test(sk.id)) G(sk.id, function (rng) { return compareLin(rng, true); });
+    if (sk.id === 'a2-graph_logarithmic_functions') G(sk.id, logGraph);
+    if (sk.id === 'a1-solve_a_quadratic_equation_using_the_quadratic_formula' || sk.id === 'a2-solve_a_quadratic_equation_using_the_quadratic_formula' || sk.id === 'pc-solve_a_quadratic_equation_using_the_quadratic_formula') G(sk.id, quadFormula);
+    if (sk.id === 'a1-complete_a_function_table_quadratic_functions' || sk.id === 'a2-complete_a_function_table_quadratic_functions') G(sk.id, quadTable);
+    if (sk.id === 'a1-solve_quadratic_equations_word_problems' || sk.id === 'a2-solve_quadratic_equations_word_problems' || sk.id === 'pc-solve_quadratic_equations_word_problems') G(sk.id, quadWord);
+    if (/^(a1|a2|pc)-describe_linear_and_exponential_growth_and_decay$/.test(sk.id)) G(sk.id, describeGrowth);
+    if (sk.id === 'a1-write_exponential_functions_from_tables_and_graphs') G(sk.id, function (rng) { return writeFromTable(rng, ['exponential'], true); });
+    if (sk.id === 'a1-write_linear_and_exponential_functions_from_tables') G(sk.id, function (rng) { return writeFromTable(rng, ['linear', 'exponential'], false); });
+    if (sk.id === 'a1-write_linear_quadratic_and_exponential_functions_from_tables') G(sk.id, function (rng) { return writeFromTable(rng, ['linear', 'exponential', 'quadratic'], false); });
+    if (sk.id === 'a2-solve_quadratic_inequalities' || sk.id === 'pc-solve_quadratic_inequalities') G(sk.id, function (rng) { return quadIneq(rng, false); });
+    if (sk.id === 'a2-graph_solutions_to_quadratic_inequalities' || sk.id === 'pc-graph_solutions_to_quadratic_inequalities') G(sk.id, function (rng) { return quadIneq(rng, true); });
+    if (sk.id === 'a1-linear_functions_over_unit_intervals' || sk.id === 'a2-linear_functions_over_unit_intervals') G(sk.id, unitIntervalLin);
+    if (sk.id === 'a1-compare_linear_and_exponential_growth') G(sk.id, function (rng) { return compareGrowth(rng, false); });
+    if (sk.id === 'a1-compare_linear_exponential_and_quadratic_growth') G(sk.id, function (rng) { return compareGrowth(rng, true); });
+    if (WRITE_QUAD[sk.id]) G(sk.id, function (rng) { return writeQuad(rng, WRITE_QUAD[sk.id]); });
+    if (sk.id === 'a1-domain_and_range_of_quadratic_functions_graphs') G(sk.id, function (rng) { return quadRange(rng, 'graph'); });
+    if (sk.id === 'a1-domain_and_range_of_quadratic_functions_equations') G(sk.id, function (rng) { return quadRange(rng, 'eq'); });
+    if (sk.id === 'a2-domain_and_range_of_quadratic_functions_graphs') G(sk.id, function (rng) { return quadRange(rng, 'graph'); });
+    if (sk.id === 'a2-domain_and_range_of_quadratic_functions_equations') G(sk.id, function (rng) { return quadRange(rng, 'eq'); });
+    if (sk.id === 'a1-characteristics_of_quadratic_functions_graphs') G(sk.id, function (rng) { return quadChars(rng, 'graph'); });
+    if (sk.id === 'a1-characteristics_of_quadratic_functions_equations') G(sk.id, function (rng) { return quadChars(rng, 'eq'); });
+    if (sk.id === 'a2-characteristics_of_quadratic_functions_graphs') G(sk.id, function (rng) { return quadChars(rng, 'graph'); });
+    if (sk.id === 'a2-characteristics_of_quadratic_functions_equations') G(sk.id, function (rng) { return quadChars(rng, 'eq'); });
+    if (sk.id === 'pc-characteristics_of_quadratic_functions') G(sk.id, function (rng) { return quadChars(rng, 'any'); });
+    if (sk.id === 'a1-graph_quadratic_functions_in_vertex_form') G(sk.id, function (rng) { return graphQuad(rng, 'vertex'); });
+    if (sk.id === 'a1-graph_quadratic_functions_in_standard_form') G(sk.id, function (rng) { return graphQuad(rng, 'standard'); });
+    if (sk.id === 'a2-graph_a_quadratic_function' || sk.id === 'pc-graph_a_quadratic_function') G(sk.id, function (rng) { return graphQuad(rng, 'any'); });
+    if (sk.id === 'a1-match_quadratic_functions_and_graphs' || sk.id === 'a2-match_quadratic_functions_and_graphs' || sk.id === 'pc-match_quadratic_functions_and_graphs') G(sk.id, matchQuad);
+    if (sk.id === 'a1-exponential_functions_over_unit_intervals' || sk.id === 'a2-exponential_functions_over_unit_intervals') G(sk.id, unitInterval);
+    if (sk.id === 'a1-exponential_growth_and_decay_word_problems' || sk.id === 'a2-exponential_growth_and_decay_word_problems') G(sk.id, expWord);
+    if (/^(a1-match_exponential_functions_and_graphs_i|a1-match_exponential_functions_and_graphs_ii|a2-match_exponential_functions_and_graphs|pc-match_exponential_functions_and_graphs)$/.test(sk.id)) G(sk.id, matchExp);
+    if (sk.id === 'a1-exponential_growth_and_decay' || sk.id === 'a2-exponential_growth_and_decay') G(sk.id, expGrowth);
+    if (sk.id === 'a1-write_exponential_functions_word_problems' || sk.id === 'a2-write_exponential_functions_word_problems') G(sk.id, expGrowth);
+    if (sk.id === 'a1-domain_and_range_of_exponential_functions_graphs') G(sk.id, function (rng) { return expDomainRange(rng, 'graph'); });
+    if (sk.id === 'a1-domain_and_range_of_exponential_functions_equations') G(sk.id, function (rng) { return expDomainRange(rng, 'eq'); });
+    if (sk.id === 'a2-domain_and_range_of_exponential_functions' || sk.id === 'pc-domain_and_range_of_exponential_functions') G(sk.id, function (rng) { return expDomainRange(rng, 'any'); });
+    if (sk.id === 'a1-graph_exponential_functions' || sk.id === 'a2-graph_exponential_functions') G(sk.id, expFacts);
+    if (sk.id === 'a1-identify_linear_and_exponential_functions_from_graphs') G(sk.id, function (rng, lvl) { return linOrExp(rng, 'graph'); });
+    if (sk.id === 'a1-identify_linear_and_exponential_functions_from_tables') G(sk.id, function (rng, lvl) { return linOrExp(rng, 'table'); });
+    if (sk.id === 'a2-identify_linear_and_exponential_functions' || sk.id === 'pc-identify_linear_and_exponential_functions') G(sk.id, function (rng, lvl) { return linOrExp(rng, 'any'); });
   });
 })();
 
@@ -173769,7 +174889,28 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
       teach: 'Decimal places add when you multiply: one + one = two.', b: 0.15
     });
   }
+  function opts4(rng, right, wrongs) {
+    var o = [right];
+    wrongs.forEach(function (w) { if (w !== right && o.indexOf(w) < 0) o.push(w); });
+    var pad = ['none of these', 'not enough information', 'cannot be determined'];
+    for (var i = 0; o.length < 4; i++) o.push(pad[i % 3]);
+    return R.shuffle(rng, o.slice(0, 4));
+  }
+  function sciAddSub(rng) {
+    var A = R.int(rng, 12, 45), B = R.int(rng, 2, 9), e = R.int(rng, 3, 5), S = A + B, sub = R.chance(rng, 0.5);
+    var first = sub ? S / 10 : A / 10, ansMant = sub ? A / 10 : S / 10;
+    var right = nfmt(ansMant) + ' × 10^' + e;
+    var o = opts4(rng, right, [nfmt(sub ? first - B : first + B) + ' × 10^' + e, nfmt(ansMant) + ' × 10^' + (e + 1), nfmt(ansMant + 1) + ' × 10^' + e]);
+    return I_choice('(' + nfmt(first) + ' × 10^' + e + ') ' + (sub ? '−' : '+') + ' (' + B + ' × 10^' + (e - 1) + ') = ?', o, o.indexOf(right), {
+      explain: ['Write both numbers with the same power of ten: ' + B + ' × 10^' + (e - 1) + ' = ' + nfmt(B / 10) + ' × 10^' + e + '.',
+        'Now ' + (sub ? 'subtract' : 'add') + ' the mantissas: ' + nfmt(first) + ' ' + (sub ? '−' : '+') + ' ' + nfmt(B / 10) + ' = ' + nfmt(ansMant) + '.',
+        'So the answer is ' + right + '.'],
+      teach: 'Align the powers of ten before adding or subtracting mantissas.', b: 0.3
+    });
+  }
   var MAP = {
+    'g8-add_and_subtract_numbers_written_in_scientific_notation': sciAddSub,
+    'a1-add_and_subtract_numbers_written_in_scientific_notation': sciAddSub,
     'g5-use_properties_to_add_three_decimals': decAdd3,
     'g5-add_and_subtract_decimal_numbers': decAddSub,
     'g5-multiply_decimals_less_than_one_using_grids': decMulFrac
@@ -176074,14 +177215,13 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   });
   reg(['g2-break_apart_a_two_digit_number_to_add_sums_to_100', 'g2-break_apart_numbers_to_add'], pvBreakApart);
   reg(['g2-break_apart_a_two_digit_number_to_subtract', 'g2-break_apart_a_one_digit_number_to_subtract'], pvBreakApartSub);
-  reg(['g2-break_apart_a_three_digit_number_to_add', 'g2-break_apart_a_three_digit_number_to_subtract',
-       'g2-break_apart_a_three_digit_number_to_add_or_subtract', 'g2-use_expanded_form_to_add_three_digit_numbers',
-       'g2-use_expanded_form_to_subtract_three_digit_numbers', 'g3-use_expanded_form_to_add_three_digit_numbers',
-       'g3-use_expanded_form_to_subtract_three_digit_numbers', 'g2-use_expanded_form_to_add_three_digit_numbers_without_regrouping',
-       'g2-use_expanded_form_to_add_three_digit_numbers_with_regrouping',
-       'g2-use_expanded_form_to_subtract_three_digit_numbers_without_regrouping',
-       'g2-use_expanded_form_to_subtract_three_digit_numbers_with_regrouping'], expandedAdd);
-  G('g3-use_expanded_form_to_subtract_three_digit_numbers', function (rng) { return expandedAdd(rng, true); });
+  reg(['g2-break_apart_a_three_digit_number_to_add', 'g2-use_expanded_form_to_add_three_digit_numbers',
+       'g3-use_expanded_form_to_add_three_digit_numbers', 'g2-use_expanded_form_to_add_three_digit_numbers_without_regrouping',
+       'g2-use_expanded_form_to_add_three_digit_numbers_with_regrouping'], function (rng) { return expandedAdd(rng, false); });
+  reg(['g2-break_apart_a_three_digit_number_to_subtract', 'g2-use_expanded_form_to_subtract_three_digit_numbers',
+       'g3-use_expanded_form_to_subtract_three_digit_numbers', 'g2-use_expanded_form_to_subtract_three_digit_numbers_without_regrouping',
+       'g2-use_expanded_form_to_subtract_three_digit_numbers_with_regrouping'], function (rng) { return expandedAdd(rng, true); });
+  reg(['g2-break_apart_a_three_digit_number_to_add_or_subtract'], function (rng) { return expandedAdd(rng, R.chance(rng, 0.5)); });
   reg(['g2-addition_with_three_digit_numbers_without_regrouping'], function (rng) { return add3(rng, false); });
   reg(['g2-addition_with_three_digit_numbers_with_regrouping'], function (rng) { return add3(rng, true); });
   reg(['g2-add_and_subtract_numbers_up_to_1000', 'g3-add_and_subtract_three_digit_numbers'], function (rng, lvl) {
@@ -176835,9 +177975,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
    
-  function trueFalse(rng) {
-    var a = R.int(rng, 1, 9), b = R.int(rng, 1, 9), add = R.chance(rng, 0.5);
-    var real = add ? a + b : Math.max(a, b) - Math.min(a, b);
+  function trueFalse(rng, mode) {
+    var a = R.int(rng, 1, 9), b = R.int(rng, 1, 9);
+    var add = mode === 'add' ? true : mode === 'sub' ? false : R.chance(rng, 0.5);
+    if (!add && a < b) { var q = a; a = b; b = q; }
+    var real = add ? a + b : a - b;
     var shown = R.chance(rng, 0.5) ? real : real + 1;
     var op = add ? ' + ' : ' − ';
     return I_bool('Is ' + a + op + b + ' = ' + shown + ' true?', shown === real, {
@@ -176882,8 +178024,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
 
    
-  function facts(rng) {
-    var a = R.int(rng, 1, 9), b = R.int(rng, 1, 10 - a), add = R.chance(rng, 0.5);
+  function facts(rng, mode) {
+    var a = R.int(rng, 1, 9), b = R.int(rng, 1, 10 - a);
+    var add = mode === 'add' ? true : mode === 'sub' ? false : R.chance(rng, 0.5);
     if (!add) { a = R.int(rng, 2, 10); b = R.int(rng, 1, a); if (a - b === b) a += 1; }
     return I_num(a + (add ? ' + ' : ' − ') + b + ' = ?', add ? a + b : a - b, {
       explain: [add ? 'Add the two numbers.' : 'Subtract the second from the first.', a + (add ? ' + ' : ' − ') + b + ' = ' + (add ? a + b : a - b) + '.', 'The answer is <b>' + (add ? a + b : a - b) + '</b>.'],
@@ -177005,7 +178148,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
        'pk-build_cube_trains_to_add_up_to_5_addition_sentences', 'pk-add_with_cubes_sums_up_to_5',
        'pk-add_with_pictures_sums_up_to_5'], cubeTrains);
   G('k-build_cube_trains_to_add_up_to_10_addition_sentences', function (rng) { return cubeTrains(rng, 'sentence'); });
-  reg(['g1-addition_sentences_true_or_false', 'g1-subtraction_sentences_true_or_false'], trueFalse);
+  reg(['g1-addition_sentences_true_or_false'], function (rng) { return trueFalse(rng, 'add'); });
+  reg(['g1-subtraction_sentences_true_or_false'], function (rng) { return trueFalse(rng, 'sub'); });
   reg(['g1-addition_sentences_which_is_true', 'g1-subtraction_sentences_which_is_true',
        'g1-addition_and_subtraction_sentences_to_10_which_is_true',
        'g1-addition_and_subtraction_sentences_to_20_which_is_true'], whichTrue);
@@ -177028,8 +178172,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
        'g1-use_cube_trains_to_solve_addition_and_subtraction_word_problems_up_to_10',
        'g1-use_cube_trains_to_solve_subtraction_word_problems_up_to_10'], wordProblem);
   reg(['k-add_two_numbers_sums_up_to_10', 'k-add_two_numbers_sums_up_to_5', 'k-add_in_any_order',
-       'k-add_1_or_2_numbers_up_to_10', 'g1-addition_and_subtraction_facts_up_to_10',
-       'k-subtract_numbers_up_to_5', 'k-take_away_cubes_numbers_up_to_5'], facts);
+       'k-add_1_or_2_numbers_up_to_10'], function (rng) { return facts(rng, 'add'); });
+  reg(['g1-addition_and_subtraction_facts_up_to_10'], facts);
+  reg(['k-subtract_numbers_up_to_5', 'k-take_away_cubes_numbers_up_to_5'], function (rng) { return facts(rng, 'sub'); });
   reg(['g1-add_and_subtract_with_0'], zeroIdea);
   reg(['g1-addition_sentences_using_number_lines_sums_up_to_10', 'g1-subtraction_sentences_using_number_lines_up_to_10',
        'g1-addition_sentences_using_number_lines_sums_up_to_20', 'g1-subtraction_sentences_using_number_lines_up_to_20'], numberLine);
@@ -178756,8 +179901,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   G('g1-build_and_break_apart_teen_numbers', teenGen(2, 3, false));
   G('k-make_teen_numbers_words', teenGen(0, 4, false));
   G('k-make_teen_numbers_with_models_addition_sentences', teenGen(3, 5, true));
-  G('k-take_apart_teen_numbers_addition_sentences', teenGen(4, 6, false));
-  G('k-take_apart_teen_numbers_with_models_addition_sentences', teenGen(4, 7, true));
+  G('k-take_apart_teen_numbers_addition_sentences', teenGen(1, 6, false));
+  G('k-take_apart_teen_numbers_with_models_addition_sentences', teenGen(1, 7, true));
   G('k-make_and_take_apart_teen_numbers_with_models_addition_sentences', teenGen(3, 8, true));
   G('k-take_apart_teen_numbers_with_models_words', teenGen(1, 0, true));
 
@@ -179871,7 +181016,19 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     function circ(cx, cy, r, ex) { g.push(S('circle', mix({ cx: cx, cy: cy, r: r, fill: 'none', stroke: ink, 'stroke-width': 1.9 }, ex))); }
     function ell(cx, cy, rx, ry, ex) { g.push(S('ellipse', mix({ cx: cx, cy: cy, rx: rx, ry: ry, fill: 'none', stroke: ink, 'stroke-width': 1.7 }, ex))); }
     function dot(x, y, ex) { g.push(S('circle', mix({ cx: x, cy: y, r: 3.2, fill: ink }, ex))); }
-    function text(x, y, t, ex) { g.push(S('text', mix({ x: x, y: y, 'text-anchor': 'middle', 'font-size': 12.5, fill: ink }, ex), String(t))); }
+    function text(x, y, t, ex) {
+      var str = String(t), fs = +((ex && ex['font-size']) || 12.5), anchor = (ex && ex['text-anchor']) || 'middle';
+      var tw = fs * 0.62 * str.length;
+      if (tw > W - 4) x = W / 2;
+      else {
+        var x0 = anchor === 'end' ? x - tw : (anchor === 'middle' ? x - tw / 2 : x);
+        if (x0 < 2) x += 2 - x0;
+        else if (x0 + tw > W - 2) x -= x0 + tw - (W - 2);
+      }
+      if (y - fs < 2) y += 2 - (y - fs);
+      else if (y + 3 > Ht - 1) y -= (y + 3) - (Ht - 1);
+      g.push(S('text', mix({ x: x, y: y, 'text-anchor': 'middle', 'font-size': 12.5, fill: ink }, ex), str));
+    }
     function arrow(x1, y1, x2, y2, ex) { var a = arrowMark(ex && ex.stroke); g.push(a.def); g.push(S('line', mix({ x1: x1, y1: y1, x2: x2, y2: y2, stroke: ink, 'stroke-width': 1.8, 'marker-end': 'url(#' + a.id + ')' }, ex))); }
     function arrowMark(color) {
       var id = 'garr' + (++uid);
@@ -179993,6 +181150,49 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var P = function (p) { return [c.W / 2 + (p[0] - cx) * sc, c.H / 2 - (p[1] - cy) * sc]; };
     var ctr = P([xs.reduce(function (a, b) { return a + b; }, 0) / all.length, ys.reduce(function (a, b) { return a + b; }, 0) / all.length]);
 
+    /* Labels are collected first and placed after the geometry, so that two
+       labels that would sit on top of each other (a crowded triangle, a thin
+       quadrilateral) are nudged apart instead of overprinting. */
+    var TL = [];
+    var T = function (x, y, t, ex) { TL.push({ x: x, y: y, t: String(t), ex: ex || {} }); };
+    var flushLabels = function () {
+      var boxes = TL.map(function (L) {
+        var fs = +(L.ex['font-size'] || 12.5);
+        return { L: L, x: L.x, y: L.y, w: Math.max(10, fs * 0.62 * L.t.length), h: fs * 1.14 };
+      });
+      for (var it2 = 0; it2 < 140; it2++) {
+        var moved = false;
+        for (var q = 0; q < boxes.length; q++) for (var w2 = q + 1; w2 < boxes.length; w2++) {
+          var A2 = boxes[q], B2 = boxes[w2];
+          var ox2 = (A2.w + B2.w) / 2 + 3 - Math.abs(A2.x - B2.x);
+          var oy2 = (A2.h + B2.h) / 2 + 3 - Math.abs(A2.y - B2.y);
+          if (ox2 <= 0 || oy2 <= 0) continue;
+          moved = true;
+          if (ox2 < oy2) {
+            var sx2 = A2.x <= B2.x ? -1 : 1;
+            A2.x += sx2 * ox2 / 2; B2.x -= sx2 * ox2 / 2;
+          } else {
+            var sy2 = A2.y <= B2.y ? -1 : 1;
+            A2.y += sy2 * oy2 / 2; B2.y -= sy2 * oy2 / 2;
+          }
+        }
+        if (!moved) break;
+        boxes.forEach(function (bx) {
+          bx.x += (bx.L.x - bx.x) * 0.05;
+          bx.y += (bx.L.y - bx.y) * 0.05;
+          var hw = bx.w / 2 + 3, hh = bx.h / 2 + 2;
+          bx.x = Math.max(hw, Math.min(c.W - hw, bx.x));
+          bx.y = Math.max(hh, Math.min(c.H - 4, bx.y));
+        });
+      }
+      boxes.forEach(function (bx) {
+        var hw = bx.w / 2 + 3, hh = bx.h / 2 + 2;
+        bx.x = Math.max(hw, Math.min(c.W - hw, bx.x));
+        bx.y = Math.max(hh, Math.min(c.H - 4, bx.y));
+        c.text(bx.x, bx.y, bx.L.t, c.mix({ 'paint-order': 'stroke', stroke: 'var(--card)', 'stroke-width': 3.2, 'stroke-linejoin': 'round' }, bx.L.ex));
+      });
+    };
+
      
     if (o.grid) {
       var gx0 = Math.ceil(minx), gx1 = Math.floor(maxx), gy0 = Math.ceil(miny), gy1 = Math.floor(maxy);
@@ -180042,7 +181242,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
           ' L' + (mx - ux * 4 - nx * 4 + ux * off2) + ' ' + (my - uy * 4 - ny * 4 + uy * off2), { stroke: c.ink, 'stroke-width': 1.5 });
       }
       if (sd.t != null && sd.t !== '') {
-        c.text(mx + nx * 15, my + ny * 15 + 4, sd.t, { fill: sd.color || c.ink, 'font-size': sd.size || 12.5 });
+        T(mx + nx * 15, my + ny * 15 + 4, sd.t, { fill: sd.color || c.ink, 'font-size': sd.size || 12.5 });
       }
     }
 
@@ -180066,10 +181266,10 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       }
       if (a.t != null) {
         var mid = a0 + diff / 2, rl = (a.right ? 20 : num(a.r, 20) + 13);
-        c.text(Q[0] + rl * Math.cos(mid), Q[1] + rl * Math.sin(mid) + 4, a.t, { fill: a.color || c.ink, 'font-size': a.size || 12 });
+        T(Q[0] + rl * Math.cos(mid), Q[1] + rl * Math.sin(mid) + 4, a.t, { fill: a.color || c.ink, 'font-size': a.size || 12 });
       } else if (a.mark != null) {
         var mid2 = a0 + diff / 2, rl2 = (a.right ? 20 : num(a.r, 20) + 12);
-        c.text(Q[0] + rl2 * Math.cos(mid2), Q[1] + rl2 * Math.sin(mid2) + 4, String(a.mark), { fill: a.color || c.ink, 'font-size': 13 });
+        T(Q[0] + rl2 * Math.cos(mid2), Q[1] + rl2 * Math.sin(mid2) + 4, String(a.mark), { fill: a.color || c.ink, 'font-size': 13 });
       }
     });
 
@@ -180089,7 +181289,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       var x1 = Q[0] + rr * Math.cos(a1), y1 = Q[1] + rr * Math.sin(a1);
       var big = Math.abs(diff) > Math.PI ? 1 : 0, sweep = diff > 0 ? 1 : 0;
       c.path('M' + x0 + ' ' + y0 + ' A' + rr + ' ' + rr + ' 0 ' + big + ' ' + sweep + ' ' + x1 + ' ' + y1, { stroke: a.color || c.accent, 'stroke-width': 1.5 });
-      if (a.t != null) { var mid = a0 + diff / 2; c.text(Q[0] + (rr + 13) * Math.cos(mid), Q[1] + (rr + 13) * Math.sin(mid) + 4, a.t, { fill: a.color || c.accent }); }
+      if (a.t != null) { var mid = a0 + diff / 2; T(Q[0] + (rr + 13) * Math.cos(mid), Q[1] + (rr + 13) * Math.sin(mid) + 4, a.t, { fill: a.color || c.accent }); }
     });
 
      
@@ -180115,7 +181315,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       }
       if (sg.t != null && sg.t !== '') {
         var m2 = [(A2[0] + B2[0]) / 2, (A2[1] + B2[1]) / 2];
-        c.text(m2[0] + (sg.dx || 10), m2[1] + (sg.dy || -4), sg.t, { fill: col, 'font-size': 11.5 });
+        T(m2[0] + (sg.dx || 10), m2[1] + (sg.dy || -4), sg.t, { fill: col, 'font-size': 11.5 });
       }
       if (sg.dot) { c.dot(A2[0], A2[1], { r: 2.6 }); c.dot(B2[0], B2[1], { r: 2.6 }); }
       if (sg.ticks) {
@@ -180139,11 +181339,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     for (i = 0; i < n; i++) {
       if (labels[i] == null) continue;
       var Q2 = vp[i], dx2 = Q2[0] - ctr[0], dy2 = Q2[1] - ctr[1], dl2 = Math.hypot(dx2, dy2) || 1;
-      c.text(Q2[0] + dx2 / dl2 * 15, Q2[1] + dy2 / dl2 * 15 + 4, labels[i], { 'font-style': 'italic', 'font-size': 13 });
+      T(Q2[0] + dx2 / dl2 * 15, Q2[1] + dy2 / dl2 * 15 + 4, labels[i], { 'font-style': 'italic', 'font-size': 13 });
     }
 
      
-    if (o.inner != null) c.text(ctr[0], ctr[1] + 4, String(o.inner), { 'font-size': 12.5, fill: c.accent });
+    if (o.inner != null) T(ctr[0], ctr[1] + 4, String(o.inner), { 'font-size': 12.5, fill: c.accent });
 
      
     if (o.parts && n === 4) {
@@ -180205,6 +181405,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
         }
       }
     }
+    flushLabels();
   }
 
    
@@ -180354,8 +181555,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
      
     var slope = num(o.slope, 0.55);
-    var xa = c.W / 2 - (y2 - y1) / slope / 2 - 40, xb = xa + (y2 - y1) / slope + 80;
-    var ya = y1 - (xa - (c.W / 2 - 60)) * slope, yb = ya + (xb - xa) * slope;
+    var span = (y2 - y1) / slope;
+    var xc1 = Math.max(50, Math.min(c.W - 50 - span, c.W / 2 - span / 2));
+    var xc2 = xc1 + span;
+    var ext = 22;
+    var xa = xc1 - ext, ya = y1 - ext * slope, xb = xc2 + ext, yb = y2 + ext * slope;
     c.line(xa, ya, xb, yb, { 'stroke-width': 2 });
      
     var sectors = function (ix, iy) {
@@ -180372,6 +181576,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var ix1 = xa + (y1 - ya) / slope, ix2 = xa + (y2 - ya) / slope;
     var nums = o.numbers || ['1', '2', '3', '4', '5', '6', '7', '8'];
     var vals = o.angles || [];
+    var placedL = [];
     var put = function (ix, iy, base) {
       sectors(ix, iy).forEach(function (sec, k) {
         var r = 27, px = ix + r * Math.cos(sec.mid), py = iy + r * Math.sin(sec.mid);
@@ -180383,8 +181588,15 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
         var lab = String(nums[idx] != null ? nums[idx] : (idx + 1));
         var val = vals[idx];
         var on = (o.mark || []).indexOf(idx + 1) >= 0;
+        var txt = val != null ? val + '°' : lab, tw = Math.max(8, txt.length * 6.2);
+        for (var guard = 0; guard < 4; guard++) {
+          px = ix + r * Math.cos(sec.mid); py = iy + r * Math.sin(sec.mid);
+          if (!placedL.some(function (q) { return Math.abs(q.x - px) < (q.w + tw) / 2 + 2 && Math.abs(q.y - py) < 13; })) break;
+          r += 14;
+        }
+        placedL.push({ x: px, y: py, w: tw });
         if (on) c.circ(px, py - 4, 12, { stroke: c.accent, 'stroke-width': 1.2, fill: 'color-mix(in srgb, var(--accent) 12%, transparent)' });
-        c.text(px, py + 4, val != null ? val + '°' : lab, { 'font-size': 11.5, fill: (val != null || on) ? c.accent : c.ink, 'font-weight': on ? 700 : null });
+        c.text(px, py + 4, txt, { 'font-size': 11.5, fill: (val != null || on) ? c.accent : c.ink, 'font-weight': on ? 700 : null });
       });
     };
     put(ix1, y1, 0);
@@ -180410,8 +181622,14 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
         var sweep = diff > 0 ? 1 : 0, big = Math.abs(diff) > Math.PI ? 1 : 0;
         c.path('M' + p0[0] + ' ' + p0[1] + ' A' + rr0 + ' ' + rr0 + ' 0 ' + big + ' ' + sweep + ' ' + p1[0] + ' ' + p1[1], { stroke: '#e11d48', 'stroke-width': 2.4 });
         if (plab[qi] != null) {
-          var mid2 = ah + diff / 2;
-          c.text(ix + (rr0 + 27) * Math.cos(mid2), iy + (rr0 + 27) * Math.sin(mid2) + 4, plab[qi], { fill: '#e11d48', 'font-size': 10.5 });
+          var mid2 = ah + diff / 2, pr2 = rr0 + 27, plw = Math.max(8, String(plab[qi]).length * 6.2), ppx, ppy;
+          for (var pg = 0; pg < 4; pg++) {
+            ppx = ix + pr2 * Math.cos(mid2); ppy = iy + pr2 * Math.sin(mid2);
+            if (!placedL.some(function (q) { return Math.abs(q.x - ppx) < (q.w + plw) / 2 + 2 && Math.abs(q.y - ppy) < 13; })) break;
+            pr2 += 14;
+          }
+          placedL.push({ x: ppx, y: ppy, w: plw });
+          c.text(ppx, ppy + 4, plab[qi], { fill: '#e11d48', 'font-size': 10.5 });
         }
       });
     }
@@ -180880,17 +182098,33 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
 
    
   function drawTwoRect(o, c) {
-    var rows = o.rects || [{ w: 4, h: 3, t: 'P = 14' }, { w: 5, h: 2, t: 'P = 14' }];
-    var maxH = Math.max.apply(null, rows.map(function (r) { return +r.h; }));
-    var totalW = rows.reduce(function (s2, r) { return s2 + +r.w; }, 0);
-    var sc = Math.min((c.W - 60 - 12 * (rows.length - 1)) / totalW, (c.H - 90) / maxH);
-    var x = 30;
-    rows.forEach(function (r) {
-      var w = +r.w * sc, h2 = +r.h * sc, y = c.H / 2 + maxH * sc / 2 - h2;
+    var rows = (o.rects || [{ w: 4, h: 3, t: 'P = 14' }, { w: 5, h: 2, t: 'P = 14' }]).map(function (r) {
+      var w = +r.w, h = +r.h;
+      return { w: isFinite(w) && w > 0 ? w : 4, h: isFinite(h) && h > 0 ? h : 3, t: r.t == null ? '' : String(r.t) };
+    });
+    if (!rows.length) return;
+    var maxH = Math.max.apply(null, rows.map(function (r) { return r.h; }));
+    var totalW = rows.reduce(function (s2, r) { return s2 + r.w; }, 0);
+    var gap = 16;
+    var sc = Math.min((c.W - 60 - gap * (rows.length - 1)) / totalW, (c.H - 110) / maxH);
+    var x = 30, baseY = c.H / 2 + maxH * sc / 2, dimFs = 11;
+    rows.forEach(function (r, i) {
+      var w = r.w * sc, h2 = r.h * sc, y = baseY - h2;
       c.g.push(S('rect', { x: x, y: y, width: w, height: h2, fill: 'color-mix(in srgb, var(--accent) 10%, transparent)', stroke: c.accent, 'stroke-width': 2 }));
-      c.text(x + w / 2, y - 8, r.w + ' × ' + r.h, { 'font-size': 11 });
-      if (r.t) c.text(x + w / 2, y + h2 + 16, r.t, { 'font-size': 11, fill: c.accent });
-      x += w + 12;
+      var dim = (Number.isInteger(r.w) ? r.w : fmt(r.w)) + ' × ' + (Number.isInteger(r.h) ? r.h : fmt(r.h));
+      var dimW = dim.length * dimFs * 0.6;
+      if (dimW <= w - 4) {
+        c.text(x + w / 2, y + h2 / 2 + 4, dim, { 'font-size': dimFs });
+      } else if (h2 >= dimW + 4) {
+        c.text(x + w / 2, y + h2 / 2, dim, { 'font-size': dimFs, transform: 'rotate(-90 ' + (x + w / 2) + ' ' + (y + h2 / 2) + ')' });
+      } else {
+        c.text(x + w / 2, y - 8 - (i % 2) * 15, dim, { 'font-size': dimFs });
+      }
+      if (r.t) {
+        var tx = Math.max(22, Math.min(c.W - 22, x + w / 2));
+        c.text(tx, y + h2 + 17 + (i % 2) * 15, r.t, { 'font-size': dimFs, fill: c.accent });
+      }
+      x += w + gap;
     });
   }
 
@@ -181159,7 +182393,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       c.line(left, Y(i), right, Y(i), { stroke: 'var(--line)' });
       c.text(left - 8, Y(i) + 3, String(i), { 'font-size': 9.5, fill: 'var(--ink-3)', 'text-anchor': 'end' });
     }
-    xs.forEach(function (l, i) { c.text(X(i), bottom + 16, String(l), { 'font-size': 10.5 }); });
+    xs.forEach(function (l, i) { c.text(X(i), bottom + 16, String(l), { 'font-size': 10.5, 'text-anchor': i === 0 ? 'start' : (i === xs.length - 1 ? 'end' : 'middle') }); });
     series.forEach(function (s, si) {
       var col = s.color || ['var(--accent)', '#e11d48', '#0ea5e9'][si % 3];
       var d = (s.values || []).map(function (v, i) { return (i ? 'L' : 'M') + X(i) + ' ' + Y(+v || 0); }).join(' ');
@@ -181209,7 +182443,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     if (kind === 'seq') { var cq = [x, y]; (o.moves || []).forEach(function (mv) { cq = move(cq, mv); chain.push(cq); }); }
     var all = [[0, 0], [x, y], [ix, iy]];
     chain.forEach(function (q) { all.push(q); });
-    if (kind === 'midpoint') all.push([x2, y2]);
+    if (kind === 'midpoint' || kind === 'slope') all.push([x2, y2]);
     src.forEach(function (p) { all.push(p); });
     img.forEach(function (p) { all.push(p); });
     var xs = all.map(function (p) { return p[0]; }), ys = all.map(function (p) { return p[1]; });
@@ -181281,12 +182515,14 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       c.line(X(x), Y(y), X(x2), Y(y), { 'stroke-dasharray': '4 3' });
       c.line(X(x2), Y(y), X(x2), Y(y2), { 'stroke-dasharray': '4 3' });
       c.text((X(x) + X(x2)) / 2, Y(y) + 15, 'run = ' + (x2 - x), { 'font-size': 10.5 });
-      c.text(X(x2) + 8, (Y(y) + Y(y2)) / 2, 'rise = ' + (y2 - y), { 'font-size': 10.5 });
+      var riseShort = Math.abs(Y(y2) - Y(y)) < 26;
+      c.text(X(x2) + (riseShort ? -8 : 8), (Y(y) + Y(y2)) / 2, 'rise = ' + (y2 - y), { 'font-size': 10.5, 'text-anchor': riseShort ? 'end' : 'start' });
       c.dot(X(x), Y(y)); c.dot(X(x2), Y(y2));
       c.text(X(x) + 8, Y(y) - 8, '(' + x + ', ' + y + ')', { 'font-size': 10.5, 'text-anchor': 'start' });
       c.text(X(x2) + 8, Y(y2) - 8, '(' + x2 + ', ' + y2 + ')', { 'font-size': 10.5, 'text-anchor': 'start' });
       return;
     }
+    var srcDX = 8, srcDY = -8, srcAnchor = 'start';
     if (kind !== 'point') {
       if (kind === 'reflect-x' || kind === 'reflect-y' || kind === 'reflect-yx' || kind === 'reflect-ynegx') {
         c.line(X(x), Y(y), X(ix), Y(iy), { 'stroke-dasharray': '5 4', stroke: 'var(--ink-3)' });
@@ -181301,7 +182537,10 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
         }
       } else if (kind === 'translate') {
         c.arrow(X(x), Y(y), X(ix), Y(iy), { stroke: 'var(--accent)' });
-        c.text((X(x) + X(ix)) / 2 + 8, (Y(y) + Y(iy)) / 2 - 6, '⟨' + num(o.vx, 4) + ', ' + num(o.vy, 5) + '⟩', { 'font-size': 10.5, fill: 'var(--accent)' });
+        var tdx = X(ix) - X(x), tdy = Y(iy) - Y(y), tdl = Math.hypot(tdx, tdy) || 1;
+        var tux = tdx / tdl, tuy = tdy / tdl;
+        c.text(X(x) + tdx * 0.34 - tuy * 13, Y(y) + tdy * 0.34 + tux * 13 + 4, '⟨' + num(o.vx, 4) + ', ' + num(o.vy, 5) + '⟩', { 'font-size': 10.5, fill: 'var(--accent)' });
+        srcDX = -tux * 12; srcDY = -tuy * 12 + 4; srcAnchor = 'middle';
       } else if (kind === 'rotate') {
         var r0 = Math.hypot(X(x) - X(0), Y(y) - Y(0));
         var a0 = Math.atan2(Y(y) - Y(0), X(x) - X(0)), a1 = Math.atan2(Y(iy) - Y(0), X(ix) - X(0));
@@ -181315,7 +182554,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       c.circ(X(ix), Y(iy), 4.6, { fill: 'var(--card)', stroke: 'var(--accent)', 'stroke-width': 2 });
     }
     pt(x, y);
-    c.text(X(x) + 8, Y(y) - 8, '(' + x + ', ' + y + ')', { 'font-size': 10.5, 'text-anchor': 'start' });
+    c.text(X(x) + srcDX, Y(y) + srcDY, '(' + x + ', ' + y + ')', { 'font-size': 10.5, 'text-anchor': srcAnchor });
   }
 
    
@@ -183629,7 +184868,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
     if ((m = /(?:Compare the two quantities\. Use >, <, or =|Choose >, < or =)\. (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) m² ○ (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) m²/i.exec(p))) {
-      it.visual = twoRectFig(+m[2], +m[3], +m[4], +m[5], '?', '?');
+      it.visual = twoRectFig(+m[1], +m[2], +m[3], +m[4], '?', '?');
       return;
     }
     if ((m = /(?:Compare the two quantities\. Use >, <, or =|Choose >, < or =)\. (\d+)\/(\d+) of a full circle ○ (\d+)°/i.exec(p))) {
@@ -183697,10 +184936,16 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
      
-    if ((m = /with the same perimeter (\d+), the (\d+) × (\d+) rectangle covers more than the (\d+) × (\d+) one/i.exec(p)) ||
-        (m = /Which has the larger perimeter, the (\d+) (\w+) by (\d+) \w+ rectangle or the (\d+) \w+ by (\d+) \w+ one/i.exec(p)) ||
-        (m = /Which covers more, the (\d+) \w+ by (\d+) \w+ rectangle or the (\d+) \w+ by (\d+) \w+ one/i.exec(p))) {
+    if ((m = /with the same perimeter (\d+), the (\d+) × (\d+) rectangle covers more than the (\d+) × (\d+) one/i.exec(p))) {
       it.visual = twoRectFig(+m[2], +m[3], +m[4], +m[5], '?', '?');
+      return;
+    }
+    if ((m = /Which has the larger perimeter, the (\d+) \w+ by (\d+) \w+ rectangle or the (\d+) \w+ by (\d+) \w+ one/i.exec(p))) {
+      it.visual = twoRectFig(+m[1], +m[2], +m[3], +m[4], '?', '?');
+      return;
+    }
+    if ((m = /Which covers more, the (\d+) \w+ by (\d+) \w+ rectangle or the (\d+) \w+ by (\d+) \w+ one/i.exec(p))) {
+      it.visual = twoRectFig(+m[1], +m[2], +m[3], +m[4], '?', '?');
       return;
     }
     if ((m = /An L-shaped rug is sewn from a (\d+) m by (\d+) m strip and a (\d+) m by (\d+) m square patch/i.exec(p))) {
@@ -184001,6 +185246,17 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     if ((m = /A graph bar reaches (\d+)\/(\d+) of a chapter, which is half a chapter/i.exec(p)) && V.bars) {
       it.visual = V.bars([{ v: +m[1] / +m[2], label: m[1] + '/' + m[2] }], { yMax: 1, label: 'one bar, on a scale of one chapter' });
       return;
+    }
+    /* a data set listed in the text, drawn as a dot plot */
+    if ((m = /median of ([\d., ]+?)(?:\.|\?|$)/i.exec(p)) && V.lineplot) {
+      var md = m[1].split(/[,\s]+/).filter(function (x) { return x !== ''; });
+      var cnt = {};
+      md.forEach(function (x) { cnt[+x] = (cnt[+x] || 0) + 1; });
+      var labs = Object.keys(cnt).sort(function (a, b) { return a - b; });
+      if (labs.length) {
+        it.visual = V.lineplot(labs, labs.map(function (x) { return cnt[x]; }), {});
+        return;
+      }
     }
   }
   GLOB.__decorate = decorate;
