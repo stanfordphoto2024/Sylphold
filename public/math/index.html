@@ -132172,7 +132172,6 @@ var LVLN = ['Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 var LVC = ['#2f9e44', '#74b816', '#f59f00', '#f76707', '#e03131'];
 var lv = h('div', { class: 'lvl', title: 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1], role: 'img', 'aria-label': 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1] });
 for (var i = 1; i <= 5; i++) lv.appendChild(h('i', { class: i <= lvl ? 'on' : '', style: i <= lvl ? { background: LVC[i - 1] } : null }));
-lv.appendChild(h('span', { class: 'lvltxt', text: lvl + '/5 \u00b7 ' + LVLN[lvl - 1] }));
 var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill accent', text: item.climb.label + (item.retry ? ' · same skill again' : '') })
 : item.reteach ? h('span', { class: 'pill warn', text: 'retry · easier' })
 : item.retry ? h('span', { class: 'pill warn', text: 'same skill again' })
@@ -132182,7 +132181,7 @@ var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill a
 : item.why === 'ahead' ? h('span', { class: 'pill accent', title: 'the next skills have no items yet', text: 'a head start' })
 : item.why === 'consolidate' ? h('span', { class: 'pill', title: 'newer skills have no items yet', text: 'keeping it sharp' }) : null;
 
-var lvLine = item.climb ? runLine(item) : null;
+var lvLine = S.view === 'practice' ? runLine() : null;
 var card = h('div', { class: 'card', id: 'card' }, [
 h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
@@ -132329,28 +132328,18 @@ $$('#view input.fld').forEach(function (i) { i.classList.add('no'); });
 
 finish(false);
 }
-function levelMastery(item) {
-var band = (item && item.climb && item.climb.band) || E.level().band;
-var all = 0, done = 0;
-(root.SKILLS || []).forEach(function (s) {
-if (s.band !== band || !root.SKILL_GEN[s.id]) return;
-all++;
-if (E.statusOf(s.id) === 'mastered') done++;
-});
-return { band: band, done: done, all: all };
-}
-function runLine(item) {
-var m = levelMastery(item), pct = m.all ? Math.round(m.done / m.all * 100) : 0;
+function runLine() {
+var v = progressNumbers();
 var track = h('div', {
-class: 'track', role: 'progressbar', 'aria-label': 'Skills mastered in this level',
-'aria-valuemin': 0, 'aria-valuemax': m.all, 'aria-valuenow': m.done,
+class: 'track', role: 'progressbar', 'aria-label': (E.BAND_LABEL[v.band] || v.band) + ' progress',
+'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.pct),
 style: { height: '8px', width: '120px', flex: '0 0 auto', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
-}, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: pct + '%' } })]);
-return h('div', { class: 'lvline', id: 'vrunline' }, [track, h('span', { class: 'tiny', text: (E.BAND_LABEL[m.band] || m.band) + ': ' + m.done + ' of ' + m.all + ' skills mastered' })]);
+}, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: v.wide } })]);
+return h('div', { class: 'lvline', id: 'vrunline' }, [track]);
 }
 function refreshRunLine() {
 var old = $('#view #vrunline'); if (!old || !old.parentNode) return;
-try { old.parentNode.replaceChild(runLine(S.item), old); } catch (e) { }
+try { old.parentNode.replaceChild(runLine(), old); } catch (e) { }
 }
 function landMark(item, ok) {
 markWidget(item, ok);
@@ -132439,7 +132428,7 @@ if (more) for (var rk in more) if (Object.prototype.hasOwnProperty.call(more, rk
 if (rec.moved === 'up') toast('Level up — ' + rec.label);
 else if (rec.moved === 'down') toast('Stepping back to ' + rec.label);
 else if (rec.moved === 'top') toast('You cleared the whole ladder — Calculus.');
-if (S.item.climb) refreshRunLine();
+refreshRunLine();
 
 if (!ok && !skipped && !S.item.diag && !S.item.climb && !S.item.retry && !S.queue.length) {
 var pair = [];
@@ -132454,8 +132443,6 @@ renderActions();
 renderHeader();
 
 if (S.item.diag) renderProbeProgress();
-
-refreshProgress();
 
 if (!TOUCH && !S.item.diag) {
 try {
@@ -132643,42 +132630,11 @@ h('button', { class: 'btn primary', type: 'button', on: { click: function () { S
 }
 
 
-var progNodes = null;
-
 function progressNumbers() {
 var p = E.placement(), band = E.level().band;
 var g = p.byBand[band] || {};
-
 var pct = g.n ? (g.corr || 0) / g.n * 100 : 0;
-
-return { band: band, pct: pct.toFixed(2), wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
-}
-
-function refreshProgress() {
-if (!progNodes || !progNodes.fill) return;
-try {
-var v = progressNumbers();
-if (progNodes.pct) progNodes.pct.textContent = v.pct + '%';
-
-if (progNodes.fill.parentNode) progNodes.fill.parentNode.setAttribute('aria-valuenow', v.pct);
-progNodes.fill.style.width = v.wide;
-} catch (e) {  }
-}
-function progressCard() {
-
-var v0 = progressNumbers(), band = v0.band, pct = v0.pct;
-
-var fill = h('div', { class: 'fill', style: { width: v0.wide } });
-var pctNode = h('span', { class: 'pct', text: pct + '%' });
-var card = h('div', { class: 'card tight progress' }, [
-h('div', { class: 'row between' }, [
-h('b', { text: E.BAND_LABEL[band] || band }),
-pctNode
-]),
-h('div', { class: 'track', role: 'progressbar', 'aria-label': 'Progress at this level', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, [fill])
-]);
-progNodes = { fill: fill, pct: pctNode };
-return card;
+return { band: band, pct: pct, wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
 }
 function viewPractice() {
 var view = $('#view'), wrap = h('div', {});
@@ -132695,7 +132651,6 @@ on: { click: function () { S.manual = null; S.queue = []; S.item = null; render(
 if (!S.manual && !climbMode()) wrap.appendChild(modeBar('plan'));
 wrap.appendChild(h('div', { id: 'itemhost' }));
 
-wrap.appendChild(progressCard());
 wrap.appendChild(recordCard());
 clear(view).appendChild(wrap);
 
@@ -149749,7 +149704,6 @@ var LVLN = ['Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 var LVC = ['#2f9e44', '#74b816', '#f59f00', '#f76707', '#e03131'];
 var lv = h('div', { class: 'lvl', title: 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1], role: 'img', 'aria-label': 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1] });
 for (var i = 1; i <= 5; i++) lv.appendChild(h('i', { class: i <= lvl ? 'on' : '', style: i <= lvl ? { background: LVC[i - 1] } : null }));
-lv.appendChild(h('span', { class: 'lvltxt', text: lvl + '/5 \u00b7 ' + LVLN[lvl - 1] }));
 var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill accent', text: item.climb.label + (item.retry ? ' · same skill again' : '') })
 : item.reteach ? h('span', { class: 'pill warn', text: 'retry · easier' })
 : item.retry ? h('span', { class: 'pill warn', text: 'same skill again' })
@@ -149759,7 +149713,7 @@ var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill a
 : item.why === 'ahead' ? h('span', { class: 'pill accent', title: 'the next skills have no items yet', text: 'a head start' })
 : item.why === 'consolidate' ? h('span', { class: 'pill', title: 'newer skills have no items yet', text: 'keeping it sharp' }) : null;
 
-var lvLine = item.climb ? runLine(item) : null;
+var lvLine = S.view === 'practice' ? runLine() : null;
 var card = h('div', { class: 'card', id: 'card' }, [
 h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
@@ -149906,28 +149860,18 @@ $$('#view input.fld').forEach(function (i) { i.classList.add('no'); });
 
 finish(false);
 }
-function levelMastery(item) {
-var band = (item && item.climb && item.climb.band) || E.level().band;
-var all = 0, done = 0;
-(root.SKILLS || []).forEach(function (s) {
-if (s.band !== band || !root.SKILL_GEN[s.id]) return;
-all++;
-if (E.statusOf(s.id) === 'mastered') done++;
-});
-return { band: band, done: done, all: all };
-}
-function runLine(item) {
-var m = levelMastery(item), pct = m.all ? Math.round(m.done / m.all * 100) : 0;
+function runLine() {
+var v = progressNumbers();
 var track = h('div', {
-class: 'track', role: 'progressbar', 'aria-label': 'Skills mastered in this level',
-'aria-valuemin': 0, 'aria-valuemax': m.all, 'aria-valuenow': m.done,
+class: 'track', role: 'progressbar', 'aria-label': (E.BAND_LABEL[v.band] || v.band) + ' progress',
+'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.pct),
 style: { height: '8px', width: '120px', flex: '0 0 auto', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
-}, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: pct + '%' } })]);
-return h('div', { class: 'lvline', id: 'vrunline' }, [track, h('span', { class: 'tiny', text: (E.BAND_LABEL[m.band] || m.band) + ': ' + m.done + ' of ' + m.all + ' skills mastered' })]);
+}, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: v.wide } })]);
+return h('div', { class: 'lvline', id: 'vrunline' }, [track]);
 }
 function refreshRunLine() {
 var old = $('#view #vrunline'); if (!old || !old.parentNode) return;
-try { old.parentNode.replaceChild(runLine(S.item), old); } catch (e) { }
+try { old.parentNode.replaceChild(runLine(), old); } catch (e) { }
 }
 function landMark(item, ok) {
 markWidget(item, ok);
@@ -150016,7 +149960,7 @@ if (more) for (var rk in more) if (Object.prototype.hasOwnProperty.call(more, rk
 if (rec.moved === 'up') toast('Level up — ' + rec.label);
 else if (rec.moved === 'down') toast('Stepping back to ' + rec.label);
 else if (rec.moved === 'top') toast('You cleared the whole ladder — Calculus.');
-if (S.item.climb) refreshRunLine();
+refreshRunLine();
 
 if (!ok && !skipped && !S.item.diag && !S.item.climb && !S.item.retry && !S.queue.length) {
 var pair = [];
@@ -150031,8 +149975,6 @@ renderActions();
 renderHeader();
 
 if (S.item.diag) renderProbeProgress();
-
-refreshProgress();
 
 if (!TOUCH && !S.item.diag) {
 try {
@@ -150220,42 +150162,11 @@ h('button', { class: 'btn primary', type: 'button', on: { click: function () { S
 }
 
 
-var progNodes = null;
-
 function progressNumbers() {
 var p = E.placement(), band = E.level().band;
 var g = p.byBand[band] || {};
-
 var pct = g.n ? (g.corr || 0) / g.n * 100 : 0;
-
-return { band: band, pct: pct.toFixed(2), wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
-}
-
-function refreshProgress() {
-if (!progNodes || !progNodes.fill) return;
-try {
-var v = progressNumbers();
-if (progNodes.pct) progNodes.pct.textContent = v.pct + '%';
-
-if (progNodes.fill.parentNode) progNodes.fill.parentNode.setAttribute('aria-valuenow', v.pct);
-progNodes.fill.style.width = v.wide;
-} catch (e) {  }
-}
-function progressCard() {
-
-var v0 = progressNumbers(), band = v0.band, pct = v0.pct;
-
-var fill = h('div', { class: 'fill', style: { width: v0.wide } });
-var pctNode = h('span', { class: 'pct', text: pct + '%' });
-var card = h('div', { class: 'card tight progress' }, [
-h('div', { class: 'row between' }, [
-h('b', { text: E.BAND_LABEL[band] || band }),
-pctNode
-]),
-h('div', { class: 'track', role: 'progressbar', 'aria-label': 'Progress at this level', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, [fill])
-]);
-progNodes = { fill: fill, pct: pctNode };
-return card;
+return { band: band, pct: pct, wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
 }
 function viewPractice() {
 var view = $('#view'), wrap = h('div', {});
@@ -150272,7 +150183,6 @@ on: { click: function () { S.manual = null; S.queue = []; S.item = null; render(
 if (!S.manual && !climbMode()) wrap.appendChild(modeBar('plan'));
 wrap.appendChild(h('div', { id: 'itemhost' }));
 
-wrap.appendChild(progressCard());
 wrap.appendChild(recordCard());
 clear(view).appendChild(wrap);
 
@@ -167326,7 +167236,6 @@ var LVLN = ['Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 var LVC = ['#2f9e44', '#74b816', '#f59f00', '#f76707', '#e03131'];
 var lv = h('div', { class: 'lvl', title: 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1], role: 'img', 'aria-label': 'Difficulty ' + lvl + ' of 5: ' + LVLN[lvl - 1] });
 for (var i = 1; i <= 5; i++) lv.appendChild(h('i', { class: i <= lvl ? 'on' : '', style: i <= lvl ? { background: LVC[i - 1] } : null }));
-lv.appendChild(h('span', { class: 'lvltxt', text: lvl + '/5 \u00b7 ' + LVLN[lvl - 1] }));
 var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill accent', text: item.climb.label + (item.retry ? ' · same skill again' : '') })
 : item.reteach ? h('span', { class: 'pill warn', text: 'retry · easier' })
 : item.retry ? h('span', { class: 'pill warn', text: 'same skill again' })
@@ -167336,7 +167245,7 @@ var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill a
 : item.why === 'ahead' ? h('span', { class: 'pill accent', title: 'the next skills have no items yet', text: 'a head start' })
 : item.why === 'consolidate' ? h('span', { class: 'pill', title: 'newer skills have no items yet', text: 'keeping it sharp' }) : null;
 
-var lvLine = item.climb ? runLine(item) : null;
+var lvLine = S.view === 'practice' ? runLine() : null;
 var card = h('div', { class: 'card', id: 'card' }, [
 h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
@@ -167483,28 +167392,18 @@ $$('#view input.fld').forEach(function (i) { i.classList.add('no'); });
 
 finish(false);
 }
-function levelMastery(item) {
-var band = (item && item.climb && item.climb.band) || E.level().band;
-var all = 0, done = 0;
-(root.SKILLS || []).forEach(function (s) {
-if (s.band !== band || !root.SKILL_GEN[s.id]) return;
-all++;
-if (E.statusOf(s.id) === 'mastered') done++;
-});
-return { band: band, done: done, all: all };
-}
-function runLine(item) {
-var m = levelMastery(item), pct = m.all ? Math.round(m.done / m.all * 100) : 0;
+function runLine() {
+var v = progressNumbers();
 var track = h('div', {
-class: 'track', role: 'progressbar', 'aria-label': 'Skills mastered in this level',
-'aria-valuemin': 0, 'aria-valuemax': m.all, 'aria-valuenow': m.done,
+class: 'track', role: 'progressbar', 'aria-label': (E.BAND_LABEL[v.band] || v.band) + ' progress',
+'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.pct),
 style: { height: '8px', width: '120px', flex: '0 0 auto', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
-}, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: pct + '%' } })]);
-return h('div', { class: 'lvline', id: 'vrunline' }, [track, h('span', { class: 'tiny', text: (E.BAND_LABEL[m.band] || m.band) + ': ' + m.done + ' of ' + m.all + ' skills mastered' })]);
+}, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: v.wide } })]);
+return h('div', { class: 'lvline', id: 'vrunline' }, [track]);
 }
 function refreshRunLine() {
 var old = $('#view #vrunline'); if (!old || !old.parentNode) return;
-try { old.parentNode.replaceChild(runLine(S.item), old); } catch (e) { }
+try { old.parentNode.replaceChild(runLine(), old); } catch (e) { }
 }
 function landMark(item, ok) {
 markWidget(item, ok);
@@ -167593,7 +167492,7 @@ if (more) for (var rk in more) if (Object.prototype.hasOwnProperty.call(more, rk
 if (rec.moved === 'up') toast('Level up — ' + rec.label);
 else if (rec.moved === 'down') toast('Stepping back to ' + rec.label);
 else if (rec.moved === 'top') toast('You cleared the whole ladder — Calculus.');
-if (S.item.climb) refreshRunLine();
+refreshRunLine();
 
 if (!ok && !skipped && !S.item.diag && !S.item.climb && !S.item.retry && !S.queue.length) {
 var pair = [];
@@ -167608,8 +167507,6 @@ renderActions();
 renderHeader();
 
 if (S.item.diag) renderProbeProgress();
-
-refreshProgress();
 
 if (!TOUCH && !S.item.diag) {
 try {
@@ -167797,42 +167694,11 @@ h('button', { class: 'btn primary', type: 'button', on: { click: function () { S
 }
 
 
-var progNodes = null;
-
 function progressNumbers() {
 var p = E.placement(), band = E.level().band;
 var g = p.byBand[band] || {};
-
 var pct = g.n ? (g.corr || 0) / g.n * 100 : 0;
-
-return { band: band, pct: pct.toFixed(2), wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
-}
-
-function refreshProgress() {
-if (!progNodes || !progNodes.fill) return;
-try {
-var v = progressNumbers();
-if (progNodes.pct) progNodes.pct.textContent = v.pct + '%';
-
-if (progNodes.fill.parentNode) progNodes.fill.parentNode.setAttribute('aria-valuenow', v.pct);
-progNodes.fill.style.width = v.wide;
-} catch (e) {  }
-}
-function progressCard() {
-
-var v0 = progressNumbers(), band = v0.band, pct = v0.pct;
-
-var fill = h('div', { class: 'fill', style: { width: v0.wide } });
-var pctNode = h('span', { class: 'pct', text: pct + '%' });
-var card = h('div', { class: 'card tight progress' }, [
-h('div', { class: 'row between' }, [
-h('b', { text: E.BAND_LABEL[band] || band }),
-pctNode
-]),
-h('div', { class: 'track', role: 'progressbar', 'aria-label': 'Progress at this level', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, [fill])
-]);
-progNodes = { fill: fill, pct: pctNode };
-return card;
+return { band: band, pct: pct, wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
 }
 function viewPractice() {
 var view = $('#view'), wrap = h('div', {});
@@ -167849,7 +167715,6 @@ on: { click: function () { S.manual = null; S.queue = []; S.item = null; render(
 if (!S.manual && !climbMode()) wrap.appendChild(modeBar('plan'));
 wrap.appendChild(h('div', { id: 'itemhost' }));
 
-wrap.appendChild(progressCard());
 wrap.appendChild(recordCard());
 clear(view).appendChild(wrap);
 
