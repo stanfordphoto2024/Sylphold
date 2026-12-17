@@ -79264,12 +79264,14 @@ var lim = ceil(p, sk), t = pick(rng, NOUNS), a = int(rng, 2, lim), b = int(rng, 
 while (b === a && g++ < 30) b = int(rng, 1, lim);
 var wantHeavy = chance(rng, 0.6);
 var ans = wantHeavy ? (a > b ? 'the left one' : 'the right one') : (a < b ? 'the left one' : 'the right one');
-return mc(rng, sk, say(rng, sk, 'Which side has ' + (wantHeavy ? 'more ' : 'fewer ') + t + '?', 'Which side has ' + (wantHeavy ? 'more' : 'fewer') + '?'),
+var wIsWeight = /heav|weigh|\blight\b/.test(String((sk && sk.name) || '').toLowerCase());
+return mc(rng, sk, wIsWeight ? 'Which side is ' + (wantHeavy ? 'heavier' : 'lighter') + '?'
+: say(rng, sk, 'Which side has ' + (wantHeavy ? 'more ' : 'fewer ') + t + '?', 'Which side has ' + (wantHeavy ? 'more' : 'fewer') + '?'),
 ans, ['the left one', 'the right one', 'they are the same'].filter(function (v) { return v !== ans; }), {
 visual: V.bar([{ v: a, label: 'left' }, { v: b, label: 'right' }], { noun: t, label: 'compare the two sides' }),
-explain: ['Count the ' + t + ' on each side.', 'The left side has ' + a + ' and the right side has ' + b + '.',
-'The side the card asks about is <b>' + ans + '</b>.'],
-teach: 'Count both sides: more of the same thing makes that side the heavier one.', b: 0.2
+explain: wIsWeight ? ['The left side has ' + a + ' and the right side has ' + b + '.', 'More objects weigh more, so the side with ' + Math.max(a, b) + ' is heavier.', 'So the answer is <b>' + ans + '</b>.']
+: ['Count the ' + t + ' on each side.', 'The left side has ' + a + ' and the right side has ' + b + '.', 'The side the card asks about is <b>' + ans + '</b>.'],
+teach: wIsWeight ? 'Heavier means more of the same object on that side.' : 'Count both sides: more of the same thing makes that side the heavier one.', b: 0.2
 });
 }
 
@@ -79319,13 +79321,24 @@ explain: ['Say each number in order.', 'The ' + (wantBig ? 'last one when you co
 teach: 'The greatest number is the one you say last when you count.', b: 0.1
 });
 }
+function sEnough(rng, lvl, p, sk) {
+var lim = ceil(p, sk), need = int(rng, 2, Math.max(2, lim)), have = int(rng, Math.max(0, need - 2), need + 2);
+var en = pick(rng, NOUNS), enough = have >= need;
+return I_bool('You need ' + need + ' ' + en + ' and you have ' + have + '. Do you have enough?', enough, {
+visual: twoRows(need, have, en, 'need on top, have below'),
+explain: ['Compare what you have with what you need.', have + (enough ? ' is at least ' : ' is less than ') + need + '.', 'So the answer is <b>' + (enough ? 'yes' : 'no') + '</b>.'],
+teach: 'Enough means you have at least as many as you need.', b: 0.2
+});
+}
+
 function leadFor(p, sk, rng) {
 var n = String((sk && sk.name) || '').toLowerCase();
+if (p && p.ask === 'sameEnough') return sEnough;
 if (/greater|less|bigger|smaller|greatest|least|largest|smallest|\+|\+|=/.test(n) || (p && p.ask === 'symbols')) {
 return /number/.test(n) || (p && p.ask === 'symbols') ? (chance(rng, 0.5) ? function (r, l, pp, ss) { return sNumerals(r, l, pp, ss, true); } : function (r, l, pp, ss) { return sNumerals(r, l, pp, ss, false); }) : null;
 }
 if (/long|short|tall|high|thick|thin|heavy|light|weigh|hold|more|less|fewer|wide|narrow/.test(n)) {
-if (/heavier|lighter|weigh/.test(n)) return sBalance;
+if (/heavier|lighter|weigh|\bheavy\b|\blight\b/.test(n)) return sBalance;
 if (/holds|hold/.test(n)) return sHoldsMore;
 if (/tallest|shortest|longest/.test(n)) return /shortest/.test(n) ? function (r, l, pp, ss) { return sMostFewest(r, l, pp, ss, false); } : function (r, l, pp, ss) { return sMostFewest(r, l, pp, ss, true); };
 if (/longer|shorter/.test(n)) return /shorter/.test(n) ? function (r, l, pp, ss) { return sLonger(r, l, pp, ss, false); } : function (r, l, pp, ss) { return sLonger(r, l, pp, ss, true); };
@@ -79358,6 +79371,7 @@ return route(rng, lvl, p, sk, leadFor(p, sk, rng));
 BC.ARCHB('compareNumbers', ['PK', 'K'], function (rng, lvl, p, sk) {
 var n = String((sk && sk.name) || '').toLowerCase(), lead = null;
 if (/sides|corners|vertices/.test(n)) return sSidesCorners(rng, lvl, p, sk);
+if (/heav|weigh|\blight\b/.test(n)) return sBalance(rng, lvl, p, sk);
 if (/order/.test(n)) lead = sMatchRow;
 else if (/greatest|largest|bigger/.test(n)) lead = function (r, l, pp, ss) { return sNumerals(r, l, pp, ss, true); };
 else if (/least|smallest/.test(n)) lead = function (r, l, pp, ss) { return sNumerals(r, l, pp, ss, false); };
@@ -80363,6 +80377,13 @@ function namedShape(sk, pool, rng) {
  var raw = String((sk && sk.name) || '').toLowerCase().trim();
  var nm = SHAPE_RAW[raw] || raw;
  var want = SHAPE_NAMED[nm];
+ if (!want && /curv/.test(raw)) want = 'circle';
+ if (!want) {
+   var keys = Object.keys(SHAPE_NAMED);
+   for (var qi = 0; qi < keys.length; qi++) {
+     if (new RegExp('\\b' + keys[qi] + 's?\\b').test(raw) && pool.indexOf(SHAPE_NAMED[keys[qi]]) >= 0) { want = SHAPE_NAMED[keys[qi]]; break; }
+   }
+ }
  return want && pool.indexOf(want) >= 0 ? want : pick(rng, pool);
 }
 var ROLLERS = { sphere: 1, cylinder: 2, cone: 3, circle: 4, oval: 5 };
@@ -80371,9 +80392,12 @@ function int(rng, a, b) { return a + Math.floor(rng() * (b - a + 1)); }
 function chance(rng, p) { return rng() < p; }
 function shuffle(rng, a) { return R.shuffle(rng, a); }
 function say(rng, sk, long, short) { return DP && DP.say ? DP.say(sk, long, short) : short; }
-function poolFor(p) {
+function poolFor(p, sk) {
+var nmP = String((sk && sk.name) || '').toLowerCase();
 if (p && p.dim === '3d') return SOLID;
 if (p && p.dim === '2d') return FLAT;
+if (/solid|three-dimensional|3-dimensional|sphere|cube|cylinder|cone|prism|pyramid|polyhedr/.test(nmP)) return SOLID;
+if (/flat|two-dimensional|2-dimensional/.test(nmP)) return FLAT;
 return FLAT.concat(SOLID);
 }
 
@@ -80406,7 +80430,7 @@ return v;
 
 
 function sName(rng, lvl, p, sk) {
-var pool = poolFor(p), s = namedShape(sk, pool, rng);
+var pool = poolFor(p, sk), s = namedShape(sk, pool, rng);
 var others = three(rng, pool, s);
 return mcStr(rng, sk, say(rng, sk, 'What is this shape?', 'What is this shape?'), s,
 others.filter(function (v) { return v !== s; }), {
@@ -80418,7 +80442,7 @@ teach: 'A shape keeps its name whatever size it is or which way it faces.', b: -
 }
 
 function sPointTo(rng, lvl, p, sk) {
-var pool = poolFor(p), s = namedShape(sk, pool, rng);
+var pool = poolFor(p, sk), s = namedShape(sk, pool, rng);
 var row = three(rng, pool, s);
 var right = row.indexOf(s);
 return mc(rng, sk, say(rng, sk, 'Point to the ' + s + '.', 'Point to the ' + s + '.'),
@@ -80432,7 +80456,7 @@ teach: 'Match the name to the shape before you choose.', b: -0.1
 }
 
 function sOddOut(rng, lvl, p, sk) {
-var pool = poolFor(p), a = namedShape(sk, pool, rng), b = pick(rng, pool), guard = 0;
+var pool = poolFor(p, sk), a = namedShape(sk, pool, rng), b = pick(rng, pool), guard = 0;
 while (b === a && guard++ < 40) b = pick(rng, pool);
 var at = int(rng, 0, 2), row = [a, a, a];
 row[at] = b;
@@ -80447,7 +80471,7 @@ teach: 'Sort by what the shapes are, not by where they sit.', b: 0
 }
 
 function sSort(rng, lvl, p, sk) {
-var pool = poolFor(p), s = namedShape(sk, pool, rng);
+var pool = poolFor(p, sk), s = namedShape(sk, pool, rng);
 var solid = SOLID.indexOf(s) >= 0;
 var groups = p && p.dim === 'both' ? ['flat shapes', 'solid shapes'] : [s, pick(rng, pool.filter(function (v) { return v !== s; }))];
 var ans = p && p.dim === 'both' ? (solid ? 'solid shapes' : 'flat shapes') : groups[0];
@@ -80493,23 +80517,22 @@ teach: 'Faces are the flat surfaces, edges where two meet, vertices the corners.
 });
 }
 var pool = FLAT.slice();
-var NAMED = { square: 'square', triangle: 'triangle', circle: 'circle', rectangle: 'rectangle', hexagon: 'hexagon', rhombus: 'diamond', diamond: 'diamond', oval: 'oval', star: 'star', heart: 'heart' };
-var named = NAMED[nm];
-var s = named && pool.indexOf(named) >= 0 ? named : pick(rng, pool), n = SIDES[s] != null ? SIDES[s] : 0;
-if (n < 1) s = 'square', n = 4;
+var s = namedShape(sk, pool, rng), n = SIDES[s] != null ? SIDES[s] : 0;
+var wSides = n === 0 ? [1, 2, 4] : [n + 1, n - 1, n + 2];
+if (n < 1 && !/circle|oval/.test(s)) { s = 'square'; n = 4; wSides = [5, 3, 6]; }
 return mc(rng, sk, say(rng, sk, 'How many sides does the ' + s + ' have?', 'Count the sides of the ' + s + '.'),
-n, [n + 1, n - 1, n + 2].filter(function (v) { return v >= 0 && v <= 10 && v !== n; }), {
+n, wSides.filter(function (v) { return v >= 0 && v <= 10 && v !== n; }), {
 visual: oneShape(rng, s, 'count the sides'),
-explain: ['Touch each side once while counting.', 'The ' + s + ' has ' + n + ' sides.',
+explain: ['Touch each side once while counting.', n === 0 ? 'A ' + s + ' has no straight sides: it is one smooth curve.' : 'The ' + s + ' has ' + n + ' sides.',
 'So the answer is <b>' + n + '</b>.'],
 teach: 'Sides are the straight lines around the outside of a shape.', b: 0
 });
 }
 
 function sCompose(rng, lvl, p, sk) {
-var pair = [[ 'triangle', 'triangle', 'square' ], [ 'square', 'square', 'rectangle' ]];
-var composeName = String((sk && sk.name) || '').toLowerCase();
-var q = /square/.test(composeName) ? pair[1] : /triangle/.test(composeName) ? pair[0] : pick(rng, pair);
+var pair = [[ 'triangle', 'triangle', 'square' ], [ 'square', 'square', 'rectangle' ], [ 'half-circle', 'half-circle', 'circle' ]];
+var focusC = namedShape(sk, ['triangle', 'square', 'circle'], rng);
+var q = focusC === 'circle' ? pair[2] : focusC === 'square' ? pair[1] : focusC === 'triangle' ? pair[0] : pick(rng, pair);
 return mcStr(rng, sk, say(rng, sk, 'Two ' + q[0] + 's put together make a \u2026', 'Two ' + q[0] + 's make a \u2026'),
 q[2], ['circle', 'hexagon', 'oval'], {
 visual: V.grid({ rows: 1, cols: 2, cells: [['●', '●']], noun: q[0], label: 'put them together' }),
@@ -80520,7 +80543,11 @@ teach: 'Two shapes put together make a new, larger shape.', b: 0.2
 }
 
 function sRealWorld(rng, lvl, p, sk) {
-var keys = Object.keys(REAL), rawN = String((sk && sk.name) || '').toLowerCase().trim(), nmN = SHAPE_RAW[rawN] || rawN, k = REAL[nmN] ? nmN : pick(rng, keys), list = REAL[k];
+var keys = Object.keys(REAL), rawN = String((sk && sk.name) || '').toLowerCase().trim(), nmN = SHAPE_RAW[rawN] || rawN;
+var wantSolid = /solid|three-dimensional|3-dimensional/.test(rawN), wantFlat = /flat|two-dimensional|2-dimensional/.test(rawN);
+var poolKeys = keys.filter(function (kk) { return wantSolid ? !!REAL_SOLID[kk] : wantFlat ? !REAL_SOLID[kk] : true; });
+var namedK = keys.filter(function (kk) { return new RegExp('\\b' + kk + 's?\\b').test(rawN); })[0];
+var k = REAL[nmN] ? nmN : namedK || pick(rng, poolKeys.length ? poolKeys : keys), list = REAL[k];
 var other = [];
 Object.keys(REAL).forEach(function (kk) { if (kk !== k && !REAL_SOLID[kk] === !REAL_SOLID[k]) other.push(REAL[kk][0]); });
 other = shuffle(rng, other).slice(0, 2);
@@ -80874,6 +80901,33 @@ explain: ['Look at the row of three.', wantMiddle ? 'The middle one is between t
 teach: 'Beside means next to; the middle one is between the others.', b: 0.1
 });
 }
+
+function sFrontBehind(rng, lvl, p, sk, wantFront) {
+var g = pick(rng, GROUPS), o = otherGroup(rng, g);
+var front = pick(rng, g.any), back = pick(rng, o.any);
+var mid = pick(rng, g.any.filter(function (v) { return v !== front; })) || pick(rng, g.any);
+var ans = wantFront ? front : back;
+return mc(rng, sk, say(rng, sk, 'Which one is ' + (wantFront ? 'in front of' : 'behind') + ' the ' + mid + '?',
+'Which one is ' + (wantFront ? 'in front' : 'behind') + '?'), ans,
+[wantFront ? back : front, mid].filter(function (v) { return v !== ans; }), {
+visual: V.grid({ rows: 1, cols: 3, cells: [[front, mid, back]], label: 'front on the left, back on the right' }),
+explain: ['The line runs from front (left) to back (right).', 'The one ' + (wantFront ? 'in front of' : 'behind') + ' ' + mid + ' is ' + ans + '.', 'So the answer is <b>' + ans + '</b>.'],
+teach: 'In front means nearer the front of the line; behind means further back.', b: 0
+});
+}
+
+function sInsideOutside(rng, lvl, p, sk, wantInside) {
+var g = pick(rng, GROUPS), o = otherGroup(rng, g);
+var inA = pick(rng, g.any), inB = pick(rng, g.any.filter(function (v) { return v !== inA; })) || pick(rng, g.any);
+var outA = pick(rng, o.any), outB = pick(rng, o.any.filter(function (v) { return v !== outA; })) || pick(rng, o.any);
+var ans = wantInside ? inA : outA;
+var others = [wantInside ? inB : inA, wantInside ? outA : outB, wantInside ? outB : inB].filter(function (v, ix, arr) { return v !== ans && arr.indexOf(v) === ix; });
+return mc(rng, sk, say(rng, sk, 'Which one is ' + (wantInside ? 'inside' : 'outside') + ' the circle?', 'Which one is ' + (wantInside ? 'inside' : 'outside') + '?'), ans, others, {
+visual: V.grid({ rows: 2, cols: 2, cells: [[inA, inB], [outA, outB]], rowLabels: ['inside the circle', 'outside the circle'], label: 'where each object is' }),
+explain: ['Read the row labels.', (wantInside ? 'The inside row holds ' : 'The outside row holds ') + ans + '.', 'So the answer is <b>' + ans + '</b>.'],
+teach: 'Inside is within the circle; outside is beyond it.', b: 0.1
+});
+}
 var SHAPES = [sOddOut, sWhichGroup, sCountGroup, sPatternNext, sPatternMiddle, sPatternWrong,
 function (r, l, p, s) { return sAboveBelow(r, l, p, s, true); },
 function (r, l, p, s) { return sAboveBelow(r, l, p, s, false); },
@@ -80899,8 +80953,13 @@ var kind = String((p && p.kind) || '').toLowerCase();
 var lead = null;
 if (/left|right/.test(kind)) lead = function (r, l, pp, ss) { return sBesideMiddle(r, l, pp, ss, false); };
 else if (/middle/.test(kind)) lead = function (r, l, pp, ss) { return sBesideMiddle(r, l, pp, ss, true); };
+else if (/beside|next/.test(kind)) lead = function (r, l, pp, ss) { return sBesideMiddle(r, l, pp, ss, false); };
+else if (/front|behind/.test(kind)) lead = function (r, l, pp, ss) { return sFrontBehind(r, l, pp, ss, chance(r, 0.5)); };
+else if (/inside|outside/.test(kind)) lead = function (r, l, pp, ss) { return sInsideOutside(r, l, pp, ss, chance(r, 0.5)); };
+else if (/above/.test(kind) && /below/.test(kind)) lead = function (r, l, pp, ss) { return sAboveBelow(r, l, pp, ss, chance(r, 0.5)); };
 else if (/top|above/.test(kind)) lead = function (r, l, pp, ss) { return sAboveBelow(r, l, pp, ss, true); };
 else if (/bottom|below/.test(kind)) lead = function (r, l, pp, ss) { return sAboveBelow(r, l, pp, ss, false); }
+if (typeof lead === 'function') { var li = lead(rng, lvl, p, sk); if (li) return li; }
 return route(rng, lvl, p, sk, lead);
 });
 if (typeof G === 'function') {
@@ -100545,7 +100604,7 @@ return askStr(rng, sk, 'A bag holds ' + a + ' red beads and ' + b + ' blue beads
 explain: explainOk(['Divide both terms by ' + g + ': ' + a + ' ÷ ' + g + ' = ' + (a / g) + ', ' + b + ' ÷ ' + g + ' = ' + (b / g) + '.', 'Simplest form: <b>' + right + '</b>.'], right) });
 },
 function () {
-if (!/rate|unit|speed|pace|per|miles per|cost per|unit price/.test(ttl)) return null;
+if (!/rate|unit|speed|pace|\bper\b|miles per|cost per|unit price/.test(ttl)) return null;
 var ans = t / u;
 return ask(rng, sk, 'A cyclist rides ' + t * u + ' miles in ' + u + ' hours. What is the unit rate, in miles per hour?', t, [t * u, t + u, u], {
 tol: 0.01, lim: 500, teach: 'A unit rate divides so the denominator becomes 1.',
@@ -104094,7 +104153,7 @@ return out;
 }
 
 function graphShape(rng, lvl, sk, ttl, which) {
-if (!/graph|plot|curve|coordinate|line|plane|axis/i.test(ttl)) return null;
+if (!/graph|plot|curve|coordinate|\blines?\b|\bplanes?\b|\bax(es|is)\b/i.test(ttl)) return null;
 
 var dtl = String(ttl || sk.name || '').toLowerCase();
 if (/bar graph|picture graph|pictograph|dot plot|line plot|stem-and-leaf|stem and leaf|histogram|scatter|circle graph|pie graph|frequency table|two-way|line graph|read a table|interpret (?:the )?table|data set|mean|median|mode|range|outlier/.test(dtl)) return null;
@@ -119482,6 +119541,47 @@ return card(rng, sk, 'Write ' + stdVal + ' in scientific notation.', sciTxt,
 'Move the decimal point until one nonzero digit is in front: ' + sciTxt + '.',
 'Scientific notation is a × 10^n with 1 ≤ a < 10.', bFor(lvl));
 }
+if (/scientific notation/.test(title)) {
+var s1 = int(rng, 2, 9), s2 = int(rng, 2, 9), se1 = int(rng, 1, 4), se2 = int(rng, 1, 3);
+if (R.chance(rng, 0.5)) {
+var prod = s1 * s2, pexp = se1 + se2, mProd = prod, mExp = pexp;
+while (mProd >= 10) { mProd = mProd / 10; mExp += 1; }
+var pRight = mProd + ' × 10^' + mExp;
+var pWrongs = [prod + ' × 10^' + pexp, (mProd + 1) + ' × 10^' + mExp, mProd + ' × 10^' + (mExp + 1)].filter(function (v, ix, arr) { return v !== pRight && arr.indexOf(v) === ix; });
+return card(rng, sk, 'Multiply: (' + s1 + ' × 10^' + se1 + ') × (' + s2 + ' × 10^' + se2 + '). Write the answer in scientific notation.', pRight, pWrongs,
+'Multiply the first factors: ' + s1 + ' × ' + s2 + ' = ' + prod + '.',
+'Add the exponents: ' + se1 + ' + ' + se2 + ' = ' + pexp + '. Normalising gives ' + pRight + '.', bFor(lvl));
+}
+var v1 = s1 * Math.pow(10, se1), v2 = s2 * Math.pow(10, se2);
+var cRight = v1 > v2 ? '>' : v1 < v2 ? '<' : '=';
+var cWrongs = ['>', '<', '='].filter(function (v) { return v !== cRight; });
+return card(rng, sk, 'Compare: ' + s1 + ' × 10^' + se1 + ' ○ ' + s2 + ' × 10^' + se2, cRight, cWrongs,
+'Write both as ordinary numbers: ' + v1 + ' and ' + v2 + '.',
+'The larger exponent decides first; the first factor breaks a tie.', bFor(lvl));
+}
+if (/powers? of ten/.test(title)) {
+var p10 = int(rng, 1, 6), p10m = int(rng, 2, 9), p10v = Math.pow(10, p10);
+if (R.chance(rng, 0.5)) return card(rng, sk, 'What is 10^' + p10 + '?', String(p10v),
+[String(Math.pow(10, p10 - 1)), String(p10 * 10), String(p10v + 10)].filter(function (v, ix, arr) { return v !== String(p10v) && arr.indexOf(v) === ix; }),
+'10^' + p10 + ' is ' + p10 + ' factors of 10.', 'The answer is a 1 followed by ' + p10 + ' zeros.', bFor(lvl));
+return card(rng, sk, 'What is ' + p10m + ' × 10^' + p10 + '?', String(p10m * p10v),
+[String(p10m * Math.pow(10, p10 - 1)), String(p10m + p10), String(p10m * Math.pow(10, p10 + 1))].filter(function (v, ix, arr) { return v !== String(p10m * p10v) && arr.indexOf(v) === ix; }),
+'Multiplying by 10^' + p10 + ' appends ' + p10 + ' zeros.', p10m + ' × ' + p10v + ' = ' + (p10m * p10v) + '.', bFor(lvl));
+}
+if (/evaluate/.test(title) && /exponential/.test(title)) {
+var ea = int(rng, 2, 5), eb = int(rng, 2, 3), ek = int(rng, 2, 4), ev = ea * Math.pow(eb, ek);
+return card(rng, sk, 'If f(x) = ' + ea + ' · ' + eb + '^x, what is f(' + ek + ')?', String(ev),
+[String(ea * eb * ek), String(ea * Math.pow(eb, ek + 1)), String(Math.pow(ea, ek) * eb)].filter(function (v, ix, arr) { return v !== String(ev) && arr.indexOf(v) === ix; }),
+'Substitute x = ' + ek + ': ' + ea + ' × ' + eb + '^' + ek + '.',
+eb + '^' + ek + ' = ' + Math.pow(eb, ek) + ', and ' + ea + ' × ' + Math.pow(eb, ek) + ' = ' + ev + '.', bFor(lvl));
+}
+if (/evaluate/.test(title) && /numerical|exponents/.test(title)) {
+var nB = int(rng, 2, 5), nE = int(rng, 2, 3), nC = int(rng, 1, 10), nV = Math.pow(nB, nE), nAns = nV + nC;
+return card(rng, sk, 'Evaluate ' + nB + '^' + nE + ' + ' + nC + '.', String(nAns),
+[String(nB * nE + nC), String(nV * nC), String(nAns + 1)].filter(function (v, ix, arr) { return v !== String(nAns) && arr.indexOf(v) === ix; }),
+nB + '^' + nE + ' = ' + nB + ' × ' + nB + (nE > 2 ? ' × ' + nB : '') + ' = ' + nV + '.',
+nV + ' + ' + nC + ' = ' + nAns + '.', bFor(lvl));
+}
 if (/log|change of base/.test(title)) {
 var base = int(rng, 2, 5), ex = int(rng, 2, 4), val = Math.pow(base, ex);
 return card(rng, sk, 'What is log base ' + base + ' of ' + val + '?', String(ex),
@@ -119491,6 +119591,14 @@ return card(rng, sk, 'What is log base ' + base + ' of ' + val + '?', String(ex)
 }
 if (/radical|square root|cube root|nth root/.test(title)) {
 var rt = int(rng, 3, 13), sq = rt * rt, cu = int(rng, 2, 9), cu3 = cu * cu * cu;
+if (/graph/.test(title)) {
+var gn = R.pick(rng, [4, 9, 16, 25, 36, 49]), grt = Math.sqrt(gn);
+var gright = '(' + gn + ', ' + grt + ')';
+return card(rng, sk, 'The graph of y = √x is drawn. Which point lies on it?', gright,
+['(' + gn + ', ' + (grt + 1) + ')', '(' + grt + ', ' + gn + ')', '(' + (gn + 1) + ', ' + grt + ')'],
+'A point lies on the graph when y is the square root of x.',
+'√' + gn + ' = ' + grt + ', so the point (' + gn + ', ' + grt + ') is on the curve.', bFor(lvl));
+}
 if (/cube/.test(title)) {
 return card(rng, sk, 'What is the cube root of ' + cu3 + '?', String(cu),
 [String(cu + 1), String(cu * 3), String(cu * cu)],
@@ -119509,7 +119617,7 @@ return card(rng, sk, 'Simplify x^' + (e1 + e2) + ' / x^' + e2 + '.', 'x^' + e1,
 'The bases match, so subtract the exponents: ' + (e1 + e2) + ' minus ' + e2 + '.',
 'Dividing powers with the same base subtracts exponents.', bFor(lvl));
 }
-if (/power of a power|raise|\(x\^/.test(title)) {
+if (/powers? of a power|raise|\(x\^/.test(title)) {
 return card(rng, sk, 'Simplify (x^' + e1 + ')^' + e2 + '.', 'x^' + (e1 * e2),
 ['x^' + (e1 + e2), 'x^' + e1, 'x^' + (e1 * e2 + 1)],
 'A power raised to a power multiplies the exponents: ' + e1 + ' times ' + e2 + '.',
@@ -119521,6 +119629,14 @@ return card(rng, sk, 'Simplify (x^' + e1 + ')(x^' + e2 + ').', 'x^' + (e1 + e2),
 'When multiplying powers with the same base, add their exponents.', bFor(lvl));
 }
 function polynomial(rng, sk, title, lvl) {
+if (/perimeter/.test(title)) {
+var pa = R.pick(rng, [1, 2, 3, 5, 6, 7, 8, 9]), pb = R.pick(rng, [1, 2, 3, 5, 6, 7, 8, 9]);
+var perim = '4x + ' + (2 * pa + 2 * pb);
+return card(rng, sk, 'A rectangle has sides (x + ' + pa + ') and (x + ' + pb + '). What is its perimeter?', perim,
+['2x + ' + (pa + pb), 'x^2 + ' + (pa + pb) + 'x + ' + (pa * pb), '4x + ' + (pa + pb)],
+'Perimeter is 2 × (length + width).',
+'2 × ((x + ' + pa + ') + (x + ' + pb + ')) = 2 × (2x + ' + (pa + pb) + ') = ' + perim + '.', bFor(lvl));
+}
 if (/factor|zero|root|quadratic/.test(title)) {
 var p = int(rng, 1, 4), q = int(rng, 2, 6);
 var bC = -(p + q), cC = p * q;
@@ -184876,6 +184992,61 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       teach: 'Two steps: subtract, then subtract again.'
     });
   });
+  G('g4-sort_multiples_into_a_venn_diagram', function (rng) {
+    var a = R.int(rng, 2, 5), b = R.int(rng, 2, 6);
+    while (b === a || a % b === 0 || b % a === 0) b = R.int(rng, 2, 6);
+    var n0 = R.pick(rng, [a * b, a * b * 2, a * R.int(rng, 1, 5), b * R.int(rng, 1, 5)]);
+    var right = n0 % a === 0 && n0 % b === 0 ? 'both circles' : n0 % a === 0 ? 'multiples of ' + a + ' only' : n0 % b === 0 ? 'multiples of ' + b + ' only' : 'neither circle';
+    var region = ['both circles', 'multiples of ' + a + ' only', 'multiples of ' + b + ' only', 'neither circle'];
+    var o = R.shuffle(rng, region);
+    return I_choice('A Venn diagram has one circle for multiples of ' + a + ' and one for multiples of ' + b + '. Where does ' + n0 + ' go?', o, o.indexOf(right), {
+      explain: [a + ' × ? = ' + n0 + '? ' + (n0 % a === 0 ? 'Yes, ' + n0 + ' is a multiple of ' + a : 'No, ' + n0 + ' is not a multiple of ' + a) + '.', b + ' × ? = ' + n0 + '? ' + (n0 % b === 0 ? 'Yes, it is also a multiple of ' + b : 'No, it is not a multiple of ' + b) + '.', 'So ' + n0 + ' goes in <b>' + right + '</b>.'],
+      teach: 'A number inside both circles must be a multiple of both numbers.'
+    });
+  });
+  function chooseMultiple(rng, hi) {
+    var n = R.int(rng, 2, hi), mult = n * R.int(rng, 2, Math.max(2, Math.floor(hi / n)));
+    var wrongs = [];
+    while (wrongs.length < 3) { var v = R.int(rng, 2, hi + 3); if (v % n !== 0 && wrongs.indexOf(v) < 0 && v !== mult) wrongs.push(v); }
+    var o2 = R.shuffle(rng, [String(mult)].concat(wrongs.map(String)));
+    return I_choice('Which number is a multiple of ' + n + '?', o2, o2.indexOf(String(mult)), {
+      explain: [n + ' × ' + (mult / n) + ' = ' + mult + '.', 'So ' + mult + ' is a multiple of ' + n + '.', 'The others leave a remainder when divided by ' + n + '.'],
+      teach: 'A multiple is what you land on when you skip-count by the number.'
+    });
+  }
+  G('g4-choose_the_multiples_of_a_given_number_up_to_12', function (rng) { return chooseMultiple(rng, 12); });
+  G('g4-choose_the_multiples_of_a_given_number_up_to_10', function (rng) { return chooseMultiple(rng, 10); });
+  function isPrimeN(n) { if (n < 2) return false; for (var d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; }
+  function classifyNumGen(rng) {
+    var mode = R.int(rng, 0, 2);
+    if (mode === 0) {
+      var n0 = R.int(rng, 2, 60), even = n0 % 2 === 0;
+      var o0 = R.shuffle(rng, ['It is even', 'It is odd']);
+      return I_choice('Is ' + n0 + ' even or odd?', o0, o0.indexOf(even ? 'It is even' : 'It is odd'), {
+        explain: [n0 + ' ÷ 2 = ' + Math.floor(n0 / 2) + (even ? ' with no remainder.' : ' remainder 1.'), even ? 'No remainder means even.' : 'A remainder of 1 means odd.'],
+        teach: 'Even numbers end in 0, 2, 4, 6 or 8; odd ones end in 1, 3, 5, 7 or 9.'
+      });
+    }
+    if (mode === 1) {
+      var n1 = R.int(rng, 2, 30), prime = isPrimeN(n1), sf = 2;
+      while (n1 % sf) sf++;
+      var o1 = R.shuffle(rng, ['It is prime', 'It is composite']);
+      return I_choice('Is ' + n1 + ' prime or composite?', o1, o1.indexOf(prime ? 'It is prime' : 'It is composite'), {
+        explain: ['Try the factors up to ' + Math.floor(Math.sqrt(n1)) + '.', prime ? n1 + ' has only the factors 1 and itself.' : n1 + ' = ' + sf + ' × ' + (n1 / sf) + '.'],
+        teach: 'A prime has exactly two factors; a composite has more.'
+      });
+    }
+    var RAT = [['0.25', 'rational'], ['3/4', 'rational'], ['\u221a2', 'irrational'], ['\u221a9', 'rational'], ['\u03c0', 'irrational'], ['-2', 'rational'], ['0.333\u2026', 'rational'], ['\u221a5', 'irrational']];
+    var pickR = R.pick(rng, RAT);
+    var o2 = R.shuffle(rng, ['It is rational', 'It is irrational']);
+    return I_choice('Is ' + pickR[0] + ' rational or irrational?', o2, o2.indexOf(pickR[1] === 'rational' ? 'It is rational' : 'It is irrational'), {
+      explain: [pickR[1] === 'rational' ? 'It can be written as a fraction of two integers.' : 'It cannot be written as a fraction of two integers.', 'So ' + pickR[0] + ' is <b>' + pickR[1] + '</b>.'],
+      teach: 'Rational numbers are fractions of integers; irrational ones are not.'
+    });
+  }
+  G('g6-classify_numbers', classifyNumGen);
+  G('g8-classify_numbers', classifyNumGen);
+  G('a1-classify_numbers', classifyNumGen);
 })();
  
 (function () {
