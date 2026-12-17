@@ -105037,7 +105037,8 @@ var passes = (promisesFigure(sk) && shapesThatDraw >= 6) ? (strict ? [true] : [t
 for (var pass = 0; pass < passes.length; pass++) {
 var need = passes[pass];
 
-var keep = need ? [] : null;
+var keep = need ? [] : null, firstAny = null;
+var ineqOnly = /inequalit/.test(String((sk && sk.name) || '').toLowerCase());
 for (j = 0; j < order.length; j++) {
 try {
 var it = deck[order[j]] && deck[order[j]]();
@@ -105045,6 +105046,7 @@ if (it && it.spec) {
 it.sub = it.sub || '';
 it = withModel(it, sk);
 if (need && !carriesPromisedFigure(sk, it)) continue;
+if (ineqOnly && !/[<>≤≥]/.test(String(it.prompt || '').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>'))) { if (!firstAny) firstAny = it; continue; }
 if (!need) return it;
 keep.push(it);
 if (keep.length >= 4) break;                 
@@ -105052,6 +105054,7 @@ if (keep.length >= 4) break;
 } catch (e) {  }
 }
 if (keep && keep.length) return keep[Math.floor(rng() * keep.length)];
+if (firstAny) return firstAny;
 }
 return null;
 }
@@ -105113,7 +105116,7 @@ if (nOld < 3) {
 var retry = buildDeck(fam, rng, lvl, sk);
 if (retry && retry.spec) return withModel(retry, sk);
 }
-try { var fb = before(rng, lvl); if (fb && fb.spec) return withModel(fb, sk); } catch (e2) { }
+try { var fb = before(rng, lvl); if (fb && fb.spec && (!/inequalit/.test(String(sk.name || '').toLowerCase()) || /[<>≤≥]/.test(String(fb.prompt || '').replace(/<[^>]*>/g, ' ')))) return withModel(fb, sk); } catch (e2) { }
 var again = buildDeck(fam, rng, lvl, sk);
 return again && again.spec ? withModel(again, sk) : null;
 });
@@ -132862,6 +132865,8 @@ return out;
 }
 function renderItem() {
 var item = S.item, view = $('#itemhost') || $('#view');
+var hadFocus = false;
+try { var ae = document.activeElement; hadFocus = !!(ae && ae !== document.body && ae.closest && ae.closest('#view, #itemhost')); } catch (e) { }
 if (!item) { renderEmpty(view); return; }
 var sk = root.SKILL_BY_ID[item.skill] || { name: item.skill, code: '', band: '' };
 var sst = E.skillState(item.skill) || { m: 0, a: 0, lvl: 3 };
@@ -132884,6 +132889,7 @@ var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill a
 : item.why === 'consolidate' ? h('span', { class: 'pill', title: 'newer skills have no items yet', text: 'keeping it sharp' }) : null;
 
 var lvLine = S.view === 'practice' ? runLine() : null;
+var promptEl = h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), tabindex: '-1', html: TEX.html(item.prompt) });
 var card = h('div', { class: 'card', id: 'card' }, [
 h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
@@ -132892,11 +132898,11 @@ sk.code ? h('span', { class: 'code', text: sk.code }) : null,
 whyChip, lvLine ? h('div', { class: 'lvgroup' }, [lvLine, lv]) : lv
 ]),
 item.visual && (!E.st.settings || E.st.settings.showVisual !== false) ? h('div', { class: 'visual' + (sk.band === 'PK' ? ' band-pk' : sk.band === 'K' ? ' band-k' : '') }, [renderVisual(item.visual, sk.band)]) : null,
-h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), html: TEX.html(item.prompt) }),
+promptEl,
 item.sub ? h('div', { class: 'sub', html: TEX.html(item.sub) }) : null,
 h('div', { class: 'answer', id: 'answer' }, [buildAnswer(item)]),
 h('div', { class: 'row', style: { marginTop: '14px' }, id: 'actions' }),
-h('div', { id: 'feedback' })
+h('div', { id: 'feedback', role: 'status', 'aria-live': 'polite' })
 ]);
 clear(view).appendChild(card);
 renderActions();
@@ -132904,6 +132910,7 @@ if (S.answered) revealAnswer();
 var inp = $('#itemhost #ans') || $('#view #ans');
 
 if (inp && !S.answered && !TOUCH && !legalOpen()) setTimeout(function () { try { inp.focus(); } catch (e) { } }, 30);
+else if (hadFocus && !S.answered && !TOUCH && !legalOpen()) setTimeout(function () { try { promptEl.focus({ preventScroll: true }); } catch (e) { } }, 30);
 if (!S.answered) {
 var stxt = speechText(item);
 
@@ -132927,14 +132934,18 @@ if (item.hint && item.hint !== item.teach) add(item.hint);
 add(item.teach);
 return out.length ? out : ['What does the question give you, and what is it asking for?'];
 }
+function hintLabel(lad) { return !S.hintStep ? 'Hint' : (S.hintStep >= lad.length ? 'Hide hint' : 'More hint'); }
 function showHint() {
 var fb = $('#view #feedback'); if (!fb || !S.item) return;
 var lad = hintLadder(S.item);
-if (S.hintStep >= lad.length) { clear(fb); S.hintStep = 0; return; }
+if (S.hintStep >= lad.length) { clear(fb); S.hintStep = 0; }
+else {
 S.hintStep++;
 clear(fb).appendChild(h('div', { class: 'hintbox', id: 'hintbox' }, lad.slice(0, S.hintStep).map(function (t) {
 return h('div', { html: TEX.html(t) });
 })));
+}
+var hb = $('#view #hintbtn'); if (hb) hb.textContent = hintLabel(lad);
 }
 function showExample() {
 var ex = document.querySelector('#view .worked-ex');
@@ -132953,8 +132964,8 @@ if (!S.answered) {
 box.appendChild(h('button', { class: 'btn primary', type: 'button', on: { click: submit } }, 'Check answer'));
 if (!S.item.diag && (!E.st.settings || E.st.settings.hints !== false)) {
 box.appendChild(h('button', {
-class: 'btn ghost', type: 'button', on: { click: showHint }
-}, S.hintStep ? 'More hint' : 'Hint'));
+class: 'btn ghost', type: 'button', id: 'hintbtn', on: { click: showHint }
+}, hintLabel(hintLadder(S.item))));
 box.appendChild(h('button', { class: 'btn ghost', type: 'button', on: { click: showExample } }, 'Example'));
 
 box.appendChild(h('button', { class: 'btn ghost', type: 'button', title: 'Set this card aside without answering', on: { click: function () { finish(false, true); } } }, 'Skip'));
@@ -134935,11 +134946,14 @@ rd.onload = function () {
 try {
 var o = JSON.parse(String(rd.result));
 if (!o || (!o.sk && !o.log && !o.thetaSeen)) { toast('That is not a MathPath progress file'); return; }
+askConfirm('Import this progress file?', 'The record in this browser will be replaced. You can still bring it back with Restore auto-save.', 'Import', 'Cancel').then(function (yes) {
+if (!yes) return;
 if (o.certificate && o.certificate.v === 1 && o.certificate.name && o.certificate.id) certWrite(o.certificate);
 E.importJSON(String(rd.result), true);
 E.save(true);
 applyLoaded();
 toast('Progress imported');
+});
 } catch (e) { toast('That is not a MathPath progress file'); }
 };
 rd.readAsText(f);
@@ -136079,8 +136093,8 @@ if (switched) showTop();
 var toastT = null;
 function toast(msg) {
 var t = $('#toast'); if (!t) return;
-t.textContent = msg;
 try { t.showPopover(); } catch (e) { return; }
+t.textContent = msg;
 clearTimeout(toastT);
 toastT = setTimeout(function () { try { t.hidePopover(); } catch (e) { } }, 2200);
 }
@@ -136150,7 +136164,7 @@ showHint();
     var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
      
     var AGREE = 'Agree and continue';
-    function voiceDone() { return NEURAL.st !== 'loading'; }
+    function voiceDone() { return NEURAL.st !== 'loading' || (NEURAL.left != null && NEURAL.left <= 0); }
     function gate() { if (ok) ok.disabled = !(ck && ck.checked) || !voiceDone(); }
     function waitTick() {
       if (!legalOpen() || !ok) { stopWait(); return; }
@@ -136167,7 +136181,7 @@ showHint();
       if (NEURAL.deadline == null) dl = now + Math.min(est, 10) * 1000;
       if (NEURAL.deadline == null || dl < NEURAL.deadline) NEURAL.deadline = dl;
       NEURAL.left = Math.max(0, Math.ceil((NEURAL.deadline - now) / 1000));
-      ok.textContent = AGREE + ' (' + NEURAL.left + ')';
+      ok.textContent = NEURAL.left > 0 ? AGREE + ' (' + NEURAL.left + ')' : AGREE;
       gate();
     }
     function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
@@ -151084,6 +151098,8 @@ return out;
 }
 function renderItem() {
 var item = S.item, view = $('#itemhost') || $('#view');
+var hadFocus = false;
+try { var ae = document.activeElement; hadFocus = !!(ae && ae !== document.body && ae.closest && ae.closest('#view, #itemhost')); } catch (e) { }
 if (!item) { renderEmpty(view); return; }
 var sk = root.SKILL_BY_ID[item.skill] || { name: item.skill, code: '', band: '' };
 var sst = E.skillState(item.skill) || { m: 0, a: 0, lvl: 3 };
@@ -151106,6 +151122,7 @@ var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill a
 : item.why === 'consolidate' ? h('span', { class: 'pill', title: 'newer skills have no items yet', text: 'keeping it sharp' }) : null;
 
 var lvLine = S.view === 'practice' ? runLine() : null;
+var promptEl = h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), tabindex: '-1', html: TEX.html(item.prompt) });
 var card = h('div', { class: 'card', id: 'card' }, [
 h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
@@ -151114,11 +151131,11 @@ sk.code ? h('span', { class: 'code', text: sk.code }) : null,
 whyChip, lvLine ? h('div', { class: 'lvgroup' }, [lvLine, lv]) : lv
 ]),
 item.visual && (!E.st.settings || E.st.settings.showVisual !== false) ? h('div', { class: 'visual' + (sk.band === 'PK' ? ' band-pk' : sk.band === 'K' ? ' band-k' : '') }, [renderVisual(item.visual, sk.band)]) : null,
-h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), html: TEX.html(item.prompt) }),
+promptEl,
 item.sub ? h('div', { class: 'sub', html: TEX.html(item.sub) }) : null,
 h('div', { class: 'answer', id: 'answer' }, [buildAnswer(item)]),
 h('div', { class: 'row', style: { marginTop: '14px' }, id: 'actions' }),
-h('div', { id: 'feedback' })
+h('div', { id: 'feedback', role: 'status', 'aria-live': 'polite' })
 ]);
 clear(view).appendChild(card);
 renderActions();
@@ -151126,6 +151143,7 @@ if (S.answered) revealAnswer();
 var inp = $('#itemhost #ans') || $('#view #ans');
 
 if (inp && !S.answered && !TOUCH && !legalOpen()) setTimeout(function () { try { inp.focus(); } catch (e) { } }, 30);
+else if (hadFocus && !S.answered && !TOUCH && !legalOpen()) setTimeout(function () { try { promptEl.focus({ preventScroll: true }); } catch (e) { } }, 30);
 if (!S.answered) {
 var stxt = speechText(item);
 
@@ -151149,14 +151167,18 @@ if (item.hint && item.hint !== item.teach) add(item.hint);
 add(item.teach);
 return out.length ? out : ['What does the question give you, and what is it asking for?'];
 }
+function hintLabel(lad) { return !S.hintStep ? 'Hint' : (S.hintStep >= lad.length ? 'Hide hint' : 'More hint'); }
 function showHint() {
 var fb = $('#view #feedback'); if (!fb || !S.item) return;
 var lad = hintLadder(S.item);
-if (S.hintStep >= lad.length) { clear(fb); S.hintStep = 0; return; }
+if (S.hintStep >= lad.length) { clear(fb); S.hintStep = 0; }
+else {
 S.hintStep++;
 clear(fb).appendChild(h('div', { class: 'hintbox', id: 'hintbox' }, lad.slice(0, S.hintStep).map(function (t) {
 return h('div', { html: TEX.html(t) });
 })));
+}
+var hb = $('#view #hintbtn'); if (hb) hb.textContent = hintLabel(lad);
 }
 function showExample() {
 var ex = document.querySelector('#view .worked-ex');
@@ -151175,8 +151197,8 @@ if (!S.answered) {
 box.appendChild(h('button', { class: 'btn primary', type: 'button', on: { click: submit } }, 'Check answer'));
 if (!S.item.diag && (!E.st.settings || E.st.settings.hints !== false)) {
 box.appendChild(h('button', {
-class: 'btn ghost', type: 'button', on: { click: showHint }
-}, S.hintStep ? 'More hint' : 'Hint'));
+class: 'btn ghost', type: 'button', id: 'hintbtn', on: { click: showHint }
+}, hintLabel(hintLadder(S.item))));
 box.appendChild(h('button', { class: 'btn ghost', type: 'button', on: { click: showExample } }, 'Example'));
 
 box.appendChild(h('button', { class: 'btn ghost', type: 'button', title: 'Set this card aside without answering', on: { click: function () { finish(false, true); } } }, 'Skip'));
@@ -153157,11 +153179,14 @@ rd.onload = function () {
 try {
 var o = JSON.parse(String(rd.result));
 if (!o || (!o.sk && !o.log && !o.thetaSeen)) { toast('That is not a MathPath progress file'); return; }
+askConfirm('Import this progress file?', 'The record in this browser will be replaced. You can still bring it back with Restore auto-save.', 'Import', 'Cancel').then(function (yes) {
+if (!yes) return;
 if (o.certificate && o.certificate.v === 1 && o.certificate.name && o.certificate.id) certWrite(o.certificate);
 E.importJSON(String(rd.result), true);
 E.save(true);
 applyLoaded();
 toast('Progress imported');
+});
 } catch (e) { toast('That is not a MathPath progress file'); }
 };
 rd.readAsText(f);
@@ -154301,8 +154326,8 @@ if (switched) showTop();
 var toastT = null;
 function toast(msg) {
 var t = $('#toast'); if (!t) return;
-t.textContent = msg;
 try { t.showPopover(); } catch (e) { return; }
+t.textContent = msg;
 clearTimeout(toastT);
 toastT = setTimeout(function () { try { t.hidePopover(); } catch (e) { } }, 2200);
 }
@@ -154372,7 +154397,7 @@ showHint();
     var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
      
     var AGREE = 'Agree and continue';
-    function voiceDone() { return NEURAL.st !== 'loading'; }
+    function voiceDone() { return NEURAL.st !== 'loading' || (NEURAL.left != null && NEURAL.left <= 0); }
     function gate() { if (ok) ok.disabled = !(ck && ck.checked) || !voiceDone(); }
     function waitTick() {
       if (!legalOpen() || !ok) { stopWait(); return; }
@@ -154389,7 +154414,7 @@ showHint();
       if (NEURAL.deadline == null) dl = now + Math.min(est, 10) * 1000;
       if (NEURAL.deadline == null || dl < NEURAL.deadline) NEURAL.deadline = dl;
       NEURAL.left = Math.max(0, Math.ceil((NEURAL.deadline - now) / 1000));
-      ok.textContent = AGREE + ' (' + NEURAL.left + ')';
+      ok.textContent = NEURAL.left > 0 ? AGREE + ' (' + NEURAL.left + ')' : AGREE;
       gate();
     }
     function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
@@ -169306,6 +169331,8 @@ return out;
 }
 function renderItem() {
 var item = S.item, view = $('#itemhost') || $('#view');
+var hadFocus = false;
+try { var ae = document.activeElement; hadFocus = !!(ae && ae !== document.body && ae.closest && ae.closest('#view, #itemhost')); } catch (e) { }
 if (!item) { renderEmpty(view); return; }
 var sk = root.SKILL_BY_ID[item.skill] || { name: item.skill, code: '', band: '' };
 var sst = E.skillState(item.skill) || { m: 0, a: 0, lvl: 3 };
@@ -169328,6 +169355,7 @@ var whyChip = item.climb ? h('span', { class: item.retry ? 'pill warn' : 'pill a
 : item.why === 'consolidate' ? h('span', { class: 'pill', title: 'newer skills have no items yet', text: 'keeping it sharp' }) : null;
 
 var lvLine = S.view === 'practice' ? runLine() : null;
+var promptEl = h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), tabindex: '-1', html: TEX.html(item.prompt) });
 var card = h('div', { class: 'card', id: 'card' }, [
 h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
@@ -169336,11 +169364,11 @@ sk.code ? h('span', { class: 'code', text: sk.code }) : null,
 whyChip, lvLine ? h('div', { class: 'lvgroup' }, [lvLine, lv]) : lv
 ]),
 item.visual && (!E.st.settings || E.st.settings.showVisual !== false) ? h('div', { class: 'visual' + (sk.band === 'PK' ? ' band-pk' : sk.band === 'K' ? ' band-k' : '') }, [renderVisual(item.visual, sk.band)]) : null,
-h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), html: TEX.html(item.prompt) }),
+promptEl,
 item.sub ? h('div', { class: 'sub', html: TEX.html(item.sub) }) : null,
 h('div', { class: 'answer', id: 'answer' }, [buildAnswer(item)]),
 h('div', { class: 'row', style: { marginTop: '14px' }, id: 'actions' }),
-h('div', { id: 'feedback' })
+h('div', { id: 'feedback', role: 'status', 'aria-live': 'polite' })
 ]);
 clear(view).appendChild(card);
 renderActions();
@@ -169348,6 +169376,7 @@ if (S.answered) revealAnswer();
 var inp = $('#itemhost #ans') || $('#view #ans');
 
 if (inp && !S.answered && !TOUCH && !legalOpen()) setTimeout(function () { try { inp.focus(); } catch (e) { } }, 30);
+else if (hadFocus && !S.answered && !TOUCH && !legalOpen()) setTimeout(function () { try { promptEl.focus({ preventScroll: true }); } catch (e) { } }, 30);
 if (!S.answered) {
 var stxt = speechText(item);
 
@@ -169371,14 +169400,18 @@ if (item.hint && item.hint !== item.teach) add(item.hint);
 add(item.teach);
 return out.length ? out : ['What does the question give you, and what is it asking for?'];
 }
+function hintLabel(lad) { return !S.hintStep ? 'Hint' : (S.hintStep >= lad.length ? 'Hide hint' : 'More hint'); }
 function showHint() {
 var fb = $('#view #feedback'); if (!fb || !S.item) return;
 var lad = hintLadder(S.item);
-if (S.hintStep >= lad.length) { clear(fb); S.hintStep = 0; return; }
+if (S.hintStep >= lad.length) { clear(fb); S.hintStep = 0; }
+else {
 S.hintStep++;
 clear(fb).appendChild(h('div', { class: 'hintbox', id: 'hintbox' }, lad.slice(0, S.hintStep).map(function (t) {
 return h('div', { html: TEX.html(t) });
 })));
+}
+var hb = $('#view #hintbtn'); if (hb) hb.textContent = hintLabel(lad);
 }
 function showExample() {
 var ex = document.querySelector('#view .worked-ex');
@@ -169397,8 +169430,8 @@ if (!S.answered) {
 box.appendChild(h('button', { class: 'btn primary', type: 'button', on: { click: submit } }, 'Check answer'));
 if (!S.item.diag && (!E.st.settings || E.st.settings.hints !== false)) {
 box.appendChild(h('button', {
-class: 'btn ghost', type: 'button', on: { click: showHint }
-}, S.hintStep ? 'More hint' : 'Hint'));
+class: 'btn ghost', type: 'button', id: 'hintbtn', on: { click: showHint }
+}, hintLabel(hintLadder(S.item))));
 box.appendChild(h('button', { class: 'btn ghost', type: 'button', on: { click: showExample } }, 'Example'));
 
 box.appendChild(h('button', { class: 'btn ghost', type: 'button', title: 'Set this card aside without answering', on: { click: function () { finish(false, true); } } }, 'Skip'));
@@ -171379,11 +171412,14 @@ rd.onload = function () {
 try {
 var o = JSON.parse(String(rd.result));
 if (!o || (!o.sk && !o.log && !o.thetaSeen)) { toast('That is not a MathPath progress file'); return; }
+askConfirm('Import this progress file?', 'The record in this browser will be replaced. You can still bring it back with Restore auto-save.', 'Import', 'Cancel').then(function (yes) {
+if (!yes) return;
 if (o.certificate && o.certificate.v === 1 && o.certificate.name && o.certificate.id) certWrite(o.certificate);
 E.importJSON(String(rd.result), true);
 E.save(true);
 applyLoaded();
 toast('Progress imported');
+});
 } catch (e) { toast('That is not a MathPath progress file'); }
 };
 rd.readAsText(f);
@@ -172523,8 +172559,8 @@ if (switched) showTop();
 var toastT = null;
 function toast(msg) {
 var t = $('#toast'); if (!t) return;
-t.textContent = msg;
 try { t.showPopover(); } catch (e) { return; }
+t.textContent = msg;
 clearTimeout(toastT);
 toastT = setTimeout(function () { try { t.hidePopover(); } catch (e) { } }, 2200);
 }
@@ -172594,7 +172630,7 @@ showHint();
     var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
      
     var AGREE = 'Agree and continue';
-    function voiceDone() { return NEURAL.st !== 'loading'; }
+    function voiceDone() { return NEURAL.st !== 'loading' || (NEURAL.left != null && NEURAL.left <= 0); }
     function gate() { if (ok) ok.disabled = !(ck && ck.checked) || !voiceDone(); }
     function waitTick() {
       if (!legalOpen() || !ok) { stopWait(); return; }
@@ -172611,7 +172647,7 @@ showHint();
       if (NEURAL.deadline == null) dl = now + Math.min(est, 10) * 1000;
       if (NEURAL.deadline == null || dl < NEURAL.deadline) NEURAL.deadline = dl;
       NEURAL.left = Math.max(0, Math.ceil((NEURAL.deadline - now) / 1000));
-      ok.textContent = AGREE + ' (' + NEURAL.left + ')';
+      ok.textContent = NEURAL.left > 0 ? AGREE + ' (' + NEURAL.left + ')' : AGREE;
       gate();
     }
     function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
