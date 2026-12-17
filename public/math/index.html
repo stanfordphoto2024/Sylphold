@@ -80530,9 +80530,12 @@ teach: 'Sides are the straight lines around the outside of a shape.', b: 0
 }
 
 function sCompose(rng, lvl, p, sk) {
-var pair = [[ 'triangle', 'triangle', 'square' ], [ 'square', 'square', 'rectangle' ], [ 'half-circle', 'half-circle', 'circle' ]];
-var focusC = namedShape(sk, ['triangle', 'square', 'circle'], rng);
-var q = focusC === 'circle' ? pair[2] : focusC === 'square' ? pair[1] : focusC === 'triangle' ? pair[0] : pick(rng, pair);
+var composeName = String((sk && sk.name) || '').toLowerCase();
+var solidRow = /sphere|cube|cone|cylinder|prism|pyramid|solid|three-dimensional/.test(composeName);
+var solidPair = /sphere/.test(composeName) ? [ 'half-sphere', 'half-sphere', 'sphere' ] : [ 'cube', 'cube', 'rectangular prism' ];
+var pair = solidRow ? [solidPair] : [[ 'triangle', 'triangle', 'square' ], [ 'square', 'square', 'rectangle' ], [ 'half-circle', 'half-circle', 'circle' ]];
+var focusC = solidRow ? null : namedShape(sk, ['triangle', 'square', 'circle'], rng);
+var q = solidRow ? pair[0] : focusC === 'circle' ? pair[2] : focusC === 'square' ? pair[1] : focusC === 'triangle' ? pair[0] : pick(rng, pair);
 return mcStr(rng, sk, say(rng, sk, 'Two ' + q[0] + 's put together make a \u2026', 'Two ' + q[0] + 's make a \u2026'),
 q[2], ['circle', 'hexagon', 'oval'], {
 visual: V.grid({ rows: 1, cols: 2, cells: [['●', '●']], noun: q[0], label: 'put them together' }),
@@ -80567,10 +80570,22 @@ if (DP && DP.mcStr) return DP.mcStr(rng, sk, prompt, [String(answer)].concat(wro
 var opts = [String(answer)].concat(wrongs), sh = shuffle(rng, opts);
 return I_choice(prompt, sh, sh.indexOf(String(answer)), o);
 }
+function sTrace(rng, lvl, p, sk) {
+var TR = [['cube', 'square'], ['cylinder', 'circle'], ['cone', 'circle'], ['sphere', 'circle'], ['square pyramid', 'triangle'], ['rectangular prism', 'rectangle']];
+var t = pick(rng, TR), right = t[1];
+var wrongs = ['triangle', 'circle', 'square', 'rectangle'].filter(function (v) { return v !== right; }).slice(0, 3);
+return mc(rng, sk, 'You trace around one flat face of a ' + t[0] + '. What shape do you get?', right, wrongs, {
+visual: V.grid({ rows: 1, cols: 1, cells: [['●']], noun: right, label: 'the traced face' }),
+explain: ['A face of a solid is flat.', 'The flat face of a ' + t[0] + ' is a ' + right + '.', 'So the traced shape is <b>' + right + '</b>.'],
+teach: 'Tracing a face of a solid gives a flat shape.', b: 0.2
+});
+}
+
 var SHAPES = [sName, sPointTo, sOddOut, sSort, sRollStack, sCountSides, sCompose, sRealWorld];
 if (!BC || !BC.ARCHB) return;
 BC.ARCHB('geometryShapes', ['PK', 'K'], function (rng, lvl, p, sk) {
 var ask = String((p && p.ask) || '').toLowerCase(), lead = null;
+if (/trace/.test(String((sk && sk.name) || '').toLowerCase())) return sTrace(rng, lvl, p, sk);
 if (ask === 'sort' || ask === 'classify') lead = sSort;
 else if (ask === 'compose') lead = sCompose;
 else if (ask === 'realworld') lead = sRealWorld;
@@ -80902,6 +80917,19 @@ teach: 'Beside means next to; the middle one is between the others.', b: 0.1
 });
 }
 
+function sLeftRight(rng, lvl, p, sk) {
+var g = pick(rng, GROUPS), a = pick(rng, g.any);
+var b = pick(rng, g.any.filter(function (v) { return v !== a; })) || pick(rng, g.any);
+var c = pick(rng, g.any.filter(function (v) { return v !== a && v !== b; })) || pick(rng, g.any);
+var cells = [a, b, c], wantLeft = chance(rng, 0.5), ans = wantLeft ? a : c;
+return mc(rng, sk, say(rng, sk, 'Which one is on the ' + (wantLeft ? 'left' : 'right') + '?', 'Which one is on the ' + (wantLeft ? 'left' : 'right') + '?'), ans,
+cells.filter(function (v) { return v !== ans; }), {
+visual: V.grid({ rows: 1, cols: 3, cells: [cells], label: 'read it left to right' }),
+explain: ['Read the row from left to right.', 'The ' + (wantLeft ? 'first one on the left' : 'last one on the right') + ' is ' + ans + '.', 'So the answer is <b>' + ans + '</b>.'],
+teach: 'Left is the start of the row; right is the end.', b: 0.1
+});
+}
+
 function sFrontBehind(rng, lvl, p, sk, wantFront) {
 var g = pick(rng, GROUPS), o = otherGroup(rng, g);
 var front = pick(rng, g.any), back = pick(rng, o.any);
@@ -80951,7 +80979,7 @@ return route(rng, lvl, p, sk, ask === 'middle' ? sPatternMiddle : ask === 'wrong
 BC.ARCHB('position', ['PK', 'K'], function (rng, lvl, p, sk) {
 var kind = String((p && p.kind) || '').toLowerCase();
 var lead = null;
-if (/left|right/.test(kind)) lead = function (r, l, pp, ss) { return sBesideMiddle(r, l, pp, ss, false); };
+if (/left|right/.test(kind)) lead = sLeftRight;
 else if (/middle/.test(kind)) lead = function (r, l, pp, ss) { return sBesideMiddle(r, l, pp, ss, true); };
 else if (/beside|next/.test(kind)) lead = function (r, l, pp, ss) { return sBesideMiddle(r, l, pp, ss, false); };
 else if (/front|behind/.test(kind)) lead = function (r, l, pp, ss) { return sFrontBehind(r, l, pp, ss, chance(r, 0.5)); };
@@ -80963,7 +80991,7 @@ if (typeof lead === 'function') { var li = lead(rng, lvl, p, sk); if (li) return
 return route(rng, lvl, p, sk, lead);
 });
 if (typeof G === 'function') {
-G('pk-left_and_right', function (rng, lvl) { return route(rng, lvl, {}, null, function (r, l, pp, ss) { return sBesideMiddle(r, l, pp, ss, false); }); });
+G('pk-left_and_right', function (rng, lvl) { return sLeftRight(rng, lvl, {}, null) || route(rng, lvl, {}, null, null); });
 G('pk-top_and_bottom', function (rng, lvl) { return route(rng, lvl, {}, null, function (r, l, pp, ss) { return sAboveBelow(r, l, pp, ss, true); }); });
 }
 })();
