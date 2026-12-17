@@ -178,6 +178,7 @@ transition: background-color .2s var(--ease), color .2s var(--ease), transform .
 .skillhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
 .skillhead .name { font-weight: 650; font-size: 15px; letter-spacing: -.01em; }
 .skillhead .code { font-size: 12px; color: var(--ink-3); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.skillhead .lvline { flex: 1 1 auto; min-width: 60px; margin: 0; align-self: center; height: 14px; align-items: flex-end; }
 .lvl { display: inline-flex; gap: 3px; margin-left: auto; align-self: center; align-items: flex-end; }
 .lvl i { width: 7px; border-radius: 2px; background: var(--line); display: block; }
 .lvl i:nth-child(1) { height: 6px; }
@@ -132187,9 +132188,8 @@ h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
 
 sk.code ? h('span', { class: 'code', text: sk.code }) : null,
-whyChip, lv
+whyChip, lvLine, lv
 ]),
-lvLine,
 item.visual ? h('div', { class: 'visual' + (sk.band === 'PK' ? ' band-pk' : sk.band === 'K' ? ' band-k' : '') }, [renderVisual(item.visual, sk.band)]) : null,
 h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), html: TEX.html(item.prompt) }),
 item.sub ? h('div', { class: 'sub', html: TEX.html(item.sub) }) : null,
@@ -132333,7 +132333,7 @@ var v = progressNumbers();
 var track = h('div', {
 class: 'track', role: 'progressbar', 'aria-label': (E.BAND_LABEL[v.band] || v.band) + ' progress',
 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.pct),
-style: { height: '8px', width: '120px', flex: '0 0 auto', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
+style: { height: '8px', width: '100%', minWidth: 0, borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
 }, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: v.wide } })]);
 return h('div', { class: 'lvline', id: 'vrunline' }, [track]);
 }
@@ -133390,37 +133390,8 @@ on: { click: function () { S.manual = r.id; S.queue = []; S.view = 'practice'; S
 ]);
 });
 })())
-]),
-h('div', { class: 'card' }, [
-h('h2', { text: 'Settings' }),
-h('div', { class: 'stack', style: { marginTop: '10px' } }, [
-toggle('Auto-advance after each item', 'autoNext', 'Move to the next question as soon as an answer is checked.'),
-toggle('Read questions and solutions aloud', 'speech', 'Uses the voice on this device; a missed card is read in full.')
-
-]),
-h('hr', { class: 'sep' }),
-h('div', { class: 'row' }, [
-h('div', { class: 'grow' }),
-h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Reset everything')
-])
 ])
 ]));
-}
-function toggle(label, key, sub) {
-var on = !!(E.st.settings && E.st.settings[key]);
-return h('button', {
-class: 'setrow', type: 'button', role: 'switch', 'aria-checked': on ? 'true' : 'false', on: {
-click: function () {
-E.st.settings[key] = !on; E.save();
-
-if (key === 'speech' && E.st.settings.speech) loadNeural(true);   
-render();
-}
-}
-}, [h('span', { class: 'grow' }, [
-h('span', { class: 'set-lbl', text: label }),
-sub ? h('span', { class: 'set-sub', text: sub }) : null
-]), h('span', { class: 'switch', 'aria-hidden': 'true' })]);
 }
 
 var SAVE_KEY = 'mathpath.save.v1';
@@ -133605,7 +133576,8 @@ h('div', { class: 'row between' }, [h('b', { text: 'Learning record' }), line]),
 h('div', { class: 'row', style: { marginTop: '10px' } }, [
 h('button', { class: 'btn small', type: 'button', on: { click: saveProgress } }, 'Save learning progress'),
 h('button', { class: 'btn small', type: 'button', on: { click: loadProgress } }, 'Load learning progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Load auto-save')
+h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Load auto-save'),
+h('button', { class: 'btn small danger', type: 'button', style: { marginLeft: 'auto' }, on: { click: resetAll } }, 'Reset')
 ]),
 storageOK() ? null : h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'This browser is not letting a local page keep data. A save may last only while this tab is open.' })
 ]);
@@ -133712,7 +133684,18 @@ if (!pdf) { toast('Nothing to review yet.'); return; }
 downloadPdf(pdf, 'mathpath-probe-review.pdf');
 };
 clear(view).appendChild(h('div', { class: 'card' }, [
+h('div', { class: 'row between' }, [
 h('h2', { text: 'Placement result' }),
+h('button', {
+class: 'btn ghost', type: 'button', on: {
+click: function () {
+var placed = (E.st.diag && (E.st.diag.level || E.st.diag.band)) || E.level().band;
+if (E.BANDS.indexOf(placed) < 0) placed = E.level().band;
+S.diagReport = null; S.diagStartBand = placed; startDiag(placed);
+}
+}
+}, 'Run it again')
+]),
 h('div', { class: 'muted', html: 'You are working at <b>' + esc(p.bandLabel || '') + '</b>.' }),
 startedAt && metName ? h('div', { class: 'muted', style: { marginTop: '6px' }, text: 'At ' + startedAt + ', where you started: ' + metName + '.' }) : null,
 (loBand && hiBand) ? h('div', { class: 'tiny', style: { marginTop: '4px' }, text: '95% interval: between ' + (E.BAND_LABEL[loBand] || loBand) + ' and ' + (E.BAND_LABEL[hiBand] || hiBand) + (se != null ? ' (standard error ' + se.toFixed(1) + ')' : '') + '.' }) : null,
@@ -133731,18 +133714,7 @@ class: 'btn small', type: 'button', disabled: !root.SKILL_GEN[row.sk.id],
 on: { click: function () { S.manual = row.sk.id; S.diagReport = null; S.item = null; S.queue = []; S.view = 'practice'; render(); } }
 }, root.SKILL_GEN[row.sk.id] ? 'Start' : 'no items')
 ]);
-})) : null,
-h('div', { class: 'row', style: { marginTop: '14px' } }, [
-h('button', {
-class: 'btn ghost', type: 'button', on: {
-click: function () {
-var placed = (E.st.diag && (E.st.diag.level || E.st.diag.band)) || E.level().band;
-if (E.BANDS.indexOf(placed) < 0) placed = E.level().band;
-S.diagReport = null; S.diagStartBand = placed; startDiag(placed);
-}
-}
-}, 'Run it again'),
-])
+})) : null
 ]));
 return;
 }
@@ -149719,9 +149691,8 @@ h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
 
 sk.code ? h('span', { class: 'code', text: sk.code }) : null,
-whyChip, lv
+whyChip, lvLine, lv
 ]),
-lvLine,
 item.visual ? h('div', { class: 'visual' + (sk.band === 'PK' ? ' band-pk' : sk.band === 'K' ? ' band-k' : '') }, [renderVisual(item.visual, sk.band)]) : null,
 h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), html: TEX.html(item.prompt) }),
 item.sub ? h('div', { class: 'sub', html: TEX.html(item.sub) }) : null,
@@ -149865,7 +149836,7 @@ var v = progressNumbers();
 var track = h('div', {
 class: 'track', role: 'progressbar', 'aria-label': (E.BAND_LABEL[v.band] || v.band) + ' progress',
 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.pct),
-style: { height: '8px', width: '120px', flex: '0 0 auto', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
+style: { height: '8px', width: '100%', minWidth: 0, borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
 }, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: v.wide } })]);
 return h('div', { class: 'lvline', id: 'vrunline' }, [track]);
 }
@@ -150922,37 +150893,8 @@ on: { click: function () { S.manual = r.id; S.queue = []; S.view = 'practice'; S
 ]);
 });
 })())
-]),
-h('div', { class: 'card' }, [
-h('h2', { text: 'Settings' }),
-h('div', { class: 'stack', style: { marginTop: '10px' } }, [
-toggle('Auto-advance after each item', 'autoNext', 'Move to the next question as soon as an answer is checked.'),
-toggle('Read questions and solutions aloud', 'speech', 'Uses the voice on this device; a missed card is read in full.')
-
-]),
-h('hr', { class: 'sep' }),
-h('div', { class: 'row' }, [
-h('div', { class: 'grow' }),
-h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Reset everything')
-])
 ])
 ]));
-}
-function toggle(label, key, sub) {
-var on = !!(E.st.settings && E.st.settings[key]);
-return h('button', {
-class: 'setrow', type: 'button', role: 'switch', 'aria-checked': on ? 'true' : 'false', on: {
-click: function () {
-E.st.settings[key] = !on; E.save();
-
-if (key === 'speech' && E.st.settings.speech) loadNeural(true);   
-render();
-}
-}
-}, [h('span', { class: 'grow' }, [
-h('span', { class: 'set-lbl', text: label }),
-sub ? h('span', { class: 'set-sub', text: sub }) : null
-]), h('span', { class: 'switch', 'aria-hidden': 'true' })]);
 }
 
 var SAVE_KEY = 'mathpath.save.v1';
@@ -151137,7 +151079,8 @@ h('div', { class: 'row between' }, [h('b', { text: 'Learning record' }), line]),
 h('div', { class: 'row', style: { marginTop: '10px' } }, [
 h('button', { class: 'btn small', type: 'button', on: { click: saveProgress } }, 'Save learning progress'),
 h('button', { class: 'btn small', type: 'button', on: { click: loadProgress } }, 'Load learning progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Load auto-save')
+h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Load auto-save'),
+h('button', { class: 'btn small danger', type: 'button', style: { marginLeft: 'auto' }, on: { click: resetAll } }, 'Reset')
 ]),
 storageOK() ? null : h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'This browser is not letting a local page keep data. A save may last only while this tab is open.' })
 ]);
@@ -151244,7 +151187,18 @@ if (!pdf) { toast('Nothing to review yet.'); return; }
 downloadPdf(pdf, 'mathpath-probe-review.pdf');
 };
 clear(view).appendChild(h('div', { class: 'card' }, [
+h('div', { class: 'row between' }, [
 h('h2', { text: 'Placement result' }),
+h('button', {
+class: 'btn ghost', type: 'button', on: {
+click: function () {
+var placed = (E.st.diag && (E.st.diag.level || E.st.diag.band)) || E.level().band;
+if (E.BANDS.indexOf(placed) < 0) placed = E.level().band;
+S.diagReport = null; S.diagStartBand = placed; startDiag(placed);
+}
+}
+}, 'Run it again')
+]),
 h('div', { class: 'muted', html: 'You are working at <b>' + esc(p.bandLabel || '') + '</b>.' }),
 startedAt && metName ? h('div', { class: 'muted', style: { marginTop: '6px' }, text: 'At ' + startedAt + ', where you started: ' + metName + '.' }) : null,
 (loBand && hiBand) ? h('div', { class: 'tiny', style: { marginTop: '4px' }, text: '95% interval: between ' + (E.BAND_LABEL[loBand] || loBand) + ' and ' + (E.BAND_LABEL[hiBand] || hiBand) + (se != null ? ' (standard error ' + se.toFixed(1) + ')' : '') + '.' }) : null,
@@ -151263,18 +151217,7 @@ class: 'btn small', type: 'button', disabled: !root.SKILL_GEN[row.sk.id],
 on: { click: function () { S.manual = row.sk.id; S.diagReport = null; S.item = null; S.queue = []; S.view = 'practice'; render(); } }
 }, root.SKILL_GEN[row.sk.id] ? 'Start' : 'no items')
 ]);
-})) : null,
-h('div', { class: 'row', style: { marginTop: '14px' } }, [
-h('button', {
-class: 'btn ghost', type: 'button', on: {
-click: function () {
-var placed = (E.st.diag && (E.st.diag.level || E.st.diag.band)) || E.level().band;
-if (E.BANDS.indexOf(placed) < 0) placed = E.level().band;
-S.diagReport = null; S.diagStartBand = placed; startDiag(placed);
-}
-}
-}, 'Run it again'),
-])
+})) : null
 ]));
 return;
 }
@@ -167251,9 +167194,8 @@ h('div', { class: 'skillhead' }, [
 h('span', { class: 'name', text: sk.name || '' }),
 
 sk.code ? h('span', { class: 'code', text: sk.code }) : null,
-whyChip, lv
+whyChip, lvLine, lv
 ]),
-lvLine,
 item.visual ? h('div', { class: 'visual' + (sk.band === 'PK' ? ' band-pk' : sk.band === 'K' ? ' band-k' : '') }, [renderVisual(item.visual, sk.band)]) : null,
 h('div', { class: 'prompt' + ((sk.band === 'PK' || sk.band === 'K' || sk.band === 'G1') ? ' big' : ''), html: TEX.html(item.prompt) }),
 item.sub ? h('div', { class: 'sub', html: TEX.html(item.sub) }) : null,
@@ -167397,7 +167339,7 @@ var v = progressNumbers();
 var track = h('div', {
 class: 'track', role: 'progressbar', 'aria-label': (E.BAND_LABEL[v.band] || v.band) + ' progress',
 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.pct),
-style: { height: '8px', width: '120px', flex: '0 0 auto', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
+style: { height: '8px', width: '100%', minWidth: 0, borderRadius: '99px', background: 'var(--line)', overflow: 'hidden' }
 }, [h('div', { style: { height: '100%', borderRadius: '99px', background: 'var(--accent)', width: v.wide } })]);
 return h('div', { class: 'lvline', id: 'vrunline' }, [track]);
 }
@@ -168454,37 +168396,8 @@ on: { click: function () { S.manual = r.id; S.queue = []; S.view = 'practice'; S
 ]);
 });
 })())
-]),
-h('div', { class: 'card' }, [
-h('h2', { text: 'Settings' }),
-h('div', { class: 'stack', style: { marginTop: '10px' } }, [
-toggle('Auto-advance after each item', 'autoNext', 'Move to the next question as soon as an answer is checked.'),
-toggle('Read questions and solutions aloud', 'speech', 'Uses the voice on this device; a missed card is read in full.')
-
-]),
-h('hr', { class: 'sep' }),
-h('div', { class: 'row' }, [
-h('div', { class: 'grow' }),
-h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Reset everything')
-])
 ])
 ]));
-}
-function toggle(label, key, sub) {
-var on = !!(E.st.settings && E.st.settings[key]);
-return h('button', {
-class: 'setrow', type: 'button', role: 'switch', 'aria-checked': on ? 'true' : 'false', on: {
-click: function () {
-E.st.settings[key] = !on; E.save();
-
-if (key === 'speech' && E.st.settings.speech) loadNeural(true);   
-render();
-}
-}
-}, [h('span', { class: 'grow' }, [
-h('span', { class: 'set-lbl', text: label }),
-sub ? h('span', { class: 'set-sub', text: sub }) : null
-]), h('span', { class: 'switch', 'aria-hidden': 'true' })]);
 }
 
 var SAVE_KEY = 'mathpath.save.v1';
@@ -168669,7 +168582,8 @@ h('div', { class: 'row between' }, [h('b', { text: 'Learning record' }), line]),
 h('div', { class: 'row', style: { marginTop: '10px' } }, [
 h('button', { class: 'btn small', type: 'button', on: { click: saveProgress } }, 'Save learning progress'),
 h('button', { class: 'btn small', type: 'button', on: { click: loadProgress } }, 'Load learning progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Load auto-save')
+h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Load auto-save'),
+h('button', { class: 'btn small danger', type: 'button', style: { marginLeft: 'auto' }, on: { click: resetAll } }, 'Reset')
 ]),
 storageOK() ? null : h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'This browser is not letting a local page keep data. A save may last only while this tab is open.' })
 ]);
@@ -168776,7 +168690,18 @@ if (!pdf) { toast('Nothing to review yet.'); return; }
 downloadPdf(pdf, 'mathpath-probe-review.pdf');
 };
 clear(view).appendChild(h('div', { class: 'card' }, [
+h('div', { class: 'row between' }, [
 h('h2', { text: 'Placement result' }),
+h('button', {
+class: 'btn ghost', type: 'button', on: {
+click: function () {
+var placed = (E.st.diag && (E.st.diag.level || E.st.diag.band)) || E.level().band;
+if (E.BANDS.indexOf(placed) < 0) placed = E.level().band;
+S.diagReport = null; S.diagStartBand = placed; startDiag(placed);
+}
+}
+}, 'Run it again')
+]),
 h('div', { class: 'muted', html: 'You are working at <b>' + esc(p.bandLabel || '') + '</b>.' }),
 startedAt && metName ? h('div', { class: 'muted', style: { marginTop: '6px' }, text: 'At ' + startedAt + ', where you started: ' + metName + '.' }) : null,
 (loBand && hiBand) ? h('div', { class: 'tiny', style: { marginTop: '4px' }, text: '95% interval: between ' + (E.BAND_LABEL[loBand] || loBand) + ' and ' + (E.BAND_LABEL[hiBand] || hiBand) + (se != null ? ' (standard error ' + se.toFixed(1) + ')' : '') + '.' }) : null,
@@ -168795,18 +168720,7 @@ class: 'btn small', type: 'button', disabled: !root.SKILL_GEN[row.sk.id],
 on: { click: function () { S.manual = row.sk.id; S.diagReport = null; S.item = null; S.queue = []; S.view = 'practice'; render(); } }
 }, root.SKILL_GEN[row.sk.id] ? 'Start' : 'no items')
 ]);
-})) : null,
-h('div', { class: 'row', style: { marginTop: '14px' } }, [
-h('button', {
-class: 'btn ghost', type: 'button', on: {
-click: function () {
-var placed = (E.st.diag && (E.st.diag.level || E.st.diag.band)) || E.level().band;
-if (E.BANDS.indexOf(placed) < 0) placed = E.level().band;
-S.diagReport = null; S.diagStartBand = placed; startDiag(placed);
-}
-}
-}, 'Run it again'),
-])
+})) : null
 ]));
 return;
 }
