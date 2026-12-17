@@ -164,6 +164,7 @@ details.fold[open] > summary { margin-bottom: 10px; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .center { text-align: center; }
 .hidden { display: none !important; }
+[data-lic][hidden] { display: none !important; }
 
 button.btn, .btn {
 font: inherit; font-weight: 650; font-size: var(--fs-body); border-radius: var(--r-md); padding: 11px 18px; cursor: pointer;
@@ -759,6 +760,10 @@ display: flex; flex-direction: column;
 #legal details.legal-more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 #legal details.legal-more[open] summary { margin-bottom: 8px; }
 #legal details.legal-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+#legal .legal-code { margin: 12px 0 0; }
+#legal .legal-code label { display: block; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+#legal .legal-code input.fld { font-size: 16px; padding: 9px 11px; }
+#legal .legal-code .tiny { min-height: 15px; margin-top: 4px; color: var(--bad); }
 
 @media (max-width: 560px) {
 #legal { margin: 16px auto; padding: 20px; }
@@ -919,10 +924,14 @@ dialog.certdlg { width: min(100% - 24px, 960px); max-width: 960px; }
     Nothing in this notice limits consumer rights that the law does not allow to be limited.</p>
     <h2>Contact and changes</h2>
     <p>MathPath is made by Chintien Cheng, Sylphold. Questions about privacy, a purchase or this
-    notice: chintien@sylphold.com. This notice was last updated on 16 December 2026, and it is
-    updated whenever what the app does changes.</p>
+    notice: chintien@sylphold.com. This notice is updated whenever what the app does changes.</p>
     </div>
     </details>
+    <div class="legal-code">
+      <label for="legal-code">Discount code</label>
+      <input type="text" class="fld" id="legal-code" autocomplete="off" spellcheck="false" placeholder="Enter your discount code">
+      <div class="tiny" id="legal-code-msg" role="status"></div>
+    </div>
     <label class="agree" for="legal-ck">
       <input type="checkbox" id="legal-ck">
       <span>I have read and accept the Privacy &amp; Disclaimer terms.</span>
@@ -42505,7 +42514,7 @@ return I_BOOL(at
 : 'Is the difference between ' + hi + ' and ' + lo + ' equal to ' + claim + '?', truth, {
 explain: [hiC + ' − ' + loC + ' = ' + diff + '.', 'The statement says ' + claim + '.'],
 teach: o.teach || 'Check a comparison by doing the subtraction yourself.',
-b: (o.b || 0.2) + 0.3
+visual: o.visual, b: (o.b || 0.2) + 0.3
 });
 }
 ]);
@@ -111135,6 +111144,7 @@ var pool = HP[hostId], orig = SKILL_GEN[hostId];
 if (typeof orig !== 'function' || !pool.length) return;
  
 var nameWords = topicWords(String((SKB[hostId] && SKB[hostId].name) || ''));
+var reqIneq = /inequalit/.test(String((SKB[hostId] && SKB[hostId].name) || '').toLowerCase());
 var GENERIC = { number: 1, numbers: 1, function: 1, functions: 1, graph: 1, graphs: 1, line: 1, lines: 1, value: 1, values: 1, point: 1, points: 1, angle: 1, angles: 1, area: 1, figure: 1, figures: 1, shape: 1, shapes: 1, data: 1, table: 1, tables: 1, model: 1, models: 1, factor: 1, factors: 1, expression: 1, expressions: 1, equation: 1, equations: 1, form: 1, term: 1, terms: 1, unit: 1, units: 1, sets: 1, set: 1, side: 1, sides: 1, part: 1, parts: 1, whole: 1 };
 if (nameWords.length) pool = pool.filter(function (ri) {
 var rw = topicWords(String((ROW[ri] || [])[0] || '')), shared = [];
@@ -111148,7 +111158,7 @@ SKILL_GEN[hostId] = function (rng, lvl) {
 if (R.chance(rng, p)) {                  
 for (var t = 0; t < 3; t++) {          
 var it = card(rng, pool[Math.floor(rng() * pool.length)], lvl);
-if (it) return it;
+if (it && (!reqIneq || /[<>≤≥]/.test(String(it.prompt || '').replace(/<[^>]*>/g, ' ')))) return it;
 }
 }
 return orig(rng, lvl);
@@ -120388,10 +120398,11 @@ teach: 'If p then q is false only for p true and q false.', b: 0.2
 if (/hypothesis|conclusion/.test(title)) {
 var st = pick(rng, [['If a shape is a square, then it has four sides.', 'a shape is a square', 'it has four sides'], ['If it rains, then the ground is wet.', 'it rains', 'the ground is wet']]);
 var wantHyp = /hypothesis/.test(title);
-return card(rng, sk, 'In "' + st[0] + '", what is the ' + (wantHyp ? 'hypothesis' : 'conclusion') + '?', wantHyp ? st[1] : st[2],
-[wantHyp ? st[2] : st[1], 'the whole statement', 'neither part'],
+var partRight = wantHyp ? 'the part after "if"' : 'the part after "then"';
+return card(rng, sk, 'In "' + st[0] + '", which part is the ' + (wantHyp ? 'hypothesis' : 'conclusion') + '?', partRight,
+[wantHyp ? 'the part after "then"' : 'the part after "if"', 'the whole statement', 'neither part'],
 'The statement has the form "if ' + st[1] + ', then ' + st[2] + '".',
-'The hypothesis follows "if" and the conclusion follows "then".', bFor(lvl));
+'In this statement the ' + (wantHyp ? 'hypothesis is "' + st[1] + '"' : 'conclusion is "' + st[2] + '"') + ': the hypothesis follows "if" and the conclusion follows "then".', bFor(lvl));
 }
 if (/converse|contrapositive/.test(title) && !/pythagorean|right triangle/.test(title)) {
 var C = pick(rng, [['If it rains, then the ground is wet.', 'it rains', 'the ground is wet'], ['If a number is even, then it is divisible by 2.', 'a number is even', 'it is divisible by 2'], ['If a shape is a square, then it is a rectangle.', 'a shape is a square', 'it is a rectangle']]);
@@ -134431,9 +134442,9 @@ tile(review, review === 1 ? 'skill to review' : 'skills to review')
 ]),
 mc.gap ? h('div', { class: 'tiny', style: { marginTop: '8px' }, text: mc.gap + ' ' + (mc.gap === 1 ? 'skill needs' : 'skills need') + ' reteaching - they are mixed back in automatically.' }) : null,
 h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'Practice starts at this level and moves up or down with mastery. Review is mixed in on its own; "Skills to practice again" below lists what to work on.' }),
-h('div', { class: 'row', style: { marginTop: '10px' } }, [
+licOnly(h('div', { class: 'row', style: { marginTop: '10px' } }, [
 h('button', { class: 'btn small ghost', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export progress file')
-])
+]))
 ]);
 }
 var ABOUT_PRICE = 'Unlimited use';
@@ -134451,6 +134462,9 @@ h('p', { text: 'It analyses your learning record automatically: mastery by skill
 h('p', { text: 'The placement probe evaluates you in real time with an adaptive item-response model, validated against 700 simulated learners, and reports your level as a California achievement level - a certificate is issued at Standard Met.' }),
 h('h3', { text: 'Use and pricing' }),
 h('p', { html: '<b>' + ABOUT_PRICE + '</b>. ' + ABOUT_PAID }),
+h('div', { class: 'row', style: { marginTop: '8px' } }, [
+h('button', { class: 'btn small ghost', type: 'button', on: { click: function () { try { dlg.close(); } catch (e) { } showUnlock(); } } }, 'Discount code…')
+]),
 h('h3', { text: 'Made by' }),
 h('p', {}, [
 h('span', { text: ABOUT_MAKER + ' · ' }),
@@ -134473,6 +134487,7 @@ var LICENSE_KEY = 'mathpath.license.v1';
 var LICENSE_PUB = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiAzzI6cCuLEo++EIHdiEKZxaH0XbpBp2DhmIuzkjgVAVHkLyp0qQtaeM5U+Z2xbSvJbRRSLvHgMNRTn1VBSBEg==';
 var PROMO_HASH = '26b5d2fb49b013e8cc177e20823aa9507f4bd6b5a9bbdfd02e6e9144d19409b4';
 var LICENSE_MEM = null;
+var LICENSE_OK = false;
 function b64uBytes(s) {
 s = String(s).replace(/-/g, '+').replace(/_/g, '/');
 while (s.length % 4) s += '=';
@@ -134495,15 +134510,16 @@ return !!hex && hex === PROMO_HASH;
 }
 function licenseRead() { try { return win.localStorage.getItem(LICENSE_KEY) || ''; } catch (e) { return ''; } }
 function licenseWrite(t) { try { win.localStorage.setItem(LICENSE_KEY, t); return true; } catch (e) { return false; } }
-function licenseClear() { try { win.localStorage.removeItem(LICENSE_KEY); } catch (e) { } LICENSE_MEM = null; }
+function licenseClear() { try { win.localStorage.removeItem(LICENSE_KEY); } catch (e) { } LICENSE_MEM = null; LICENSE_OK = false; }
 async function licenseCheck(token) {
 var tok = String(token == null ? licenseRead() : token).trim();
-if (!tok) return { ok: false, why: 'none' };
-if (LICENSE_MEM && LICENSE_MEM.tok === tok) return LICENSE_MEM.res;
+if (!tok) { LICENSE_OK = false; return { ok: false, why: 'none' }; }
+if (LICENSE_MEM && LICENSE_MEM.tok === tok) { LICENSE_OK = !!LICENSE_MEM.res.ok; return LICENSE_MEM.res; }
 var parts = tok.split('.'), res = { ok: false, why: 'format' };
 if (tok.indexOf('PROMO.') === 0) {
 res = tok.slice(6) === PROMO_HASH.slice(0, 12) ? { ok: true, payload: { v: 1, o: 'promo', f: ['dl'], promo: true } } : { ok: false, why: 'bad' };
 LICENSE_MEM = { tok: tok, res: res };
+LICENSE_OK = !!res.ok;
 return res;
 }
 if (parts.length === 3 && parts[0] === 'MP1' && win.crypto && win.crypto.subtle) {
@@ -134518,6 +134534,7 @@ else res = { ok: true, payload: payload };
 } catch (e) { res = { ok: false, why: 'format' }; }
 }
 LICENSE_MEM = { tok: tok, res: res };
+LICENSE_OK = !!res.ok;
 return res;
 }
 function licenseWords(r) {
@@ -134526,12 +134543,20 @@ if (r.why === 'expired') return 'Assessment downloads: code expired';
 if (r.why === 'bad' || r.why === 'format') return 'Assessment downloads: code not valid';
 return 'Assessment downloads: locked';
 }
+function licOnly(el) { if (el) { el.setAttribute('data-lic', ''); if (!LICENSE_OK) el.hidden = true; } return el; }
+function licPaintAll() {
+licenseCheck().then(function (r) {
+LICENSE_OK = !!r.ok;
+var els = doc.querySelectorAll('[data-lic]');
+for (var i = 0; i < els.length; i++) els[i].hidden = !r.ok;
+});
+}
 function licensePaint() {
 var el = $('#licstatus');
 if (!el) return;
 licenseCheck().then(function (r) {
 el.textContent = licenseWords(r);
-var b = $('#licbtn'); if (b) b.textContent = r.ok ? 'Manage…' : 'Unlock…';
+var b = $('#licbtn'); if (b) b.textContent = r.ok ? 'Manage…' : 'Discount code…';
 });
 }
 function requireLicense(go) {
@@ -134543,7 +134568,7 @@ showUnlock(go);
 var UNLOCK_MSG = {
 expired: 'That code has expired.',
 bad: 'That code does not match.',
-format: 'That does not look like an unlock code.',
+format: 'That does not look like a valid code.',
 feature: 'That code does not include assessment downloads.',
 none: ''
 };
@@ -134553,7 +134578,7 @@ licenseCheck().then(function (r) { unlockDialog(r, after); });
 function unlockDialog(cur, after) {
 var old = $('#unlockdlg'); if (old && old.parentNode) old.parentNode.removeChild(old);
 var msg = h('div', { class: 'tiny', id: 'unlockmsg', style: { minHeight: '18px', marginTop: '6px' } });
-var inp = h('input', { type: 'text', class: 'fld', id: 'unlockcode', autocomplete: 'off', spellcheck: 'false', placeholder: 'MP1.…' });
+var inp = h('input', { type: 'text', class: 'fld', id: 'unlockcode', autocomplete: 'off', spellcheck: 'false', placeholder: 'Discount code' });
 var dlg = h('dialog', { class: 'modal-card', id: 'unlockdlg', closedby: 'any', 'aria-labelledby': 'unlock-title' }, [
 h('h1', { id: 'unlock-title', text: 'Assessment downloads' }),
 h('p', { class: 'muted', text: ABOUT_PRICE + '. ' + ABOUT_PAID }),
@@ -134561,11 +134586,11 @@ cur.ok ? h('div', {}, [
 h('p', { text: 'This device is unlocked' + (cur.payload && cur.payload.o ? ' · order ' + cur.payload.o : '') + '.' }),
 h('div', { class: 'modal-foot' }, [
 h('button', { class: 'btn', type: 'button', on: { click: function () { dlg.close(); } } }, 'Close'),
-h('button', { class: 'btn danger', type: 'button', on: { click: function () { licenseClear(); dlg.close(); licensePaint(); } } }, 'Remove from this device')
+h('button', { class: 'btn danger', type: 'button', on: { click: function () { licenseClear(); dlg.close(); render(); } } }, 'Remove from this device')
 ])
 ]) : h('div', {}, [
-h('h3', { text: 'Unlock or discount code' }),
-h('div', { class: 'tiny', text: 'Paste your unlock code or discount code; it is checked on this device.' }),
+h('h3', { text: 'Discount code' }),
+h('div', { class: 'tiny', text: 'Paste your discount code; it is checked on this device.' }),
 h('div', { style: { marginTop: '8px' } }, [inp]),
 msg,
 h('div', { class: 'modal-foot' }, [
@@ -134577,7 +134602,7 @@ if (await promoCheck(inp.value)) {
 licenseWrite('PROMO.' + PROMO_HASH.slice(0, 12));
 LICENSE_MEM = null;
 dlg.close();
-licensePaint();
+render();
 if (after) { var go = after; after = null; go(); }
 return;
 }
@@ -134586,9 +134611,9 @@ msg.textContent = UNLOCK_MSG[r.why] || 'That code is not valid.'; return;
 licenseWrite(String(inp.value).trim());
 LICENSE_MEM = null;
 dlg.close();
-licensePaint();
+render();
 if (after) { var go = after; after = null; go(); }
-} } }, 'Unlock')
+} } }, 'Apply')
 ])
 ])
 ]);
@@ -134678,9 +134703,11 @@ h('div', { class: 'tiny', text: 'A grade certificate is issued when the placemen
 done && ach < 3 ? h('div', { class: 'muted', style: { marginTop: '8px' }, text: 'The probe placed you at ' + label + ' with ' + (achName || 'a lower achievement level') + '. The certificate is issued at Standard Met or above - keep practicing and run the probe again.' }) : null,
 done && ach >= 3 && !rec ? h('div', { style: { marginTop: '10px' } }, [
 h('div', { class: 'muted', text: 'Placed at ' + label + ' · ' + (achName || 'Standard Met') }),
-h('div', { style: { marginTop: '8px' } }, [nameInp]),
+licOnly(h('div', { style: { marginTop: '8px' } }, [
+nameInp,
 gate,
 h('div', { class: 'row', style: { marginTop: '8px' } }, [issueBtn])
+]))
 ]) : null,
 issued
 ]);
@@ -134847,7 +134874,7 @@ rows.length ? strandLegend(rows, total, pick) : null
 h('div', { class: 'card' }, [
 h('div', { class: 'row between' }, [
 h('h2', { text: 'Skills you missed' }),
-h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet')
+licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet'))
 ]),
 h('div', { class: 'tiny', text: 'Every skill you answered wrong so far. The worksheet has one fresh question for each, then the worked solutions on separate pages.' }),
 h('div', { class: 'stack', style: { marginTop: '8px' } }, (function () {
@@ -135104,15 +135131,15 @@ h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } },
 h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Erase progress…')
 ]),
 h('div', { class: 'rec-row' }, [
-h('button', { class: 'btn small', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export to file'),
+licOnly(h('button', { class: 'btn small', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export to file')),
 h('button', { class: 'btn small', type: 'button', on: { click: importProgress } }, 'Import from file'),
 h('button', { class: 'btn small' + (E.st.settings.hints !== false ? ' primary' : ''), type: 'button', on: { click: function () { toggleSetting('hints'); } } }, 'Hints: ' + (E.st.settings.hints !== false ? 'on' : 'off')),
 h('button', { class: 'btn small' + (E.st.settings.showVisual !== false ? ' primary' : ''), type: 'button', on: { click: function () { toggleSetting('showVisual'); } } }, 'Pictures: ' + (E.st.settings.showVisual !== false ? 'on' : 'off'))
 ]),
-h('div', { class: 'rec-row lic' }, [
+licOnly(h('div', { class: 'rec-row lic' }, [
 h('span', { class: 'tiny', id: 'licstatus', text: 'Assessment downloads: …' }),
-h('button', { class: 'btn small ghost', id: 'licbtn', type: 'button', on: { click: function () { showUnlock(); } } }, 'Unlock…')
-]),
+h('button', { class: 'btn small ghost', id: 'licbtn', type: 'button', on: { click: function () { showUnlock(); } } }, 'Manage…')
+])),
 storageOK() ? null : h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'This browser is not letting a local page keep data. A save may last only while this tab is open.' })
 ]);
 paintRecord();
@@ -135264,7 +135291,7 @@ h('button', { class: 'btn small primary', type: 'button', style: { marginTop: '8
 ]),
 missed.length ? h('div', { class: 'row between', style: { marginTop: '12px' } }, [
 h('div', { class: 'muted', text: 'Skills you missed on the probe — these are worth reviewing:' }),
-h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !probePdfReady, on: { click: function () { requireLicense(downloadProbePdf); } } }, 'Download worksheet'),
+licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !probePdfReady, on: { click: function () { requireLicense(downloadProbePdf); } } }, 'Download worksheet')),
 rerunBtn
 ]) : null,
 !missed.length ? h('div', { class: 'hintbox', style: { marginTop: '12px' }, text: 'You answered every probe question correctly.' }) : null,
@@ -136211,6 +136238,7 @@ renderHeader();
 if (S.view === 'report') viewReport();
 else if (S.view === 'diag') viewDiag();
 else viewPractice();
+licPaintAll();
 }
 function route() {
 var v = (location.hash || '#practice').replace(/^#\/?/, '') || 'practice';
@@ -136294,7 +136322,7 @@ showHint();
   function legalInit() {
     var m = $('#legal'); if (!m) return;
     if (m.__legalBound) return; m.__legalBound = true;    
-    var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
+    var ck = $('#legal-ck'), ok = $('#legal-ok'), codeInp = $('#legal-code'), codeMsg = $('#legal-code-msg'), waitTimer = null;
      
     var AGREE = 'Agree and continue';
     function voiceDone() { return NEURAL.st !== 'loading' || (NEURAL.left != null && NEURAL.left <= 0); }
@@ -136319,11 +136347,26 @@ showHint();
     }
     function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
     function stopWait() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
-    function agree() {
+    async function agree() {
       if (!ck || !ck.checked || !voiceDone()) return;
+      var applied = false, raw = codeInp ? String(codeInp.value || '').trim() : '';
+      if (raw) {
+        var r = await licenseCheck(raw), store = '';
+        if (r.ok) store = raw;
+        else if (await promoCheck(raw)) store = 'PROMO.' + PROMO_HASH.slice(0, 12);
+        if (!store) {
+          if (codeMsg) codeMsg.textContent = 'That discount code is not valid.';
+          return;
+        }
+        licenseWrite(store);
+        LICENSE_MEM = null;
+        applied = true;
+        if (codeMsg) codeMsg.textContent = '';
+      }
       legalRemember();
       stopWait();
       legalHide();
+      if (applied) render();
       if (win.__mpHeld && NEURAL.st === 'ready' && NEURAL.tts) { var held = win.__mpHeld; win.__mpHeld = null; speak(held[0], held[1]); }
     }
     if (ck && ok) {
@@ -136871,8 +136914,8 @@ teach: 'Geometric series converge only when |r| < 1.', b: 0.2
 });
 
 G('ab-order-of-elements-in-groups', function (rng, lvl) {
-var n = R.int(rng, 4, 12), a = R.int(rng, 1, n - 1);
-var ord = n / gcd(a, n);
+var n = R.pick(rng, [6, 8, 9, 10, 12]), a = R.int(rng, 2, n - 1), ord = n / gcd(a, n), gOrd = 0;
+while ((gcd(a, n) === 1 || ord === a) && gOrd++ < 40) { a = R.int(rng, 2, n - 1); ord = n / gcd(a, n); }
 return I_num('In the additive group of integers modulo ' + n + ', what is the order of ' + a + '?', ord, {
 explain: ['The order is the smallest k with k × ' + a + ' ≡ 0 modulo ' + n + '.',
 'That k is ' + n + ' ÷ gcd(' + a + ', ' + n + ') = ' + n + ' ÷ ' + gcd(a, n) + ' = ' + ord + '.',
@@ -137031,9 +137074,12 @@ teach: "Cramer's rule puts the determinant under each coordinate.", b: 0.1
 });
 
 G('la-rank-of-a-matrix', function (rng, lvl) {
-var a = R.int(rng, -3, 3), b = R.int(rng, -3, 3), c = R.int(rng, -3, 3), d = R.int(rng, -3, 3);
+var poolRK = [-9, -8, -7, -6, -5, -4, -3, 3, 4, 5, 6, 7, 8, 9];
+var a = R.pick(rng, poolRK), b = R.pick(rng, poolRK), c, d;
+if (R.chance(rng, 0.45)) { var kRK = R.pick(rng, [2, 3, -1, -2]); c = kRK * a; d = kRK * b; }
+else { c = R.pick(rng, poolRK); d = R.pick(rng, poolRK); }
 var det = a * d - b * c;
-var rank = (a === 0 && b === 0 && c === 0 && d === 0) ? 0 : (det !== 0 ? 2 : 1);
+var rank = det !== 0 ? 2 : 1;
 return I_num('What is the rank of [[' + a + ', ' + b + '], [' + c + ', ' + d + ']]?', rank, {
 explain: ['The rank is the number of independent rows.', 'The determinant is ' + det + '.',
 rank === 2 ? 'A nonzero determinant means both rows are independent, so the rank is 2.' : rank === 1 ? 'One row is a multiple of the other, so only one direction is independent: rank 1.' : 'Every entry is zero, so the rank is 0.'],
@@ -152649,9 +152695,9 @@ tile(review, review === 1 ? 'skill to review' : 'skills to review')
 ]),
 mc.gap ? h('div', { class: 'tiny', style: { marginTop: '8px' }, text: mc.gap + ' ' + (mc.gap === 1 ? 'skill needs' : 'skills need') + ' reteaching - they are mixed back in automatically.' }) : null,
 h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'Practice starts at this level and moves up or down with mastery. Review is mixed in on its own; "Skills to practice again" below lists what to work on.' }),
-h('div', { class: 'row', style: { marginTop: '10px' } }, [
+licOnly(h('div', { class: 'row', style: { marginTop: '10px' } }, [
 h('button', { class: 'btn small ghost', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export progress file')
-])
+]))
 ]);
 }
 var ABOUT_PRICE = 'Unlimited use';
@@ -152669,6 +152715,9 @@ h('p', { text: 'It analyses your learning record automatically: mastery by skill
 h('p', { text: 'The placement probe evaluates you in real time with an adaptive item-response model, validated against 700 simulated learners, and reports your level as a California achievement level - a certificate is issued at Standard Met.' }),
 h('h3', { text: 'Use and pricing' }),
 h('p', { html: '<b>' + ABOUT_PRICE + '</b>. ' + ABOUT_PAID }),
+h('div', { class: 'row', style: { marginTop: '8px' } }, [
+h('button', { class: 'btn small ghost', type: 'button', on: { click: function () { try { dlg.close(); } catch (e) { } showUnlock(); } } }, 'Discount code…')
+]),
 h('h3', { text: 'Made by' }),
 h('p', {}, [
 h('span', { text: ABOUT_MAKER + ' · ' }),
@@ -152691,6 +152740,7 @@ var LICENSE_KEY = 'mathpath.license.v1';
 var LICENSE_PUB = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiAzzI6cCuLEo++EIHdiEKZxaH0XbpBp2DhmIuzkjgVAVHkLyp0qQtaeM5U+Z2xbSvJbRRSLvHgMNRTn1VBSBEg==';
 var PROMO_HASH = '26b5d2fb49b013e8cc177e20823aa9507f4bd6b5a9bbdfd02e6e9144d19409b4';
 var LICENSE_MEM = null;
+var LICENSE_OK = false;
 function b64uBytes(s) {
 s = String(s).replace(/-/g, '+').replace(/_/g, '/');
 while (s.length % 4) s += '=';
@@ -152713,15 +152763,16 @@ return !!hex && hex === PROMO_HASH;
 }
 function licenseRead() { try { return win.localStorage.getItem(LICENSE_KEY) || ''; } catch (e) { return ''; } }
 function licenseWrite(t) { try { win.localStorage.setItem(LICENSE_KEY, t); return true; } catch (e) { return false; } }
-function licenseClear() { try { win.localStorage.removeItem(LICENSE_KEY); } catch (e) { } LICENSE_MEM = null; }
+function licenseClear() { try { win.localStorage.removeItem(LICENSE_KEY); } catch (e) { } LICENSE_MEM = null; LICENSE_OK = false; }
 async function licenseCheck(token) {
 var tok = String(token == null ? licenseRead() : token).trim();
-if (!tok) return { ok: false, why: 'none' };
-if (LICENSE_MEM && LICENSE_MEM.tok === tok) return LICENSE_MEM.res;
+if (!tok) { LICENSE_OK = false; return { ok: false, why: 'none' }; }
+if (LICENSE_MEM && LICENSE_MEM.tok === tok) { LICENSE_OK = !!LICENSE_MEM.res.ok; return LICENSE_MEM.res; }
 var parts = tok.split('.'), res = { ok: false, why: 'format' };
 if (tok.indexOf('PROMO.') === 0) {
 res = tok.slice(6) === PROMO_HASH.slice(0, 12) ? { ok: true, payload: { v: 1, o: 'promo', f: ['dl'], promo: true } } : { ok: false, why: 'bad' };
 LICENSE_MEM = { tok: tok, res: res };
+LICENSE_OK = !!res.ok;
 return res;
 }
 if (parts.length === 3 && parts[0] === 'MP1' && win.crypto && win.crypto.subtle) {
@@ -152736,6 +152787,7 @@ else res = { ok: true, payload: payload };
 } catch (e) { res = { ok: false, why: 'format' }; }
 }
 LICENSE_MEM = { tok: tok, res: res };
+LICENSE_OK = !!res.ok;
 return res;
 }
 function licenseWords(r) {
@@ -152744,12 +152796,20 @@ if (r.why === 'expired') return 'Assessment downloads: code expired';
 if (r.why === 'bad' || r.why === 'format') return 'Assessment downloads: code not valid';
 return 'Assessment downloads: locked';
 }
+function licOnly(el) { if (el) { el.setAttribute('data-lic', ''); if (!LICENSE_OK) el.hidden = true; } return el; }
+function licPaintAll() {
+licenseCheck().then(function (r) {
+LICENSE_OK = !!r.ok;
+var els = doc.querySelectorAll('[data-lic]');
+for (var i = 0; i < els.length; i++) els[i].hidden = !r.ok;
+});
+}
 function licensePaint() {
 var el = $('#licstatus');
 if (!el) return;
 licenseCheck().then(function (r) {
 el.textContent = licenseWords(r);
-var b = $('#licbtn'); if (b) b.textContent = r.ok ? 'Manage…' : 'Unlock…';
+var b = $('#licbtn'); if (b) b.textContent = r.ok ? 'Manage…' : 'Discount code…';
 });
 }
 function requireLicense(go) {
@@ -152761,7 +152821,7 @@ showUnlock(go);
 var UNLOCK_MSG = {
 expired: 'That code has expired.',
 bad: 'That code does not match.',
-format: 'That does not look like an unlock code.',
+format: 'That does not look like a valid code.',
 feature: 'That code does not include assessment downloads.',
 none: ''
 };
@@ -152771,7 +152831,7 @@ licenseCheck().then(function (r) { unlockDialog(r, after); });
 function unlockDialog(cur, after) {
 var old = $('#unlockdlg'); if (old && old.parentNode) old.parentNode.removeChild(old);
 var msg = h('div', { class: 'tiny', id: 'unlockmsg', style: { minHeight: '18px', marginTop: '6px' } });
-var inp = h('input', { type: 'text', class: 'fld', id: 'unlockcode', autocomplete: 'off', spellcheck: 'false', placeholder: 'MP1.…' });
+var inp = h('input', { type: 'text', class: 'fld', id: 'unlockcode', autocomplete: 'off', spellcheck: 'false', placeholder: 'Discount code' });
 var dlg = h('dialog', { class: 'modal-card', id: 'unlockdlg', closedby: 'any', 'aria-labelledby': 'unlock-title' }, [
 h('h1', { id: 'unlock-title', text: 'Assessment downloads' }),
 h('p', { class: 'muted', text: ABOUT_PRICE + '. ' + ABOUT_PAID }),
@@ -152779,11 +152839,11 @@ cur.ok ? h('div', {}, [
 h('p', { text: 'This device is unlocked' + (cur.payload && cur.payload.o ? ' · order ' + cur.payload.o : '') + '.' }),
 h('div', { class: 'modal-foot' }, [
 h('button', { class: 'btn', type: 'button', on: { click: function () { dlg.close(); } } }, 'Close'),
-h('button', { class: 'btn danger', type: 'button', on: { click: function () { licenseClear(); dlg.close(); licensePaint(); } } }, 'Remove from this device')
+h('button', { class: 'btn danger', type: 'button', on: { click: function () { licenseClear(); dlg.close(); render(); } } }, 'Remove from this device')
 ])
 ]) : h('div', {}, [
-h('h3', { text: 'Unlock or discount code' }),
-h('div', { class: 'tiny', text: 'Paste your unlock code or discount code; it is checked on this device.' }),
+h('h3', { text: 'Discount code' }),
+h('div', { class: 'tiny', text: 'Paste your discount code; it is checked on this device.' }),
 h('div', { style: { marginTop: '8px' } }, [inp]),
 msg,
 h('div', { class: 'modal-foot' }, [
@@ -152795,7 +152855,7 @@ if (await promoCheck(inp.value)) {
 licenseWrite('PROMO.' + PROMO_HASH.slice(0, 12));
 LICENSE_MEM = null;
 dlg.close();
-licensePaint();
+render();
 if (after) { var go = after; after = null; go(); }
 return;
 }
@@ -152804,9 +152864,9 @@ msg.textContent = UNLOCK_MSG[r.why] || 'That code is not valid.'; return;
 licenseWrite(String(inp.value).trim());
 LICENSE_MEM = null;
 dlg.close();
-licensePaint();
+render();
 if (after) { var go = after; after = null; go(); }
-} } }, 'Unlock')
+} } }, 'Apply')
 ])
 ])
 ]);
@@ -152896,9 +152956,11 @@ h('div', { class: 'tiny', text: 'A grade certificate is issued when the placemen
 done && ach < 3 ? h('div', { class: 'muted', style: { marginTop: '8px' }, text: 'The probe placed you at ' + label + ' with ' + (achName || 'a lower achievement level') + '. The certificate is issued at Standard Met or above - keep practicing and run the probe again.' }) : null,
 done && ach >= 3 && !rec ? h('div', { style: { marginTop: '10px' } }, [
 h('div', { class: 'muted', text: 'Placed at ' + label + ' · ' + (achName || 'Standard Met') }),
-h('div', { style: { marginTop: '8px' } }, [nameInp]),
+licOnly(h('div', { style: { marginTop: '8px' } }, [
+nameInp,
 gate,
 h('div', { class: 'row', style: { marginTop: '8px' } }, [issueBtn])
+]))
 ]) : null,
 issued
 ]);
@@ -153065,7 +153127,7 @@ rows.length ? strandLegend(rows, total, pick) : null
 h('div', { class: 'card' }, [
 h('div', { class: 'row between' }, [
 h('h2', { text: 'Skills you missed' }),
-h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet')
+licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet'))
 ]),
 h('div', { class: 'tiny', text: 'Every skill you answered wrong so far. The worksheet has one fresh question for each, then the worked solutions on separate pages.' }),
 h('div', { class: 'stack', style: { marginTop: '8px' } }, (function () {
@@ -153322,15 +153384,15 @@ h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } },
 h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Erase progress…')
 ]),
 h('div', { class: 'rec-row' }, [
-h('button', { class: 'btn small', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export to file'),
+licOnly(h('button', { class: 'btn small', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export to file')),
 h('button', { class: 'btn small', type: 'button', on: { click: importProgress } }, 'Import from file'),
 h('button', { class: 'btn small' + (E.st.settings.hints !== false ? ' primary' : ''), type: 'button', on: { click: function () { toggleSetting('hints'); } } }, 'Hints: ' + (E.st.settings.hints !== false ? 'on' : 'off')),
 h('button', { class: 'btn small' + (E.st.settings.showVisual !== false ? ' primary' : ''), type: 'button', on: { click: function () { toggleSetting('showVisual'); } } }, 'Pictures: ' + (E.st.settings.showVisual !== false ? 'on' : 'off'))
 ]),
-h('div', { class: 'rec-row lic' }, [
+licOnly(h('div', { class: 'rec-row lic' }, [
 h('span', { class: 'tiny', id: 'licstatus', text: 'Assessment downloads: …' }),
-h('button', { class: 'btn small ghost', id: 'licbtn', type: 'button', on: { click: function () { showUnlock(); } } }, 'Unlock…')
-]),
+h('button', { class: 'btn small ghost', id: 'licbtn', type: 'button', on: { click: function () { showUnlock(); } } }, 'Manage…')
+])),
 storageOK() ? null : h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'This browser is not letting a local page keep data. A save may last only while this tab is open.' })
 ]);
 paintRecord();
@@ -153482,7 +153544,7 @@ h('button', { class: 'btn small primary', type: 'button', style: { marginTop: '8
 ]),
 missed.length ? h('div', { class: 'row between', style: { marginTop: '12px' } }, [
 h('div', { class: 'muted', text: 'Skills you missed on the probe — these are worth reviewing:' }),
-h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !probePdfReady, on: { click: function () { requireLicense(downloadProbePdf); } } }, 'Download worksheet'),
+licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !probePdfReady, on: { click: function () { requireLicense(downloadProbePdf); } } }, 'Download worksheet')),
 rerunBtn
 ]) : null,
 !missed.length ? h('div', { class: 'hintbox', style: { marginTop: '12px' }, text: 'You answered every probe question correctly.' }) : null,
@@ -154429,6 +154491,7 @@ renderHeader();
 if (S.view === 'report') viewReport();
 else if (S.view === 'diag') viewDiag();
 else viewPractice();
+licPaintAll();
 }
 function route() {
 var v = (location.hash || '#practice').replace(/^#\/?/, '') || 'practice';
@@ -154512,7 +154575,7 @@ showHint();
   function legalInit() {
     var m = $('#legal'); if (!m) return;
     if (m.__legalBound) return; m.__legalBound = true;    
-    var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
+    var ck = $('#legal-ck'), ok = $('#legal-ok'), codeInp = $('#legal-code'), codeMsg = $('#legal-code-msg'), waitTimer = null;
      
     var AGREE = 'Agree and continue';
     function voiceDone() { return NEURAL.st !== 'loading' || (NEURAL.left != null && NEURAL.left <= 0); }
@@ -154537,11 +154600,26 @@ showHint();
     }
     function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
     function stopWait() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
-    function agree() {
+    async function agree() {
       if (!ck || !ck.checked || !voiceDone()) return;
+      var applied = false, raw = codeInp ? String(codeInp.value || '').trim() : '';
+      if (raw) {
+        var r = await licenseCheck(raw), store = '';
+        if (r.ok) store = raw;
+        else if (await promoCheck(raw)) store = 'PROMO.' + PROMO_HASH.slice(0, 12);
+        if (!store) {
+          if (codeMsg) codeMsg.textContent = 'That discount code is not valid.';
+          return;
+        }
+        licenseWrite(store);
+        LICENSE_MEM = null;
+        applied = true;
+        if (codeMsg) codeMsg.textContent = '';
+      }
       legalRemember();
       stopWait();
       legalHide();
+      if (applied) render();
       if (win.__mpHeld && NEURAL.st === 'ready' && NEURAL.tts) { var held = win.__mpHeld; win.__mpHeld = null; speak(held[0], held[1]); }
     }
     if (ck && ok) {
@@ -155089,8 +155167,8 @@ teach: 'Geometric series converge only when |r| < 1.', b: 0.2
 });
 
 G('ab-order-of-elements-in-groups', function (rng, lvl) {
-var n = R.int(rng, 4, 12), a = R.int(rng, 1, n - 1);
-var ord = n / gcd(a, n);
+var n = R.pick(rng, [6, 8, 9, 10, 12]), a = R.int(rng, 2, n - 1), ord = n / gcd(a, n), gOrd = 0;
+while ((gcd(a, n) === 1 || ord === a) && gOrd++ < 40) { a = R.int(rng, 2, n - 1); ord = n / gcd(a, n); }
 return I_num('In the additive group of integers modulo ' + n + ', what is the order of ' + a + '?', ord, {
 explain: ['The order is the smallest k with k × ' + a + ' ≡ 0 modulo ' + n + '.',
 'That k is ' + n + ' ÷ gcd(' + a + ', ' + n + ') = ' + n + ' ÷ ' + gcd(a, n) + ' = ' + ord + '.',
@@ -155249,9 +155327,12 @@ teach: "Cramer's rule puts the determinant under each coordinate.", b: 0.1
 });
 
 G('la-rank-of-a-matrix', function (rng, lvl) {
-var a = R.int(rng, -3, 3), b = R.int(rng, -3, 3), c = R.int(rng, -3, 3), d = R.int(rng, -3, 3);
+var poolRK = [-9, -8, -7, -6, -5, -4, -3, 3, 4, 5, 6, 7, 8, 9];
+var a = R.pick(rng, poolRK), b = R.pick(rng, poolRK), c, d;
+if (R.chance(rng, 0.45)) { var kRK = R.pick(rng, [2, 3, -1, -2]); c = kRK * a; d = kRK * b; }
+else { c = R.pick(rng, poolRK); d = R.pick(rng, poolRK); }
 var det = a * d - b * c;
-var rank = (a === 0 && b === 0 && c === 0 && d === 0) ? 0 : (det !== 0 ? 2 : 1);
+var rank = det !== 0 ? 2 : 1;
 return I_num('What is the rank of [[' + a + ', ' + b + '], [' + c + ', ' + d + ']]?', rank, {
 explain: ['The rank is the number of independent rows.', 'The determinant is ' + det + '.',
 rank === 2 ? 'A nonzero determinant means both rows are independent, so the rank is 2.' : rank === 1 ? 'One row is a multiple of the other, so only one direction is independent: rank 1.' : 'Every entry is zero, so the rank is 0.'],
@@ -170867,9 +170948,9 @@ tile(review, review === 1 ? 'skill to review' : 'skills to review')
 ]),
 mc.gap ? h('div', { class: 'tiny', style: { marginTop: '8px' }, text: mc.gap + ' ' + (mc.gap === 1 ? 'skill needs' : 'skills need') + ' reteaching - they are mixed back in automatically.' }) : null,
 h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'Practice starts at this level and moves up or down with mastery. Review is mixed in on its own; "Skills to practice again" below lists what to work on.' }),
-h('div', { class: 'row', style: { marginTop: '10px' } }, [
+licOnly(h('div', { class: 'row', style: { marginTop: '10px' } }, [
 h('button', { class: 'btn small ghost', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export progress file')
-])
+]))
 ]);
 }
 var ABOUT_PRICE = 'Unlimited use';
@@ -170887,6 +170968,9 @@ h('p', { text: 'It analyses your learning record automatically: mastery by skill
 h('p', { text: 'The placement probe evaluates you in real time with an adaptive item-response model, validated against 700 simulated learners, and reports your level as a California achievement level - a certificate is issued at Standard Met.' }),
 h('h3', { text: 'Use and pricing' }),
 h('p', { html: '<b>' + ABOUT_PRICE + '</b>. ' + ABOUT_PAID }),
+h('div', { class: 'row', style: { marginTop: '8px' } }, [
+h('button', { class: 'btn small ghost', type: 'button', on: { click: function () { try { dlg.close(); } catch (e) { } showUnlock(); } } }, 'Discount code…')
+]),
 h('h3', { text: 'Made by' }),
 h('p', {}, [
 h('span', { text: ABOUT_MAKER + ' · ' }),
@@ -170909,6 +170993,7 @@ var LICENSE_KEY = 'mathpath.license.v1';
 var LICENSE_PUB = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiAzzI6cCuLEo++EIHdiEKZxaH0XbpBp2DhmIuzkjgVAVHkLyp0qQtaeM5U+Z2xbSvJbRRSLvHgMNRTn1VBSBEg==';
 var PROMO_HASH = '26b5d2fb49b013e8cc177e20823aa9507f4bd6b5a9bbdfd02e6e9144d19409b4';
 var LICENSE_MEM = null;
+var LICENSE_OK = false;
 function b64uBytes(s) {
 s = String(s).replace(/-/g, '+').replace(/_/g, '/');
 while (s.length % 4) s += '=';
@@ -170931,15 +171016,16 @@ return !!hex && hex === PROMO_HASH;
 }
 function licenseRead() { try { return win.localStorage.getItem(LICENSE_KEY) || ''; } catch (e) { return ''; } }
 function licenseWrite(t) { try { win.localStorage.setItem(LICENSE_KEY, t); return true; } catch (e) { return false; } }
-function licenseClear() { try { win.localStorage.removeItem(LICENSE_KEY); } catch (e) { } LICENSE_MEM = null; }
+function licenseClear() { try { win.localStorage.removeItem(LICENSE_KEY); } catch (e) { } LICENSE_MEM = null; LICENSE_OK = false; }
 async function licenseCheck(token) {
 var tok = String(token == null ? licenseRead() : token).trim();
-if (!tok) return { ok: false, why: 'none' };
-if (LICENSE_MEM && LICENSE_MEM.tok === tok) return LICENSE_MEM.res;
+if (!tok) { LICENSE_OK = false; return { ok: false, why: 'none' }; }
+if (LICENSE_MEM && LICENSE_MEM.tok === tok) { LICENSE_OK = !!LICENSE_MEM.res.ok; return LICENSE_MEM.res; }
 var parts = tok.split('.'), res = { ok: false, why: 'format' };
 if (tok.indexOf('PROMO.') === 0) {
 res = tok.slice(6) === PROMO_HASH.slice(0, 12) ? { ok: true, payload: { v: 1, o: 'promo', f: ['dl'], promo: true } } : { ok: false, why: 'bad' };
 LICENSE_MEM = { tok: tok, res: res };
+LICENSE_OK = !!res.ok;
 return res;
 }
 if (parts.length === 3 && parts[0] === 'MP1' && win.crypto && win.crypto.subtle) {
@@ -170954,6 +171040,7 @@ else res = { ok: true, payload: payload };
 } catch (e) { res = { ok: false, why: 'format' }; }
 }
 LICENSE_MEM = { tok: tok, res: res };
+LICENSE_OK = !!res.ok;
 return res;
 }
 function licenseWords(r) {
@@ -170962,12 +171049,20 @@ if (r.why === 'expired') return 'Assessment downloads: code expired';
 if (r.why === 'bad' || r.why === 'format') return 'Assessment downloads: code not valid';
 return 'Assessment downloads: locked';
 }
+function licOnly(el) { if (el) { el.setAttribute('data-lic', ''); if (!LICENSE_OK) el.hidden = true; } return el; }
+function licPaintAll() {
+licenseCheck().then(function (r) {
+LICENSE_OK = !!r.ok;
+var els = doc.querySelectorAll('[data-lic]');
+for (var i = 0; i < els.length; i++) els[i].hidden = !r.ok;
+});
+}
 function licensePaint() {
 var el = $('#licstatus');
 if (!el) return;
 licenseCheck().then(function (r) {
 el.textContent = licenseWords(r);
-var b = $('#licbtn'); if (b) b.textContent = r.ok ? 'Manage…' : 'Unlock…';
+var b = $('#licbtn'); if (b) b.textContent = r.ok ? 'Manage…' : 'Discount code…';
 });
 }
 function requireLicense(go) {
@@ -170979,7 +171074,7 @@ showUnlock(go);
 var UNLOCK_MSG = {
 expired: 'That code has expired.',
 bad: 'That code does not match.',
-format: 'That does not look like an unlock code.',
+format: 'That does not look like a valid code.',
 feature: 'That code does not include assessment downloads.',
 none: ''
 };
@@ -170989,7 +171084,7 @@ licenseCheck().then(function (r) { unlockDialog(r, after); });
 function unlockDialog(cur, after) {
 var old = $('#unlockdlg'); if (old && old.parentNode) old.parentNode.removeChild(old);
 var msg = h('div', { class: 'tiny', id: 'unlockmsg', style: { minHeight: '18px', marginTop: '6px' } });
-var inp = h('input', { type: 'text', class: 'fld', id: 'unlockcode', autocomplete: 'off', spellcheck: 'false', placeholder: 'MP1.…' });
+var inp = h('input', { type: 'text', class: 'fld', id: 'unlockcode', autocomplete: 'off', spellcheck: 'false', placeholder: 'Discount code' });
 var dlg = h('dialog', { class: 'modal-card', id: 'unlockdlg', closedby: 'any', 'aria-labelledby': 'unlock-title' }, [
 h('h1', { id: 'unlock-title', text: 'Assessment downloads' }),
 h('p', { class: 'muted', text: ABOUT_PRICE + '. ' + ABOUT_PAID }),
@@ -170997,11 +171092,11 @@ cur.ok ? h('div', {}, [
 h('p', { text: 'This device is unlocked' + (cur.payload && cur.payload.o ? ' · order ' + cur.payload.o : '') + '.' }),
 h('div', { class: 'modal-foot' }, [
 h('button', { class: 'btn', type: 'button', on: { click: function () { dlg.close(); } } }, 'Close'),
-h('button', { class: 'btn danger', type: 'button', on: { click: function () { licenseClear(); dlg.close(); licensePaint(); } } }, 'Remove from this device')
+h('button', { class: 'btn danger', type: 'button', on: { click: function () { licenseClear(); dlg.close(); render(); } } }, 'Remove from this device')
 ])
 ]) : h('div', {}, [
-h('h3', { text: 'Unlock or discount code' }),
-h('div', { class: 'tiny', text: 'Paste your unlock code or discount code; it is checked on this device.' }),
+h('h3', { text: 'Discount code' }),
+h('div', { class: 'tiny', text: 'Paste your discount code; it is checked on this device.' }),
 h('div', { style: { marginTop: '8px' } }, [inp]),
 msg,
 h('div', { class: 'modal-foot' }, [
@@ -171013,7 +171108,7 @@ if (await promoCheck(inp.value)) {
 licenseWrite('PROMO.' + PROMO_HASH.slice(0, 12));
 LICENSE_MEM = null;
 dlg.close();
-licensePaint();
+render();
 if (after) { var go = after; after = null; go(); }
 return;
 }
@@ -171022,9 +171117,9 @@ msg.textContent = UNLOCK_MSG[r.why] || 'That code is not valid.'; return;
 licenseWrite(String(inp.value).trim());
 LICENSE_MEM = null;
 dlg.close();
-licensePaint();
+render();
 if (after) { var go = after; after = null; go(); }
-} } }, 'Unlock')
+} } }, 'Apply')
 ])
 ])
 ]);
@@ -171114,9 +171209,11 @@ h('div', { class: 'tiny', text: 'A grade certificate is issued when the placemen
 done && ach < 3 ? h('div', { class: 'muted', style: { marginTop: '8px' }, text: 'The probe placed you at ' + label + ' with ' + (achName || 'a lower achievement level') + '. The certificate is issued at Standard Met or above - keep practicing and run the probe again.' }) : null,
 done && ach >= 3 && !rec ? h('div', { style: { marginTop: '10px' } }, [
 h('div', { class: 'muted', text: 'Placed at ' + label + ' · ' + (achName || 'Standard Met') }),
-h('div', { style: { marginTop: '8px' } }, [nameInp]),
+licOnly(h('div', { style: { marginTop: '8px' } }, [
+nameInp,
 gate,
 h('div', { class: 'row', style: { marginTop: '8px' } }, [issueBtn])
+]))
 ]) : null,
 issued
 ]);
@@ -171283,7 +171380,7 @@ rows.length ? strandLegend(rows, total, pick) : null
 h('div', { class: 'card' }, [
 h('div', { class: 'row between' }, [
 h('h2', { text: 'Skills you missed' }),
-h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet')
+licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet'))
 ]),
 h('div', { class: 'tiny', text: 'Every skill you answered wrong so far. The worksheet has one fresh question for each, then the worked solutions on separate pages.' }),
 h('div', { class: 'stack', style: { marginTop: '8px' } }, (function () {
@@ -171540,15 +171637,15 @@ h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } },
 h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Erase progress…')
 ]),
 h('div', { class: 'rec-row' }, [
-h('button', { class: 'btn small', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export to file'),
+licOnly(h('button', { class: 'btn small', type: 'button', on: { click: function () { requireLicense(exportProgress); } } }, 'Export to file')),
 h('button', { class: 'btn small', type: 'button', on: { click: importProgress } }, 'Import from file'),
 h('button', { class: 'btn small' + (E.st.settings.hints !== false ? ' primary' : ''), type: 'button', on: { click: function () { toggleSetting('hints'); } } }, 'Hints: ' + (E.st.settings.hints !== false ? 'on' : 'off')),
 h('button', { class: 'btn small' + (E.st.settings.showVisual !== false ? ' primary' : ''), type: 'button', on: { click: function () { toggleSetting('showVisual'); } } }, 'Pictures: ' + (E.st.settings.showVisual !== false ? 'on' : 'off'))
 ]),
-h('div', { class: 'rec-row lic' }, [
+licOnly(h('div', { class: 'rec-row lic' }, [
 h('span', { class: 'tiny', id: 'licstatus', text: 'Assessment downloads: …' }),
-h('button', { class: 'btn small ghost', id: 'licbtn', type: 'button', on: { click: function () { showUnlock(); } } }, 'Unlock…')
-]),
+h('button', { class: 'btn small ghost', id: 'licbtn', type: 'button', on: { click: function () { showUnlock(); } } }, 'Manage…')
+])),
 storageOK() ? null : h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'This browser is not letting a local page keep data. A save may last only while this tab is open.' })
 ]);
 paintRecord();
@@ -171700,7 +171797,7 @@ h('button', { class: 'btn small primary', type: 'button', style: { marginTop: '8
 ]),
 missed.length ? h('div', { class: 'row between', style: { marginTop: '12px' } }, [
 h('div', { class: 'muted', text: 'Skills you missed on the probe — these are worth reviewing:' }),
-h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !probePdfReady, on: { click: function () { requireLicense(downloadProbePdf); } } }, 'Download worksheet'),
+licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !probePdfReady, on: { click: function () { requireLicense(downloadProbePdf); } } }, 'Download worksheet')),
 rerunBtn
 ]) : null,
 !missed.length ? h('div', { class: 'hintbox', style: { marginTop: '12px' }, text: 'You answered every probe question correctly.' }) : null,
@@ -172647,6 +172744,7 @@ renderHeader();
 if (S.view === 'report') viewReport();
 else if (S.view === 'diag') viewDiag();
 else viewPractice();
+licPaintAll();
 }
 function route() {
 var v = (location.hash || '#practice').replace(/^#\/?/, '') || 'practice';
@@ -172730,7 +172828,7 @@ showHint();
   function legalInit() {
     var m = $('#legal'); if (!m) return;
     if (m.__legalBound) return; m.__legalBound = true;    
-    var ck = $('#legal-ck'), ok = $('#legal-ok'), waitTimer = null;
+    var ck = $('#legal-ck'), ok = $('#legal-ok'), codeInp = $('#legal-code'), codeMsg = $('#legal-code-msg'), waitTimer = null;
      
     var AGREE = 'Agree and continue';
     function voiceDone() { return NEURAL.st !== 'loading' || (NEURAL.left != null && NEURAL.left <= 0); }
@@ -172755,11 +172853,26 @@ showHint();
     }
     function startWait() { if (!waitTimer) { waitTick(); if (NEURAL.st === 'loading') waitTimer = setInterval(waitTick, 250); } }
     function stopWait() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
-    function agree() {
+    async function agree() {
       if (!ck || !ck.checked || !voiceDone()) return;
+      var applied = false, raw = codeInp ? String(codeInp.value || '').trim() : '';
+      if (raw) {
+        var r = await licenseCheck(raw), store = '';
+        if (r.ok) store = raw;
+        else if (await promoCheck(raw)) store = 'PROMO.' + PROMO_HASH.slice(0, 12);
+        if (!store) {
+          if (codeMsg) codeMsg.textContent = 'That discount code is not valid.';
+          return;
+        }
+        licenseWrite(store);
+        LICENSE_MEM = null;
+        applied = true;
+        if (codeMsg) codeMsg.textContent = '';
+      }
       legalRemember();
       stopWait();
       legalHide();
+      if (applied) render();
       if (win.__mpHeld && NEURAL.st === 'ready' && NEURAL.tts) { var held = win.__mpHeld; win.__mpHeld = null; speak(held[0], held[1]); }
     }
     if (ck && ok) {
@@ -173307,8 +173420,8 @@ teach: 'Geometric series converge only when |r| < 1.', b: 0.2
 });
 
 G('ab-order-of-elements-in-groups', function (rng, lvl) {
-var n = R.int(rng, 4, 12), a = R.int(rng, 1, n - 1);
-var ord = n / gcd(a, n);
+var n = R.pick(rng, [6, 8, 9, 10, 12]), a = R.int(rng, 2, n - 1), ord = n / gcd(a, n), gOrd = 0;
+while ((gcd(a, n) === 1 || ord === a) && gOrd++ < 40) { a = R.int(rng, 2, n - 1); ord = n / gcd(a, n); }
 return I_num('In the additive group of integers modulo ' + n + ', what is the order of ' + a + '?', ord, {
 explain: ['The order is the smallest k with k × ' + a + ' ≡ 0 modulo ' + n + '.',
 'That k is ' + n + ' ÷ gcd(' + a + ', ' + n + ') = ' + n + ' ÷ ' + gcd(a, n) + ' = ' + ord + '.',
@@ -173467,9 +173580,12 @@ teach: "Cramer's rule puts the determinant under each coordinate.", b: 0.1
 });
 
 G('la-rank-of-a-matrix', function (rng, lvl) {
-var a = R.int(rng, -3, 3), b = R.int(rng, -3, 3), c = R.int(rng, -3, 3), d = R.int(rng, -3, 3);
+var poolRK = [-9, -8, -7, -6, -5, -4, -3, 3, 4, 5, 6, 7, 8, 9];
+var a = R.pick(rng, poolRK), b = R.pick(rng, poolRK), c, d;
+if (R.chance(rng, 0.45)) { var kRK = R.pick(rng, [2, 3, -1, -2]); c = kRK * a; d = kRK * b; }
+else { c = R.pick(rng, poolRK); d = R.pick(rng, poolRK); }
 var det = a * d - b * c;
-var rank = (a === 0 && b === 0 && c === 0 && d === 0) ? 0 : (det !== 0 ? 2 : 1);
+var rank = det !== 0 ? 2 : 1;
 return I_num('What is the rank of [[' + a + ', ' + b + '], [' + c + ', ' + d + ']]?', rank, {
 explain: ['The rank is the number of independent rows.', 'The determinant is ' + det + '.',
 rank === 2 ? 'A nonzero determinant means both rows are independent, so the rank is 2.' : rank === 1 ? 'One row is a multiple of the other, so only one direction is independent: rank 1.' : 'Every entry is zero, so the rank is 0.'],
@@ -182624,8 +182740,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
 
    
-  function polygons(rng) {
-    var n = R.int(rng, 3, 12);
+  function polygons(rng, scope) {
+    var n = scope === true ? 4 : scope === 6 ? R.int(rng, 3, 6) : R.int(rng, 3, 12);
     if (R.chance(rng, 0.6)) {
       var right = POLY[n], ch = choiceOf(rng, right, Object.keys(POLY).map(function (k) { return POLY[k]; }));
       return I_choice('A polygon has ' + n + ' sides. What is it called?', ch.o, ch.i, {
@@ -182839,8 +182955,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
        'g4-classify_triangles', 'g5-classify_triangles', 'g6-classify_triangles', 'g7-classify_triangles',
        'g8-classify_triangles', 'gm-classify_triangles'], triangles);
   reg(['g6-identify_and_classify_polygons', 'g7-identify_and_classify_polygons', 'g8-identify_and_classify_polygons',
-       'g2-classify_polygons_up_to_6_sides', 'g2-classify_polygons_up_to_12_sides',
-       'g2-name_polygons_up_to_6_sides', 'g2-identify_quadrilaterals'], polygons);
+       'g2-classify_polygons_up_to_12_sides'], polygons);
+  reg(['g2-name_polygons_up_to_6_sides', 'g2-classify_polygons_up_to_6_sides'], function (rng) { return polygons(rng, 6); });
+  reg(['g2-identify_quadrilaterals'], function (rng) { return polygons(rng, true); });
   reg(['g2-count_sides_and_vertices', 'g1-count_sides_and_corners'], sidesVertices);
   reg(['g2-count_vertices_edges_and_faces', 'g1-count_vertices_edges_and_faces',
        'g1-attributes_of_three_dimensional_shapes', 'g2-identify_faces_of_three_dimensional_shapes'], solidParts);
