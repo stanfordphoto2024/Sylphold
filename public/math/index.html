@@ -231092,15 +231092,6 @@ var g = p.byBand[band] || {};
 var pct = g.n ? (g.corr || 0) / g.n * 100 : 0;
 return { band: band, pct: pct, wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
 }
-function onboardCard() {
-return h('div', { class: 'card tight', id: 'onboard' }, [
-h('b', { text: 'New here?' }),
-h('div', { class: 'tiny', style: { marginTop: '4px' }, text: 'The placement probe adapts to your answers and finds your level across the whole ladder - about 20 questions. Practice starts where it lands.' }),
-h('div', { class: 'row', style: { marginTop: '8px' } }, [
-h('button', { class: 'btn primary', type: 'button', on: { click: function () { startDiag(E.level().band); } } }, 'Take the placement probe')
-])
-]);
-}
 function viewPractice() {
 var view = $('#view'), wrap = h('div', {});
 if (S.manual) {
@@ -231113,7 +231104,6 @@ on: { click: function () { S.manual = null; S.queue = []; S.item = null; render(
 }, 'Back to my plan')
 ]));
 }
-if (E.st.thetaSeen === 0 && !(E.st.diag && E.st.diag.done)) wrap.appendChild(onboardCard());
 if (!S.manual && !climbMode()) wrap.appendChild(modeBar('plan'));
 wrap.appendChild(h('div', { id: 'itemhost' }));
 
@@ -231804,76 +231794,6 @@ if (item) items.push({ skill: row.sk, item: item, lvl: lvl });
 if (!items.length) return '';
 return pdfMake(practiceLines(items, 'MathPath · Probe Review'));
 }
-function bandProfileCard() {
-var p = E.placement(), rows = [];
-E.BANDS.forEach(function (b) {
-var g = p.byBand[b]; if (!g || !g.att) return;
-rows.push(h('div', { class: 'row between' }, [
-h('span', { text: E.BAND_LABEL[b] || b }),
-h('span', { class: 'num', text: (g.mast || 0) + ' mastered · ' + g.att + ' tried · ' + Math.round((g.acc || 0) * 100) + '%' })
-]));
-});
-var hist = ((E.st.climb && E.st.climb.hist) || []).slice(-30);
-var traj = hist.length ? h('div', { class: 'probedots', style: { marginTop: '10px', flexWrap: 'wrap' }, role: 'img', 'aria-label': 'The last answers, in order' }, hist.map(function (r) {
-var lab = E.BAND_LABEL[r.band] || r.band;
-return h('i', { class: r.ok ? 'good' : 'bad', title: lab + ' · ' + (r.ok ? 'correct' : 'wrong') });
-})) : null;
-var span = hist.length > 1 ? (E.BAND_LABEL[hist[0].band] || hist[0].band) + ' → ' + (E.BAND_LABEL[hist[hist.length - 1].band] || hist[hist.length - 1].band) : null;
-var errs = [];
-try { errs = E.errorProfile().slice(0, 5); } catch (e) { errs = []; }
-return h('div', { class: 'card' }, [
-h('h2', { text: 'Level profile' }),
-h('div', { class: 'tiny', text: 'The levels you have answered in. Mastery fades when a skill is missed again.' }),
-rows.length ? h('div', { class: 'stack', style: { marginTop: '8px' } }, rows) : h('div', { class: 'muted', style: { marginTop: '8px' }, text: 'No answers yet.' }),
-traj ? h('div', { class: 'tiny', style: { marginTop: '12px' }, text: 'Last ' + hist.length + ' answers' + (span ? ' · ' + span : '') + ':' }) : null,
-traj,
-errs.length ? h('div', { style: { marginTop: '12px' } }, [
-h('div', { class: 'tiny', text: 'Where mistakes cluster (every wrong answer, grouped):' }),
-h('div', { class: 'stack', style: { marginTop: '4px' } }, errs.map(function (r) {
-return h('div', { class: 'row between' }, [h('span', { text: r.msg }), h('span', { class: 'num', text: '×' + r.n })]);
-}))
-]) : null,
-h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'Estimated level: ' + (E.BAND_LABEL[p.band] || p.band) + ' · ' + p.attempted + ' of ' + p.total + ' skills touched' })
-]);
-}
-var DAILY_GOAL = 20;
-function startToday() {
-var plan = [];
-try { plan = E.todayPlan(DAILY_GOAL); } catch (e) { plan = []; }
-if (!plan.length) { toast('Nothing planned right now'); return; }
-S.manual = null; S.item = null; S.queue = [];
-plan.forEach(function (r) {
-var it = null;
-try { it = E.nextItem({ skillId: r.id, why: r.why }); } catch (e) { it = null; }
-if (it) { if (r.why === 'review') it.review = 1; S.queue.push(it); }
-});
-if (!S.queue.length) { toast('Could not build the session'); return; }
-S.view = 'practice';
-render();
-}
-function todayCard() {
-var plan = [], done = 0;
-try { plan = E.todayPlan(DAILY_GOAL); done = E.todayCount(); } catch (e) { plan = []; done = 0; }
-var rev = 0, gap = 0;
-plan.forEach(function (r) { if (r.why === 'review') rev++; else if (r.why === 'gap') gap++; });
-var pct = Math.max(0, Math.min(100, Math.round(done / DAILY_GOAL * 100)));
-return h('div', { class: 'card', id: 'today' }, [
-h('div', { class: 'row between' }, [
-h('h2', { text: 'Today' }),
-h('span', { class: 'pill' + (done >= DAILY_GOAL ? ' accent' : ''), text: done + ' / ' + DAILY_GOAL })
-]),
-h('div', { style: { height: '8px', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden', marginTop: '8px' }, role: 'progressbar', 'aria-label': 'today', 'aria-valuemin': 0, 'aria-valuemax': DAILY_GOAL, 'aria-valuenow': Math.min(done, DAILY_GOAL) }, [
-h('div', { style: { height: '100%', width: pct + '%', background: 'var(--accent)' } })
-]),
-h('div', { class: 'tiny', style: { marginTop: '8px' }, text: plan.length
-? 'Next session: ' + rev + ' review · ' + gap + ' gap · ' + (plan.length - rev - gap) + ' new'
-: 'Nothing planned right now.' }),
-h('div', { class: 'tiny', style: { marginTop: '2px' }, text: (E.st.dayRun ? E.st.dayRun + (E.st.dayRun === 1 ? ' day in a row' : ' days in a row') : 'No streak yet') + ' · best ' + (E.st.bestDay || 0) }),
-h('div', { class: 'row', style: { marginTop: '10px' } }, [
-h('button', { class: 'btn primary', type: 'button', disabled: !plan.length, on: { click: startToday } }, 'Start today\u2019s session')
-])
-]);
-}
 function startReview() {
 var due = [];
 try { due = E.dueSkills(); } catch (e) { due = []; }
@@ -232399,12 +232319,9 @@ if (!pick && S.strandPick) S.strandPick = null;
 var nAns = 0, nRight = 0;
 (st.log || []).forEach(function (x) { if (!x || x.skip) return; nAns++; if (x.ok) nRight++; });
 var acc = nAns ? Math.round(nRight / nAns * 100) : 0;
-var review = wrongSkills();
 var tile = function (v, k) { return h('div', { class: 'stat' }, [h('b', { text: String(v) }), h('span', { text: k })]); };
 clear(view).appendChild(h('div', {}, [
-todayCard(),
 parentCard(),
-certificateCard(),
 h('div', { class: 'card' }, [
 h('h2', { text: 'Progress' }),
 h('div', { class: 'stats' }, [
@@ -232419,32 +232336,7 @@ h('div', { class: 'tiny', text: total
 pick ? strandPanel(pick) : null,
 rows.length ? strandLegend(rows, total, pick) : null
 ]),
-h('div', { class: 'card' }, [
-h('div', { class: 'row between' }, [
-h('h2', { text: 'Skills you missed' }),
-licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet'))
-]),
-h('div', { class: 'tiny', text: 'Every skill you answered wrong so far. The worksheet has one fresh question for each, then the worked solutions on separate pages.' }),
-h('div', { class: 'stack', style: { marginTop: '8px' } }, (function () {
-var list = review;
-if (!list.length) return [h('div', { class: 'muted', text: 'Nothing to review yet — skills you answer wrong will show up here.' })];
-return list.map(function (r) {
-var sk = root.SKILL_BY_ID[r.id] || { name: r.id, code: '' };
-var has = !!root.SKILL_GEN[r.id];
-return h('div', { class: 'skill' + (has ? '' : ' locked') }, [
-h('div', { class: 'grow' }, [
-h('div', { class: 'nm', text: sk.name }),
-h('div', { class: 'cd', text: (sk.code ? sk.code + ' · ' : '') + r.n + (r.n === 1 ? ' wrong answer' : ' wrong answers') })
-]),
-h('button', {
-class: 'btn small', type: 'button', disabled: !has,
-on: { click: function () { S.manual = r.id; S.queue = []; S.view = 'practice'; S.item = null; render(); } }
-}, has ? 'Practice' : 'not ready')
-]);
-});
-})())
-]),
-bandProfileCard()
+certificateCard()
 ]));
 }
 
@@ -232648,7 +232540,7 @@ rd.onload = function () {
 try {
 var o = JSON.parse(String(rd.result));
 if (!o || (!o.sk && !o.log && !o.thetaSeen)) { toast('That is not a MathPath progress file'); return; }
-askConfirm('Import this progress file?', 'The record in this browser will be replaced. You can still bring it back with Restore auto-save.', 'Import', 'Cancel').then(function (yes) {
+askConfirm('Import this progress file?', 'The record in this browser will be replaced.', 'Import', 'Cancel').then(function (yes) {
 if (!yes) return;
 if (o.certificate && o.certificate.v === 1 && o.certificate.name && o.certificate.id) certWrite(o.certificate);
 E.importJSON(String(rd.result), true);
@@ -232669,9 +232561,6 @@ recordLine = line;
 var card = h('div', { class: 'card tight' }, [
 h('div', { class: 'row between' }, [h('b', { text: 'Learning record' }), line]),
 h('div', { class: 'rec-row' }, [
-h('button', { class: 'btn small', type: 'button', on: { click: saveProgress } }, 'Save progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadProgress } }, 'Load progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Restore auto-save'),
 h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Erase progress…')
 ]),
 h('div', { class: 'rec-row' }, [
@@ -346841,15 +346730,6 @@ var g = p.byBand[band] || {};
 var pct = g.n ? (g.corr || 0) / g.n * 100 : 0;
 return { band: band, pct: pct, wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
 }
-function onboardCard() {
-return h('div', { class: 'card tight', id: 'onboard' }, [
-h('b', { text: 'New here?' }),
-h('div', { class: 'tiny', style: { marginTop: '4px' }, text: 'The placement probe adapts to your answers and finds your level across the whole ladder - about 20 questions. Practice starts where it lands.' }),
-h('div', { class: 'row', style: { marginTop: '8px' } }, [
-h('button', { class: 'btn primary', type: 'button', on: { click: function () { startDiag(E.level().band); } } }, 'Take the placement probe')
-])
-]);
-}
 function viewPractice() {
 var view = $('#view'), wrap = h('div', {});
 if (S.manual) {
@@ -346862,7 +346742,6 @@ on: { click: function () { S.manual = null; S.queue = []; S.item = null; render(
 }, 'Back to my plan')
 ]));
 }
-if (E.st.thetaSeen === 0 && !(E.st.diag && E.st.diag.done)) wrap.appendChild(onboardCard());
 if (!S.manual && !climbMode()) wrap.appendChild(modeBar('plan'));
 wrap.appendChild(h('div', { id: 'itemhost' }));
 
@@ -347553,76 +347432,6 @@ if (item) items.push({ skill: row.sk, item: item, lvl: lvl });
 if (!items.length) return '';
 return pdfMake(practiceLines(items, 'MathPath · Probe Review'));
 }
-function bandProfileCard() {
-var p = E.placement(), rows = [];
-E.BANDS.forEach(function (b) {
-var g = p.byBand[b]; if (!g || !g.att) return;
-rows.push(h('div', { class: 'row between' }, [
-h('span', { text: E.BAND_LABEL[b] || b }),
-h('span', { class: 'num', text: (g.mast || 0) + ' mastered · ' + g.att + ' tried · ' + Math.round((g.acc || 0) * 100) + '%' })
-]));
-});
-var hist = ((E.st.climb && E.st.climb.hist) || []).slice(-30);
-var traj = hist.length ? h('div', { class: 'probedots', style: { marginTop: '10px', flexWrap: 'wrap' }, role: 'img', 'aria-label': 'The last answers, in order' }, hist.map(function (r) {
-var lab = E.BAND_LABEL[r.band] || r.band;
-return h('i', { class: r.ok ? 'good' : 'bad', title: lab + ' · ' + (r.ok ? 'correct' : 'wrong') });
-})) : null;
-var span = hist.length > 1 ? (E.BAND_LABEL[hist[0].band] || hist[0].band) + ' → ' + (E.BAND_LABEL[hist[hist.length - 1].band] || hist[hist.length - 1].band) : null;
-var errs = [];
-try { errs = E.errorProfile().slice(0, 5); } catch (e) { errs = []; }
-return h('div', { class: 'card' }, [
-h('h2', { text: 'Level profile' }),
-h('div', { class: 'tiny', text: 'The levels you have answered in. Mastery fades when a skill is missed again.' }),
-rows.length ? h('div', { class: 'stack', style: { marginTop: '8px' } }, rows) : h('div', { class: 'muted', style: { marginTop: '8px' }, text: 'No answers yet.' }),
-traj ? h('div', { class: 'tiny', style: { marginTop: '12px' }, text: 'Last ' + hist.length + ' answers' + (span ? ' · ' + span : '') + ':' }) : null,
-traj,
-errs.length ? h('div', { style: { marginTop: '12px' } }, [
-h('div', { class: 'tiny', text: 'Where mistakes cluster (every wrong answer, grouped):' }),
-h('div', { class: 'stack', style: { marginTop: '4px' } }, errs.map(function (r) {
-return h('div', { class: 'row between' }, [h('span', { text: r.msg }), h('span', { class: 'num', text: '×' + r.n })]);
-}))
-]) : null,
-h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'Estimated level: ' + (E.BAND_LABEL[p.band] || p.band) + ' · ' + p.attempted + ' of ' + p.total + ' skills touched' })
-]);
-}
-var DAILY_GOAL = 20;
-function startToday() {
-var plan = [];
-try { plan = E.todayPlan(DAILY_GOAL); } catch (e) { plan = []; }
-if (!plan.length) { toast('Nothing planned right now'); return; }
-S.manual = null; S.item = null; S.queue = [];
-plan.forEach(function (r) {
-var it = null;
-try { it = E.nextItem({ skillId: r.id, why: r.why }); } catch (e) { it = null; }
-if (it) { if (r.why === 'review') it.review = 1; S.queue.push(it); }
-});
-if (!S.queue.length) { toast('Could not build the session'); return; }
-S.view = 'practice';
-render();
-}
-function todayCard() {
-var plan = [], done = 0;
-try { plan = E.todayPlan(DAILY_GOAL); done = E.todayCount(); } catch (e) { plan = []; done = 0; }
-var rev = 0, gap = 0;
-plan.forEach(function (r) { if (r.why === 'review') rev++; else if (r.why === 'gap') gap++; });
-var pct = Math.max(0, Math.min(100, Math.round(done / DAILY_GOAL * 100)));
-return h('div', { class: 'card', id: 'today' }, [
-h('div', { class: 'row between' }, [
-h('h2', { text: 'Today' }),
-h('span', { class: 'pill' + (done >= DAILY_GOAL ? ' accent' : ''), text: done + ' / ' + DAILY_GOAL })
-]),
-h('div', { style: { height: '8px', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden', marginTop: '8px' }, role: 'progressbar', 'aria-label': 'today', 'aria-valuemin': 0, 'aria-valuemax': DAILY_GOAL, 'aria-valuenow': Math.min(done, DAILY_GOAL) }, [
-h('div', { style: { height: '100%', width: pct + '%', background: 'var(--accent)' } })
-]),
-h('div', { class: 'tiny', style: { marginTop: '8px' }, text: plan.length
-? 'Next session: ' + rev + ' review · ' + gap + ' gap · ' + (plan.length - rev - gap) + ' new'
-: 'Nothing planned right now.' }),
-h('div', { class: 'tiny', style: { marginTop: '2px' }, text: (E.st.dayRun ? E.st.dayRun + (E.st.dayRun === 1 ? ' day in a row' : ' days in a row') : 'No streak yet') + ' · best ' + (E.st.bestDay || 0) }),
-h('div', { class: 'row', style: { marginTop: '10px' } }, [
-h('button', { class: 'btn primary', type: 'button', disabled: !plan.length, on: { click: startToday } }, 'Start today\u2019s session')
-])
-]);
-}
 function startReview() {
 var due = [];
 try { due = E.dueSkills(); } catch (e) { due = []; }
@@ -348148,12 +347957,9 @@ if (!pick && S.strandPick) S.strandPick = null;
 var nAns = 0, nRight = 0;
 (st.log || []).forEach(function (x) { if (!x || x.skip) return; nAns++; if (x.ok) nRight++; });
 var acc = nAns ? Math.round(nRight / nAns * 100) : 0;
-var review = wrongSkills();
 var tile = function (v, k) { return h('div', { class: 'stat' }, [h('b', { text: String(v) }), h('span', { text: k })]); };
 clear(view).appendChild(h('div', {}, [
-todayCard(),
 parentCard(),
-certificateCard(),
 h('div', { class: 'card' }, [
 h('h2', { text: 'Progress' }),
 h('div', { class: 'stats' }, [
@@ -348168,32 +347974,7 @@ h('div', { class: 'tiny', text: total
 pick ? strandPanel(pick) : null,
 rows.length ? strandLegend(rows, total, pick) : null
 ]),
-h('div', { class: 'card' }, [
-h('div', { class: 'row between' }, [
-h('h2', { text: 'Skills you missed' }),
-licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet'))
-]),
-h('div', { class: 'tiny', text: 'Every skill you answered wrong so far. The worksheet has one fresh question for each, then the worked solutions on separate pages.' }),
-h('div', { class: 'stack', style: { marginTop: '8px' } }, (function () {
-var list = review;
-if (!list.length) return [h('div', { class: 'muted', text: 'Nothing to review yet — skills you answer wrong will show up here.' })];
-return list.map(function (r) {
-var sk = root.SKILL_BY_ID[r.id] || { name: r.id, code: '' };
-var has = !!root.SKILL_GEN[r.id];
-return h('div', { class: 'skill' + (has ? '' : ' locked') }, [
-h('div', { class: 'grow' }, [
-h('div', { class: 'nm', text: sk.name }),
-h('div', { class: 'cd', text: (sk.code ? sk.code + ' · ' : '') + r.n + (r.n === 1 ? ' wrong answer' : ' wrong answers') })
-]),
-h('button', {
-class: 'btn small', type: 'button', disabled: !has,
-on: { click: function () { S.manual = r.id; S.queue = []; S.view = 'practice'; S.item = null; render(); } }
-}, has ? 'Practice' : 'not ready')
-]);
-});
-})())
-]),
-bandProfileCard()
+certificateCard()
 ]));
 }
 
@@ -348397,7 +348178,7 @@ rd.onload = function () {
 try {
 var o = JSON.parse(String(rd.result));
 if (!o || (!o.sk && !o.log && !o.thetaSeen)) { toast('That is not a MathPath progress file'); return; }
-askConfirm('Import this progress file?', 'The record in this browser will be replaced. You can still bring it back with Restore auto-save.', 'Import', 'Cancel').then(function (yes) {
+askConfirm('Import this progress file?', 'The record in this browser will be replaced.', 'Import', 'Cancel').then(function (yes) {
 if (!yes) return;
 if (o.certificate && o.certificate.v === 1 && o.certificate.name && o.certificate.id) certWrite(o.certificate);
 E.importJSON(String(rd.result), true);
@@ -348418,9 +348199,6 @@ recordLine = line;
 var card = h('div', { class: 'card tight' }, [
 h('div', { class: 'row between' }, [h('b', { text: 'Learning record' }), line]),
 h('div', { class: 'rec-row' }, [
-h('button', { class: 'btn small', type: 'button', on: { click: saveProgress } }, 'Save progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadProgress } }, 'Load progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Restore auto-save'),
 h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Erase progress…')
 ]),
 h('div', { class: 'rec-row' }, [
@@ -462590,15 +462368,6 @@ var g = p.byBand[band] || {};
 var pct = g.n ? (g.corr || 0) / g.n * 100 : 0;
 return { band: band, pct: pct, wide: (pct > 0 ? Math.max(1, pct) : 0) + '%' };
 }
-function onboardCard() {
-return h('div', { class: 'card tight', id: 'onboard' }, [
-h('b', { text: 'New here?' }),
-h('div', { class: 'tiny', style: { marginTop: '4px' }, text: 'The placement probe adapts to your answers and finds your level across the whole ladder - about 20 questions. Practice starts where it lands.' }),
-h('div', { class: 'row', style: { marginTop: '8px' } }, [
-h('button', { class: 'btn primary', type: 'button', on: { click: function () { startDiag(E.level().band); } } }, 'Take the placement probe')
-])
-]);
-}
 function viewPractice() {
 var view = $('#view'), wrap = h('div', {});
 if (S.manual) {
@@ -462611,7 +462380,6 @@ on: { click: function () { S.manual = null; S.queue = []; S.item = null; render(
 }, 'Back to my plan')
 ]));
 }
-if (E.st.thetaSeen === 0 && !(E.st.diag && E.st.diag.done)) wrap.appendChild(onboardCard());
 if (!S.manual && !climbMode()) wrap.appendChild(modeBar('plan'));
 wrap.appendChild(h('div', { id: 'itemhost' }));
 
@@ -463302,76 +463070,6 @@ if (item) items.push({ skill: row.sk, item: item, lvl: lvl });
 if (!items.length) return '';
 return pdfMake(practiceLines(items, 'MathPath · Probe Review'));
 }
-function bandProfileCard() {
-var p = E.placement(), rows = [];
-E.BANDS.forEach(function (b) {
-var g = p.byBand[b]; if (!g || !g.att) return;
-rows.push(h('div', { class: 'row between' }, [
-h('span', { text: E.BAND_LABEL[b] || b }),
-h('span', { class: 'num', text: (g.mast || 0) + ' mastered · ' + g.att + ' tried · ' + Math.round((g.acc || 0) * 100) + '%' })
-]));
-});
-var hist = ((E.st.climb && E.st.climb.hist) || []).slice(-30);
-var traj = hist.length ? h('div', { class: 'probedots', style: { marginTop: '10px', flexWrap: 'wrap' }, role: 'img', 'aria-label': 'The last answers, in order' }, hist.map(function (r) {
-var lab = E.BAND_LABEL[r.band] || r.band;
-return h('i', { class: r.ok ? 'good' : 'bad', title: lab + ' · ' + (r.ok ? 'correct' : 'wrong') });
-})) : null;
-var span = hist.length > 1 ? (E.BAND_LABEL[hist[0].band] || hist[0].band) + ' → ' + (E.BAND_LABEL[hist[hist.length - 1].band] || hist[hist.length - 1].band) : null;
-var errs = [];
-try { errs = E.errorProfile().slice(0, 5); } catch (e) { errs = []; }
-return h('div', { class: 'card' }, [
-h('h2', { text: 'Level profile' }),
-h('div', { class: 'tiny', text: 'The levels you have answered in. Mastery fades when a skill is missed again.' }),
-rows.length ? h('div', { class: 'stack', style: { marginTop: '8px' } }, rows) : h('div', { class: 'muted', style: { marginTop: '8px' }, text: 'No answers yet.' }),
-traj ? h('div', { class: 'tiny', style: { marginTop: '12px' }, text: 'Last ' + hist.length + ' answers' + (span ? ' · ' + span : '') + ':' }) : null,
-traj,
-errs.length ? h('div', { style: { marginTop: '12px' } }, [
-h('div', { class: 'tiny', text: 'Where mistakes cluster (every wrong answer, grouped):' }),
-h('div', { class: 'stack', style: { marginTop: '4px' } }, errs.map(function (r) {
-return h('div', { class: 'row between' }, [h('span', { text: r.msg }), h('span', { class: 'num', text: '×' + r.n })]);
-}))
-]) : null,
-h('div', { class: 'tiny', style: { marginTop: '8px' }, text: 'Estimated level: ' + (E.BAND_LABEL[p.band] || p.band) + ' · ' + p.attempted + ' of ' + p.total + ' skills touched' })
-]);
-}
-var DAILY_GOAL = 20;
-function startToday() {
-var plan = [];
-try { plan = E.todayPlan(DAILY_GOAL); } catch (e) { plan = []; }
-if (!plan.length) { toast('Nothing planned right now'); return; }
-S.manual = null; S.item = null; S.queue = [];
-plan.forEach(function (r) {
-var it = null;
-try { it = E.nextItem({ skillId: r.id, why: r.why }); } catch (e) { it = null; }
-if (it) { if (r.why === 'review') it.review = 1; S.queue.push(it); }
-});
-if (!S.queue.length) { toast('Could not build the session'); return; }
-S.view = 'practice';
-render();
-}
-function todayCard() {
-var plan = [], done = 0;
-try { plan = E.todayPlan(DAILY_GOAL); done = E.todayCount(); } catch (e) { plan = []; done = 0; }
-var rev = 0, gap = 0;
-plan.forEach(function (r) { if (r.why === 'review') rev++; else if (r.why === 'gap') gap++; });
-var pct = Math.max(0, Math.min(100, Math.round(done / DAILY_GOAL * 100)));
-return h('div', { class: 'card', id: 'today' }, [
-h('div', { class: 'row between' }, [
-h('h2', { text: 'Today' }),
-h('span', { class: 'pill' + (done >= DAILY_GOAL ? ' accent' : ''), text: done + ' / ' + DAILY_GOAL })
-]),
-h('div', { style: { height: '8px', borderRadius: '99px', background: 'var(--line)', overflow: 'hidden', marginTop: '8px' }, role: 'progressbar', 'aria-label': 'today', 'aria-valuemin': 0, 'aria-valuemax': DAILY_GOAL, 'aria-valuenow': Math.min(done, DAILY_GOAL) }, [
-h('div', { style: { height: '100%', width: pct + '%', background: 'var(--accent)' } })
-]),
-h('div', { class: 'tiny', style: { marginTop: '8px' }, text: plan.length
-? 'Next session: ' + rev + ' review · ' + gap + ' gap · ' + (plan.length - rev - gap) + ' new'
-: 'Nothing planned right now.' }),
-h('div', { class: 'tiny', style: { marginTop: '2px' }, text: (E.st.dayRun ? E.st.dayRun + (E.st.dayRun === 1 ? ' day in a row' : ' days in a row') : 'No streak yet') + ' · best ' + (E.st.bestDay || 0) }),
-h('div', { class: 'row', style: { marginTop: '10px' } }, [
-h('button', { class: 'btn primary', type: 'button', disabled: !plan.length, on: { click: startToday } }, 'Start today\u2019s session')
-])
-]);
-}
 function startReview() {
 var due = [];
 try { due = E.dueSkills(); } catch (e) { due = []; }
@@ -463897,12 +463595,9 @@ if (!pick && S.strandPick) S.strandPick = null;
 var nAns = 0, nRight = 0;
 (st.log || []).forEach(function (x) { if (!x || x.skip) return; nAns++; if (x.ok) nRight++; });
 var acc = nAns ? Math.round(nRight / nAns * 100) : 0;
-var review = wrongSkills();
 var tile = function (v, k) { return h('div', { class: 'stat' }, [h('b', { text: String(v) }), h('span', { text: k })]); };
 clear(view).appendChild(h('div', {}, [
-todayCard(),
 parentCard(),
-certificateCard(),
 h('div', { class: 'card' }, [
 h('h2', { text: 'Progress' }),
 h('div', { class: 'stats' }, [
@@ -463917,32 +463612,7 @@ h('div', { class: 'tiny', text: total
 pick ? strandPanel(pick) : null,
 rows.length ? strandLegend(rows, total, pick) : null
 ]),
-h('div', { class: 'card' }, [
-h('div', { class: 'row between' }, [
-h('h2', { text: 'Skills you missed' }),
-licOnly(h('button', { class: 'btn small', type: 'button', style: { marginLeft: 'auto' }, disabled: !review.length, on: { click: function () { requireLicense(downloadPracticePdf); } } }, 'Download worksheet'))
-]),
-h('div', { class: 'tiny', text: 'Every skill you answered wrong so far. The worksheet has one fresh question for each, then the worked solutions on separate pages.' }),
-h('div', { class: 'stack', style: { marginTop: '8px' } }, (function () {
-var list = review;
-if (!list.length) return [h('div', { class: 'muted', text: 'Nothing to review yet — skills you answer wrong will show up here.' })];
-return list.map(function (r) {
-var sk = root.SKILL_BY_ID[r.id] || { name: r.id, code: '' };
-var has = !!root.SKILL_GEN[r.id];
-return h('div', { class: 'skill' + (has ? '' : ' locked') }, [
-h('div', { class: 'grow' }, [
-h('div', { class: 'nm', text: sk.name }),
-h('div', { class: 'cd', text: (sk.code ? sk.code + ' · ' : '') + r.n + (r.n === 1 ? ' wrong answer' : ' wrong answers') })
-]),
-h('button', {
-class: 'btn small', type: 'button', disabled: !has,
-on: { click: function () { S.manual = r.id; S.queue = []; S.view = 'practice'; S.item = null; render(); } }
-}, has ? 'Practice' : 'not ready')
-]);
-});
-})())
-]),
-bandProfileCard()
+certificateCard()
 ]));
 }
 
@@ -464146,7 +463816,7 @@ rd.onload = function () {
 try {
 var o = JSON.parse(String(rd.result));
 if (!o || (!o.sk && !o.log && !o.thetaSeen)) { toast('That is not a MathPath progress file'); return; }
-askConfirm('Import this progress file?', 'The record in this browser will be replaced. You can still bring it back with Restore auto-save.', 'Import', 'Cancel').then(function (yes) {
+askConfirm('Import this progress file?', 'The record in this browser will be replaced.', 'Import', 'Cancel').then(function (yes) {
 if (!yes) return;
 if (o.certificate && o.certificate.v === 1 && o.certificate.name && o.certificate.id) certWrite(o.certificate);
 E.importJSON(String(rd.result), true);
@@ -464167,9 +463837,6 @@ recordLine = line;
 var card = h('div', { class: 'card tight' }, [
 h('div', { class: 'row between' }, [h('b', { text: 'Learning record' }), line]),
 h('div', { class: 'rec-row' }, [
-h('button', { class: 'btn small', type: 'button', on: { click: saveProgress } }, 'Save progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadProgress } }, 'Load progress'),
-h('button', { class: 'btn small', type: 'button', on: { click: loadAutosave } }, 'Restore auto-save'),
 h('button', { class: 'btn small danger', type: 'button', on: { click: resetAll } }, 'Erase progress…')
 ]),
 h('div', { class: 'rec-row' }, [
