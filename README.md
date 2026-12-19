@@ -7,7 +7,7 @@ opened directly or served as a static file.
 ## Structure
 
 - `index.html` - Sylphold 3D magazine studio (main site)
-- `public/` - standalone apps, each directly accessible by URL:
+- Standalone apps, each served at its own path:
   - `go/` - Go 19x19 board with an MCTS reasoning assistant
   - `math/` - MathPath, an adaptive CCSSM math tutor (K through graduate)
   - `news/` - Hacker News reader with Traditional Chinese translation
@@ -21,6 +21,9 @@ opened directly or served as a static file.
   - `wes/` - Woodside Navigator
 - `CNAME` - custom domain (sylphold.com) for GitHub Pages
 
+Example URLs: `https://sylphold.com/math/`, `https://sylphold.com/go/`
+
 ## Deploy
 
-GitHub Pages serves this repository directly. No build step is required.
+GitHub Pages serves this repository directly from the `main` branch root.
+No build step is required.
