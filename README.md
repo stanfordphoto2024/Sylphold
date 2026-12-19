@@ -34,3 +34,17 @@ Hosted on **Netlify** as a static site:
 
 `CNAME` is a leftover from the previous GitHub Pages setup and can be removed
 once the DNS cutover to Netlify is complete.
+
+## Updating an app
+
+1. Edit the relevant single HTML file (for example `math/index.html`)
+2. Open it locally in a browser to test
+3. Commit and push with GitHub Desktop (or `git push`)
+4. Netlify redeploys automatically within a minute
+5. Verify at `https://sylphold.com/...`
+
+## Copyright
+
+Copyright (c) 2026 Chintien Cheng. All rights reserved.
+See [LICENSE](LICENSE). The apps are not open source and may not be copied,
+redistributed or reused without written permission.
