@@ -969,6 +969,11 @@ figure{margin:0}
 .math-pull{font-family:var(--serif);font-style:italic;font-size:12.6px;line-height:1.3;color:var(--ink);border-top:1px solid var(--ink);border-bottom:1px solid var(--line);padding:7px 0;margin:9px 0 0;max-width:44ch}
 .math-lead--solutions{margin-bottom:11px}
 .math-lead--solutions .math-title{font-size:44px}
+.math-lead--compact{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin-bottom:8px}
+.math-lead--compact .math-kicker{margin:0}
+.math-lead--compact .math-title{font-size:26px;margin:0}
+.math-lead--compact .math-dek{flex-basis:100%;font-size:8.2px;line-height:1.4;margin:2px 0 0}
+.ms-list--fit{column-gap:15px}
 .ms-list{display:flex;flex-direction:column;flex:1;justify-content:space-evenly}
 .ms-list--cols{column-count:2;column-gap:18px;display:block;flex:1}
 .ms{display:grid;grid-template-columns:22px 1fr;column-gap:7px;padding:8px 0 7px;border-top:1px solid var(--line);break-inside:avoid}
@@ -1006,6 +1011,7 @@ figure{margin:0}
 .reader .mp-grid .mp-q{font-size:11.5px}
 .reader .ms-p{font-size:10px}
 .reader .ms-list--cols{column-count:1}
+.reader .ms-list--fit{zoom:1!important}
 @media(max-width:760px){
   .page--math .page-inner{padding:20px 20px 16px}
 }
@@ -1683,6 +1689,12 @@ repeating-linear-gradient(90deg, transparent 0 5px, color-mix(in srgb, var(--ink
 .leaf.folding .face.back{filter:drop-shadow(-12px 14px 16px rgba(10,8,5,.24))}
 .leaf.folding .face.front::after{display:block;opacity:1;background:radial-gradient(circle at var(--fold-x,100%) var(--fold-y,100%),rgba(18,13,8,.28),rgba(18,13,8,.10) 34%,rgba(255,255,255,.10) 72%,rgba(255,255,255,0) 100%)}
 .leaf.folding .face.back::after{display:block;opacity:1;background:radial-gradient(circle at var(--fold-x,100%) var(--fold-y,100%),rgba(18,13,8,.4),rgba(18,13,8,.16) 30%,rgba(255,255,255,.08) 66%,rgba(255,255,255,0) 100%)}
+/* corner-peel fold · single-page sheets */
+.sheet.folding{transform:none!important;transition:none!important}
+.sheet.folding .sheet-face{backface-visibility:visible;-webkit-backface-visibility:visible;box-shadow:none}
+.sheet.folding .sheet-back{filter:drop-shadow(-12px 14px 16px rgba(10,8,5,.24))}
+.sheet.folding .sheet-front::after{display:block;opacity:1;background:radial-gradient(circle at var(--fold-x,100%) var(--fold-y,100%),rgba(18,13,8,.28),rgba(18,13,8,.10) 34%,rgba(255,255,255,.10) 72%,rgba(255,255,255,0) 100%)}
+.sheet.folding .sheet-back::after{display:block;opacity:1;background:radial-gradient(circle at var(--fold-x,100%) var(--fold-y,100%),rgba(18,13,8,.4),rgba(18,13,8,.16) 30%,rgba(255,255,255,.08) 66%,rgba(255,255,255,0) 100%)}
 
 
 
@@ -5322,18 +5334,16 @@ function renderSection(items, grade, lang, solStart){
   );
 
   // ---- solutions ----
+  // All twenty solutions share one page: fitMathPage() scales the list down
+  // until it fits, so longer working never spills onto a second page.
   solutions.push(
     '<div class="math-mast"><span class="micro">MATH PATH</span><span class="micro">Sylphold 3D · 01</span></div>' +
-    '<div class="math-lead math-lead--solutions">' +
+    '<div class="math-lead math-lead--solutions math-lead--compact">' +
       '<span class="math-kicker">' + copy('solutionsHead', lang) + '</span>' +
       '<h2 class="math-title">' + copy('solutionsHead', lang) + '</h2>' +
       '<p class="math-dek">' + copy('solutionsDek', lang) + '</p>' +
     '</div>' +
-    '<div class="ms-list ms-list--cols">' + items.slice(0, 10).map(msEntry).join('') + '</div>'
-  );
-  solutions.push(
-    runHead(lang, 'solLabel', 11, 20) +
-    '<div class="ms-list ms-list--cols">' + items.slice(10, 20).map(msEntry).join('') + '</div>' +
+    '<div class="ms-list ms-list--cols ms-list--fit">' + items.map(msEntry).join('') + '</div>' +
     '<div class="math-end"><span class="micro">' + copy('endNote', lang) + '</span><span class="math-end-mark">∎</span></div>'
   );
   return {questions:questions, solutions:solutions};
@@ -14581,7 +14591,7 @@ function buildPages(M){
   let factCursor = 0;
   const mathOn = !!(M.math && M.math.items);
   const mathQPages = mathOn ? 5 : 0;
-  const mathSPages = mathOn ? 4 : 0;
+  const mathSPages = mathOn ? 1 : 0;
   const sudokuOn = typeof SylSudoku !== 'undefined';
   const sudokuFront = sudokuOn ? 2 : 0;
   const sudokuBack = sudokuOn ? 2 : 0;
@@ -14964,6 +14974,15 @@ function buildPages(M){
 
 function fitMathPage(page){
   if(!page || !page.classList || !page.classList.contains('page--math')) return;
+  // Solutions share one page: scale the list down until everything fits.
+  const sol = page.querySelector('.ms-list--fit');
+  if(sol){
+    let z = 1;
+    while(page.scrollHeight > page.clientHeight + 1 && z > 0.5){
+      z = Math.round((z - 0.02) * 100) / 100;
+      sol.style.zoom = String(z);
+    }
+  }
   let guard = 0;
   while(page.scrollHeight > page.clientHeight + 1 && guard++ < 16){
     const figs = Array.prototype.slice.call(page.querySelectorAll('.mp-fig'));
@@ -15175,9 +15194,9 @@ function polygonCss(points){
   if(!points.length) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
   return 'polygon(' + points.map(function(p){ return p[0].toFixed(2) + 'px ' + p[1].toFixed(2) + 'px'; }).join(',') + ')';
 }
-function applyFold(leaf, p){
-  var front = leaf.querySelector('.face.front');
-  var back = leaf.querySelector('.face.back');
+function applyFold(leaf, p, selFront, selBack){
+  var front = leaf.querySelector(selFront || '.face.front');
+  var back = leaf.querySelector(selBack || '.face.back');
   if(!front || !back) return;
   var W = leaf.offsetWidth || 540, H = leaf.offsetHeight || 720;
   p = Math.max(0, Math.min(1, p));
@@ -15194,7 +15213,7 @@ function applyFold(leaf, p){
   leaf.style.setProperty('--fold-y', py.toFixed(1) + 'px');
   leaf.style.setProperty('--fold-p', p.toFixed(3));
 }
-function animateFold(leaf, bookEl, from, to, done){
+function animateFold(leaf, bookEl, from, to, done, selFront, selBack){
   var start = null;
   var DUR = Math.max(300, Math.round(820 * Math.abs(to - from)));
   function ease(t){ return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
@@ -15206,16 +15225,16 @@ function animateFold(leaf, bookEl, from, to, done){
   function frame(now){
     if(start === null) start = now;
     var t = Math.min(1, (now - start) / DUR);
-    applyFold(leaf, from + (to - from) * ease(t));
+    applyFold(leaf, from + (to - from) * ease(t), selFront, selBack);
     if(t < 1) requestAnimationFrame(frame);
     else if(done) done();
   }
   requestAnimationFrame(frame);
 }
-function resetFold(leaf){
+function resetFold(leaf, selFront, selBack){
   leaf.classList.remove('folding');
-  ['front','back'].forEach(function(k){
-    var face = leaf.querySelector('.face.' + k);
+  [selFront || '.face.front', selBack || '.face.back'].forEach(function(sel){
+    var face = leaf.querySelector(sel);
     if(face){ face.style.clipPath = ''; face.style.transform = ''; face.style.transformOrigin = ''; }
   });
   leaf.style.removeProperty('--fold-x');
@@ -15410,7 +15429,7 @@ function createSingleFlip(bookEl, options){
   }
   function render(){
     sheets.forEach(function(sheet, i){
-      var isTurning = sheet.classList.contains('turning');
+      var isTurning = sheet.classList.contains('turning') || sheet.classList.contains('folding');
       sheet.style.willChange = (i >= current - 1 && i <= current + 2) ? 'transform' : 'auto';
       sheet.classList.toggle('is-flipped', i < current);
       sheet.classList.toggle('is-hidden', !isTurning && i !== current && i !== current + 1);
@@ -15433,40 +15452,49 @@ function createSingleFlip(bookEl, options){
     var following = sheets[current + 1];
     following.classList.remove('is-hidden');
     following.style.zIndex = 100;
-    sheet.classList.add('turning');
     sheet.style.zIndex = 300;
-    void sheet.offsetWidth;
-    sheet.classList.add('is-flipped');
-    setTimeout(function(){
-      if(!sheet.classList.contains('turning')) return;
-      sheet.classList.remove('turning');
+    animateFold(sheet, bookEl, 0, 1, function(){
+      bookEl.classList.add('no-anim');
+      sheet.classList.add('is-flipped');
       current++;
-      turning = false;
       render();
-    }, 900);
+      resetFold(sheet, '.sheet-front', '.sheet-back');
+      render();
+      void sheet.offsetWidth;
+      bookEl.classList.remove('no-anim', 'is-turning');
+      turning = false;
+    }, '.sheet-front', '.sheet-back');
   }
   function prev(){
     if(turning || current <= 0) return;
     turning = true;
     var sheet = sheets[current - 1];
+    if(current >= 2) sheets[current - 2].classList.remove('is-hidden');
     sheet.classList.remove('is-hidden');
-    sheet.classList.add('turning');
-    sheet.classList.add('is-flipped');
     sheet.style.zIndex = 300;
+    sheet.classList.add('folding');
+    applyFold(sheet, 1, '.sheet-front', '.sheet-back');
+    bookEl.classList.add('is-turning', 'turn-back');
     void sheet.offsetWidth;
-    sheet.classList.remove('is-flipped');
-    setTimeout(function(){
-      if(!sheet.classList.contains('turning')) return;
-      sheet.classList.remove('turning');
+    animateFold(sheet, bookEl, 1, 0, function(){
+      bookEl.classList.add('no-anim');
+      sheet.classList.remove('is-flipped');
       current--;
-      turning = false;
       render();
-    }, 900);
+      resetFold(sheet, '.sheet-front', '.sheet-back');
+      render();
+      void sheet.offsetWidth;
+      bookEl.classList.remove('no-anim', 'is-turning', 'turn-back');
+      turning = false;
+    }, '.sheet-front', '.sheet-back');
   }
   function goTo(n){
     current = Math.max(0, Math.min(total - 1, n));
     turning = false;
-    sheets.forEach(function(sheet){ sheet.classList.remove('turning'); });
+    sheets.forEach(function(sheet){
+      sheet.classList.remove('turning');
+      resetFold(sheet, '.sheet-front', '.sheet-back');
+    });
     render();
   }
   if(nextEl) nextEl.addEventListener('click', next);
@@ -15911,7 +15939,7 @@ function exportHTML(){
     '<div class="export-stage" id="stage"><div class="book" id="book" style="--book-scale:1;--accent:' + M.accent + '">' + book + '</div></div>\n' +
     '<div class="export-nav"><button id="prev" aria-label="Previous">←</button><div class="meta"><span id="label"></span><span id="count"></span></div><button id="next" aria-label="Next">→</button></div>\n' +
     '<div class="reader" id="reader" hidden role="dialog" aria-modal="true" aria-labelledby="readerTitle" tabindex="-1"><div class="reader-bar"><div class="rb-title"><small>Sylphold 3D</small><span id="readerTitle">' + esc(M.title) + '</span></div><div class="rb-actions"><button class="r-btn" id="readerClose">' + esc(t('backToFlip')) + '</button></div></div><div class="reader-pages" id="readerPages"></div></div>\n' +
-    '<script>\n' + createFlipbook.toString() + '\n' + createSingleFlip.toString() + '\n' +
+    '<script>\n' + foldGeometry.toString() + '\n' + polygonCss.toString() + '\n' + applyFold.toString() + '\n' + animateFold.toString() + '\n' + resetFold.toString() + '\n' + createFlipbook.toString() + '\n' + createSingleFlip.toString() + '\n' +
     '(function(){\n  var book=document.getElementById("book");\n' +
     singleSetup +
     '  var Sylphold_IMAGES = ' + JSON.stringify(imgMap) + ';\n' +
