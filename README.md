@@ -19,11 +19,18 @@ opened directly or served as a static file.
   - `vs/` - Virtual Silicon interactive demo
   - `was/` - World Acumen Shift (16x16 Sudoku)
   - `wes/` - Woodside Navigator
-- `CNAME` - custom domain (sylphold.com) for GitHub Pages
 
 Example URLs: `https://sylphold.com/math/`, `https://sylphold.com/go/`
 
 ## Deploy
 
-GitHub Pages serves this repository directly from the `main` branch root.
-No build step is required.
+Hosted on **Netlify** as a static site:
+
+- Build command: none
+- Publish directory: `.` (repository root)
+- Netlify deploys from this GitHub repository; the repository can be private
+- Custom domain `sylphold.com` (and `www`) is configured in Netlify
+- No build step is required
+
+`CNAME` is a leftover from the previous GitHub Pages setup and can be removed
+once the DNS cutover to Netlify is complete.
