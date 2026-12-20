@@ -113,6 +113,8 @@ canvas#board {
   border-radius: 10px; box-shadow: 0 30px 70px rgba(0,0,0,.55), 0 4px 14px rgba(0,0,0,.4);
   cursor: pointer; transition: filter .3s var(--ease);
   max-width: 100%; max-height: 100%;
+  /* pre-paint state: a wood surface instead of an empty rectangle until the app draws the grid */
+  background: linear-gradient(160deg, #d3a054, #c8933f 55%, #b8823a);
 }
 canvas#board:disabled, canvas#board.thinking { cursor: progress; }
 .turn-stone { width: 15px; height: 15px; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
@@ -297,7 +299,45 @@ kbd { font: inherit; font-size: 11px; background: rgba(0,0,0,.25); border: 1px s
   <main>
     <section class="board-col">
       <div class="tray" id="tray-ai"><span class="stones"></span></div>
-      <div class="board-wrap"><canvas id="board"></canvas></div>
+      <div class="board-wrap"><canvas id="board" width="640" height="640"></canvas></div>
+      <script>
+      /* first paint: draw the complete board right away, before the heavy engine scripts below run.
+         The app repaints it exactly once its own layout/draw is ready. */
+      (function () {
+        const c = document.getElementById('board');
+        if (!c || !c.getContext) return;
+        const wrap = c.parentElement, dpr = Math.max(1, window.devicePixelRatio || 1);
+        const size = Math.max(1, Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight) || 640));
+        c.style.width = size + 'px'; c.style.height = size + 'px';
+        c.width = size * dpr; c.height = size * dpr;
+        const x = c.getContext('2d'); x.scale(dpr, dpr);
+        const n = 19, pad = Math.max(22, Math.round(size * .052)), cell = (size - pad * 2) / (n - 1);
+        const wg = x.createLinearGradient(0, 0, size * .6, size);
+        wg.addColorStop(0, '#d3a054'); wg.addColorStop(.5, '#c8933f'); wg.addColorStop(1, '#b8823a');
+        x.fillStyle = wg; x.fillRect(0, 0, size, size);
+        x.strokeStyle = 'rgba(20,12,4,.75)';
+        for (let i = 0; i < n; i++) {
+          const off = (i === 0 || i === n - 1) ? .5 : 0;
+          x.lineWidth = (i === 0 || i === n - 1) ? 1.6 : 1;
+          x.beginPath(); x.moveTo(pad, pad + i * cell + off); x.lineTo(pad + (n - 1) * cell, pad + i * cell + off); x.stroke();
+          x.beginPath(); x.moveTo(pad + i * cell + off, pad); x.lineTo(pad + i * cell + off, pad + (n - 1) * cell); x.stroke();
+        }
+        x.fillStyle = 'rgba(15,9,3,.85)';
+        for (const [r, cc] of [[3,3],[3,9],[3,15],[9,3],[9,9],[9,15],[15,3],[15,9],[15,15]]) {
+          x.beginPath(); x.arc(pad + cc * cell, pad + r * cell, Math.max(2.2, cell * .10), 0, 7); x.fill();
+        }
+        const COLS = 'ABCDEFGHJKLMNOPQRST';
+        x.fillStyle = 'rgba(236,222,196,.42)';
+        x.font = Math.max(8, Math.round(cell * .34)) + 'px ' + getComputedStyle(document.body).fontFamily;
+        x.textAlign = 'center'; x.textBaseline = 'middle';
+        for (let i = 0; i < n; i++) {
+          x.fillText(COLS[i], pad + i * cell, pad / 2 - 1);
+          x.fillText(COLS[i], pad + i * cell, size - pad / 2 + 1);
+          x.fillText(String(n - i), pad / 2 - 1, pad + i * cell);
+          x.fillText(String(n - i), size - pad / 2 + 1, pad + i * cell);
+        }
+      })();
+      </script>
       <div class="tray" id="tray-you"><span class="stones"></span></div>
     </section>
     <aside class="panel-col">
@@ -4829,6 +4869,22 @@ const I18N = {
   if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleLayout);
   if (window.ResizeObserver) new ResizeObserver(scheduleLayout).observe($('.board-wrap'));
 
+  /* keep the display awake: the board is meant to stay on screen (long games, auto-play,
+     analysis). The browser drops the lock whenever the page is hidden or the system asks
+     for it, so re-acquire when the page becomes visible again or on the next interaction. */
+  let wakeLock = null;
+  async function keepAwake() {
+    if (wakeLock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (e) { wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+  document.addEventListener('pointerdown', keepAwake, { passive: true });
+  setInterval(keepAwake, 30000);   /* re-acquire if the browser or the system dropped the lock */
+  keepAwake();
+
   /* =====================================================================
      BOOT
      ===================================================================== */
@@ -4837,6 +4893,10 @@ const I18N = {
   if (!loadGame('auto', true)) newGame();
   else if (S.game.stack.length || S.game.over || S.marks.size) toast(t('autoRestored'));
   overlayTarget = 1;
+  /* paint the board synchronously: the engine boot (weight decode, GPU pipelines) starts after
+     'load' and can block the main thread for seconds, so an rAF-only first paint would leave the
+     canvas showing nothing but its rectangle while the page "loads" */
+  draw();
 })();
 
 </script>
