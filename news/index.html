@@ -675,7 +675,7 @@
     <p id="footData">資料來自 <a href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer">Hacker News</a>（Firebase 與 Algolia 公開 API）。翻譯採用 Google 翻譯的 zh-TW 輸出，必要時改用 MyMemory，並快取於瀏覽器；機翻可能有誤，每則標題下方保留英文原文供核對。</p>
     <p id="footAbout">非官方專案・僅供閱讀・點擊標題開啟主播稿並自動播報（按住 ⌘/Ctrl 點擊則另開原文），點擊「HN 討論」前往社群討論。快捷鍵：<kbd>R</kbd> 立即更新、<kbd>/</kbd> 搜尋、<kbd>P</kbd> 主播播報。</p>
     <p id="footVoice">主播語音：英文使用 phonon-31m-en 本機神經女聲（Hadley，與 math 專案同款）；中文使用內嵌的 Kokoro-82M 中文神經女聲（Apache-2.0，完全在瀏覽器內執行），Kokoro 無法載入或輸出異常時才改用曉臻。以 http://127.0.0.1:8765 開啟時，模型會持久快取在瀏覽器內，重新整理不必重新下載。</p>
-    <p id="footScript">文章改寫使用 Pollinations 的免費語言模型（免金鑰）整理成主播稿；無法連線時退回文章重點摘要。文章內容僅用於產生該則主播稿。</p>
+    <p id="footScript">文章改寫使用 Pollinations 的免費語言模型（免金鑰）整理成主播稿，並在背景預先產生、快取於瀏覽器，點開時免等待；無法連線時退回文章重點摘要。文章內容僅用於產生該則主播稿。</p>
     <p id="footTranslate">想把其他網頁也翻成繁體中文？試試 <a href="#" data-translate-url="">譯讀 · 網頁翻譯</a>。</p>
   </div>
 </footer>
@@ -2622,7 +2622,7 @@
           <span class="dot">·</span><span>${relTime(story.time)}</span>
           <span class="dot">·</span><a href="${esc(story.hn)}" target="_blank" rel="noopener noreferrer">${L('HN 討論', 'HN thread')}</a>
           ${canRead ? `<span class="dot">·</span><a href="#" data-translate-url="${esc(story.url)}" title="${esc(L('開啟譯讀，把這篇文章翻成繁體中文', 'Open the reader to translate this article'))}">${L('譯讀', 'Reader')}</a>` : ''}
-          <span class="dot">·</span><a href="#" data-speak="${esc(story.id)}" title="${esc(L('用主播語音朗讀這則', 'Read this story with the anchor voice'))}">${L('朗讀', 'Listen')}</a>
+          <span class="dot">·</span><a href="#" data-speak="${esc(story.id)}" title="${esc(L('用主播語音朗讀這則的主播稿', 'Read this story’s anchor script aloud'))}">${L('朗讀', 'Listen')}</a>
         </div>
       </div>
     </li>`;
@@ -2711,6 +2711,7 @@
     queueTranslations(headlines.concat(rest));
     renderStatus();
     renderCountdown();
+    schedulePregeneration();
     if (cast.active) syncHighlight();
   }
 
@@ -3672,7 +3673,7 @@
     if (!$('#tvOverlay').hidden) postTv({ type: 'tv:lang', lang: next });
 
     // 主播稿畫面開著時，換語言就重新產生該語言的稿子，而不是用舊稿換聲音。
-    if (!$('#scriptOverlay').hidden && scriptState.story && scriptState.article) {
+    if (!$('#scriptOverlay').hidden && scriptState.story) {
       if (scriptState.controller) scriptState.controller.abort();
       const controller = new AbortController();
       scriptState.controller = controller;
@@ -3690,14 +3691,14 @@
       footData: '資料來自 <a href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer">Hacker News</a>（Firebase 與 Algolia 公開 API）。翻譯採用 Google 翻譯的 zh-TW 輸出，必要時改用 MyMemory，並快取於瀏覽器；機翻可能有誤，每則標題下方保留英文原文供核對。',
       footAbout: '非官方專案・僅供閱讀・點擊標題開啟主播稿並自動播報（按住 ⌘/Ctrl 點擊則另開原文），點擊「HN 討論」前往社群討論。快捷鍵：<kbd>R</kbd> 立即更新、<kbd>/</kbd> 搜尋、<kbd>P</kbd> 主播播報。',
       footVoice: '主播語音：英文使用 phonon-31m-en 本機神經女聲（Hadley，與 math 專案同款）；中文使用內嵌的 Kokoro-82M 中文神經女聲（Apache-2.0，完全在瀏覽器內執行），Kokoro 無法載入或輸出異常時才改用曉臻。以 http://127.0.0.1:8765 開啟時，模型會持久快取在瀏覽器內，重新整理不必重新下載。',
-      footScript: '文章改寫使用 Pollinations 的免費語言模型（免金鑰）整理成主播稿；無法連線時退回文章重點摘要。文章內容僅用於產生該則主播稿。',
+      footScript: '文章改寫使用 Pollinations 的免費語言模型（免金鑰）整理成主播稿，並在背景預先產生、快取於瀏覽器，點開時免等待；無法連線時退回文章重點摘要。文章內容僅用於產生該則主播稿。',
       footTranslate: '想把其他網頁也翻成繁體中文？試試 <a href="#" data-translate-url="">譯讀 · 網頁翻譯</a>。'
     },
     en: {
       footData: 'Data from <a href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer">Hacker News</a> (Firebase and Algolia public APIs). Translations use Google Translate\'s zh-TW output, with MyMemory as a fallback, cached in your browser. Machine translation can be wrong; each headline keeps the original English below it for checking.',
       footAbout: 'Unofficial project · for reading only · click a title to open the anchor script and auto-play (hold ⌘/Ctrl to open the original instead), click “HN thread” for the community discussion. Shortcuts: <kbd>R</kbd> refresh, <kbd>/</kbd> search, <kbd>P</kbd> anchor.',
       footVoice: 'Anchor voices: English uses phonon-31m-en on-device neural voice (Hadley, same as the math project); Chinese uses the embedded Kokoro-82M Mandarin neural voice (Apache-2.0, fully in your browser), falling back to HsiaoChen only if Kokoro cannot load or produces invalid audio. When opened at http://127.0.0.1:8765, models are cached persistently so reloads do not re-download.',
-      footScript: "Article rewrites use Pollinations' free language model (no key) to turn the piece into anchor copy; if it cannot be reached, a key-point digest is used instead. Article content is only used to produce that script.",
+      footScript: "Article rewrites use Pollinations' free language model (no key) to turn the piece into anchor copy, pre-generated in the background and cached in your browser so it opens instantly; if it cannot be reached, a key-point digest is used instead. Article content is only used to produce that script.",
       footTranslate: 'Want to translate other web pages into Traditional Chinese? Try <a href="#" data-translate-url="">Reader · Web translator</a>.'
     }
   };
@@ -3757,7 +3758,14 @@
     if (!link) return;
     event.preventDefault();
     const story = state.stories.find(s => s.id === link.dataset.speak);
-    if (story) startCast([story], { single: true });
+    if (!story) return;
+    // 朗讀：直接念已產生的主播稿；還沒好就開主播稿畫面（顯示進度，完成後自動播報）。
+    const lang = castLang();
+    const text = scriptCacheGet(scriptKey(story, lang));
+    const lines = text ? splitScript(cleanScript(text), lang) : [];
+    if (lines.length) startScriptCast(lines);
+    else if (story.domain === 'news.ycombinator.com') startCast([story], { single: true });
+    else openScript(story);
   });
 
   function onVoicesChanged() {
@@ -3784,10 +3792,11 @@
 
   /* ================= 主播稿（文章抓取與改寫） ================= */
   const LLM_URL = 'https://text.pollinations.ai/openai';
+  const LLM_MODELS = ['openai-fast', 'gpt-oss-20b', 'openai'];
   const SCRIPT_KEY = 'hnzh:scripts:v1';
   const SCRIPT_MAX_ARTICLE = 5500;
   let scriptCache = loadJSON(SCRIPT_KEY, {});
-  const scriptState = { story: null, article: '', lines: [], controller: null };
+  const scriptState = { story: null, lines: [], controller: null };
 
   const SCRIPT_SKIP = /(subscribe|sign up|newsletter|cookie|privacy policy|advertisement|all rights reserved|follow us|share this|read more|comments?\b|posted by|photo credit|image credit|listen to this article|download the app)/i;
 
@@ -3888,33 +3897,43 @@ ${article}`;
     if (externalSignal) externalSignal.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => ctrl.abort(), 45000);
     try {
-      const res = await fetch(LLM_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          model: 'openai',
-          messages: [
-            {
-              role: 'system',
-              content: lang === 'zh'
-                ? '你是專業的台灣電視新聞主播，擅長把外電改寫成口語播報稿。'
-                : 'You are a professional US television news anchor who writes clean broadcast copy.'
-            },
-            { role: 'user', content: buildPrompt(story, article, lang) }
-          ],
-          temperature: 0.4
-        })
-      });
-      if (!res.ok) throw new Error('改寫服務 HTTP ' + res.status);
-      const data = await res.json();
-      const message = data && data.choices && data.choices[0] && data.choices[0].message;
-      let out = message && message.content;
-      if (Array.isArray(out)) {
-        out = out.map(part => (typeof part === 'string' ? part : (part && (part.text || part.content)) || '')).join(' ');
+      let lastError = null;
+      // Pollinations 的模型別名會輪替：同一個名字有時回「Invalid model」，換一個別名就好。
+      // 限流（402）或服務中斷（503）重試也沒用，直接放棄改用重點摘要。
+      for (const model of LLM_MODELS) {
+        const res = await fetch(LLM_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: 'system',
+                content: lang === 'zh'
+                  ? '你是專業的台灣電視新聞主播，擅長把外電改寫成口語播報稿。'
+                  : 'You are a professional US television news anchor who writes clean broadcast copy.'
+              },
+              { role: 'user', content: buildPrompt(story, article, lang) }
+            ],
+            temperature: 0.4
+          })
+        });
+        if (!res.ok) {
+          lastError = new Error('改寫服務 HTTP ' + res.status);
+          if (res.status === 400 || res.status === 404) continue;
+          throw lastError;
+        }
+        const data = await res.json();
+        const message = data && data.choices && data.choices[0] && data.choices[0].message;
+        let out = message && message.content;
+        if (Array.isArray(out)) {
+          out = out.map(part => (typeof part === 'string' ? part : (part && (part.text || part.content)) || '')).join(' ');
+        }
+        if (typeof out !== 'string' || !out.trim()) throw new Error('改寫結果是空的');
+        return out.trim();
       }
-      if (typeof out !== 'string' || !out.trim()) throw new Error('改寫結果是空的');
-      return out.trim();
+      throw lastError || new Error('改寫結果是空的');
     } finally {
       clearTimeout(timer);
       if (externalSignal) externalSignal.removeEventListener('abort', onAbort);
@@ -4041,7 +4060,12 @@ ${article}`;
   }
 
   function splitScript(text, lang) {
-    const parts = String(text).replace(/\n+/g, ' ').match(/[^。！？!?；;]+[。！？!?；;]?/g) || [];
+    const parts = [];
+    for (const p of String(text).replace(/\n+/g, ' ').match(/[^。！？!?；;]+[。！？!?；;]?/g) || []) {
+      // 英文句點不在上面的斷句集合裡：補一刀，但只在句點後接空白與大寫／數字時切。
+      if (/[\u3400-\u9fff]/.test(p)) parts.push(p);
+      else parts.push(...p.split(/(?<=[.!?])\s+(?=[A-Z0-9"'“「『（(])/));
+    }
     const merged = [];
     for (let p of parts) {
       p = p.trim();
@@ -4069,8 +4093,9 @@ ${article}`;
       if (cur.trim()) pieces.push(cur.trim());
     }
 
-    // 模型有時會把同一份稿子重寫一遍：新句子若與前面高度重疊，就回推第二稿的
-    // 起點（k - m）並整段截掉，避免主播把同一則新聞唸兩次。
+    // 模型有時會把同一份稿子重寫一遍：新句子若與前面高度重疊，就從第二份的
+    // 起點（k）整段截掉，避免主播把同一則新聞唸兩次。不能回推到 k - m：
+    // 那假設第二份一定從頭重寫，遇到只是重複一句結尾時會把整篇稿子砍到只剩一句。
     const gramsList = [];
     let cut = pieces.length;
     for (let k = 0; k < pieces.length; k++) {
@@ -4079,7 +4104,7 @@ ${article}`;
       for (let m = 0; m < k; m++) {
         if (jaccard(gramsList[m], g) > 0.62) { dup = m; break; }
       }
-      if (dup >= 0) { cut = Math.max(1, k - dup); break; }
+      if (dup >= 0) { cut = k; break; }
       gramsList.push(g);
     }
     return pieces.slice(0, cut).slice(0, 14);
@@ -4088,7 +4113,12 @@ ${article}`;
   /* ---------- 沒有 LLM 時的摘要備援 ---------- */
   function pickSentences(article, title) {
     const text = article.replace(/\s+/g, ' ');
-    const raw = text.match(/[^。！？!?]+[。！？!?]?/g) || [];
+    // 中文用全形標點斷句；英文再依句點切開（只在句點後有空白時切，避免 3.5、U.S. 被拆散）。
+    const raw = [];
+    for (const chunk of text.match(/[^。！？!?]+[。！？!?]?/g) || []) {
+      if (/[\u3400-\u9fff]/.test(chunk)) raw.push(chunk);
+      else raw.push(...chunk.split(/(?<=[.!?])\s+/));
+    }
     const words = new Set(String(title || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []);
     const scored = [];
     raw.forEach((sentence, i) => {
@@ -4096,6 +4126,10 @@ ${article}`;
       if (t.length < 35 || t.length > 300) return;
       if (SCRIPT_SKIP.test(t)) return;
       if (/^[A-Z\s|]+$/.test(t)) return;
+      if (/[:：]\s*$/.test(t)) return; // 清單開頭或標題殘片，唸出來很怪
+      if (/\b[0-9a-f]{16,}\b/i.test(t)) return; // 雜湊、追蹤碼
+      if (/-{4,}|={4,}/.test(t)) return; // 分隔線殘片
+      if (/^(?:source|summarized from)\s*[:：]/i.test(t)) return;
       let score = Math.max(0, 8 - i * 0.15);
       const lower = t.toLowerCase();
       for (const w of words) if (lower.includes(w)) score += 3;
@@ -4128,7 +4162,7 @@ ${article}`;
     }
     const lines = [`Here's a tech story from ${source}.`];
     const leads = ['According to the report, ', 'Also, ', 'Meanwhile, ', 'Finally, '];
-    picked.slice(0, 4).forEach((t, i) => lines.push((leads[i] || '') + t.replace(/[。]?$/, '.')));
+    picked.slice(0, 4).forEach((t, i) => lines.push((leads[i] || '') + t.replace(/[。.]?$/, '.')));
     lines.push("That's the story in brief.");
     return lines.join('\n');
   }
@@ -4147,6 +4181,90 @@ ${article}`;
       scriptCache = Object.fromEntries(entries.slice(0, 60));
     }
     saveJSON(SCRIPT_KEY, scriptCache);
+  }
+
+  const scriptKey = (story, lang) => story.url + '|' + lang + '|v3';
+
+  /* 已抓過的文章留在記憶體，同一次瀏覽不重抓。 */
+  const articleCache = new Map();
+  async function fetchArticleCached(url) {
+    const hit = articleCache.get(url);
+    if (hit && Date.now() - hit.t < 30 * 60 * 1000) return hit.text;
+    const raw = await fetchArticle(url);
+    const parsed = parseArticle(raw);
+    const article = cleanArticle(parsed.content);
+    if (!article) throw new Error('沒有可讀取的正文');
+    articleCache.set(url, { text: article, t: Date.now() });
+    return article;
+  }
+
+  /* 同一份稿子只產生一次：點閱與背景預生成共用同一個工作。 */
+  const scriptJobs = new Map();
+  function ensureScript(story, lang) {
+    const key = scriptKey(story, lang);
+    const cached = scriptCacheGet(key);
+    if (cached) return Promise.resolve({ text: cached, source: 'cache' });
+    if (scriptJobs.has(key)) return scriptJobs.get(key);
+    const job = (async () => {
+      const article = await fetchArticleCached(story.url);
+      try {
+        const text = cleanScript(await llmRewrite(story, article, lang));
+        if (!text) throw new Error('主播稿是空的');
+        scriptCacheSet(key, text);
+        return { text, source: 'llm' };
+      } catch {
+        // 改寫失敗時的重點摘要只是應急稿：不快取，下次才有機會再試 AI 改寫。
+        return { text: cleanScript(await digestScript(story, article, lang)), source: 'digest' };
+      }
+    })().finally(() => scriptJobs.delete(key));
+    scriptJobs.set(key, job);
+    return job;
+  }
+
+  /* ---------- 背景預先產生主播稿 ---------- */
+  const pregen = { queue: [], queued: new Set(), done: new Set(), running: false };
+  let pregenTimer = 0;
+
+  /** 清單一有變化就排隊；去重後一次只跑一份，避免塞爆免費服務。 */
+  function schedulePregeneration() {
+    clearTimeout(pregenTimer);
+    pregenTimer = setTimeout(() => pregenerateScripts(visibleStories()), 1500);
+  }
+
+  function pregenerateScripts(stories) {
+    const lang = castLang();
+    for (const story of stories) {
+      if (!story || !/^https?:/i.test(story.url) || story.domain === 'news.ycombinator.com') continue;
+      const key = scriptKey(story, lang);
+      if (pregen.queued.has(key) || pregen.done.has(key) || scriptCacheGet(key)) continue;
+      pregen.queue.push({ story, lang, key });
+      pregen.queued.add(key);
+    }
+    runPregeneration();
+  }
+
+  async function runPregeneration() {
+    if (pregen.running) return;
+    pregen.running = true;
+    try {
+      while (pregen.queue.length) {
+        const job = pregen.queue[0];
+        // 語言切走了就先擱著：切回來時 schedulePregeneration 會重新排隊。
+        if (job.lang !== castLang()) {
+          pregen.queue.shift();
+          pregen.queued.delete(job.key);
+          continue;
+        }
+        pregen.queue.shift();
+        try {
+          await ensureScript(job.story, job.lang);
+        } catch { /* 背景作業失敗不影響畫面 */ }
+        pregen.done.add(job.key);
+        await sleep(800);
+      }
+    } finally {
+      pregen.running = false;
+    }
   }
 
   /* ---------- 畫面 ---------- */
@@ -4185,23 +4303,15 @@ ${article}`;
     const story = scriptState.story;
     if (!story || signal.aborted) return;
     const lang = castLang();
-    const key = story.url + '|' + lang + '|v2';
-    setScriptStatus(L('正在撰寫主播稿…', 'Writing the anchor script…'));
+    const key = scriptKey(story, lang);
     let text = scriptCacheGet(key);
     let source = L('主播稿', 'Anchor script');
     if (!text) {
-      try {
-        text = await llmRewrite(story, scriptState.article, lang, signal);
-        source = L('AI 改寫', 'AI rewrite');
-      } catch (error) {
-        if (signal.aborted) return;
-        text = await digestScript(story, scriptState.article, lang);
-        source = L('重點摘要', 'Key-point digest');
-      }
+      setScriptStatus(L('正在準備主播稿…', 'Preparing the anchor script…'));
+      const result = await ensureScript(story, lang);
       if (signal.aborted || scriptState.story !== story) return;
-      // 只快取清乾淨的文字，避免舊的雜訊一直從快取重播。
-      text = cleanScript(text);
-      scriptCacheSet(key, text);
+      text = result.text;
+      source = result.source === 'digest' ? L('重點摘要', 'Key-point digest') : L('AI 改寫', 'AI rewrite');
     }
     const lines = splitScript(cleanScript(text), lang);
     if (!lines.length) throw new Error('主播稿是空的');
@@ -4220,7 +4330,6 @@ ${article}`;
     const controller = new AbortController();
     scriptState.controller = controller;
     scriptState.story = story;
-    scriptState.article = '';
     scriptState.lines = [];
 
     const overlay = $('#scriptOverlay');
@@ -4232,15 +4341,9 @@ ${article}`;
     $('#scriptOrig').href = story.url;
     $('#scriptReplay').hidden = true;
     $('#scriptLines').innerHTML = '';
-    setScriptStatus(L('正在讀取文章…', 'Fetching the article…'));
+    setScriptStatus(L('正在準備主播稿…', 'Preparing the anchor script…'));
 
     try {
-      const raw = await fetchArticle(story.url, controller.signal);
-      if (controller.signal.aborted) return;
-      const parsed = parseArticle(raw);
-      const article = cleanArticle(parsed.content);
-      if (!article) throw new Error('沒有可讀取的正文');
-      scriptState.article = article;
       await writeScript(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
