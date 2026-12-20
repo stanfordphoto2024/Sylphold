@@ -10,12 +10,16 @@
 <style>
   :root{
     --cy:#38bdf8; --or:#f97316; --red:#e11d2e; --amb:#fbbf24;
-    --glass:rgba(8,14,22,.72); --line:rgba(120,180,255,.22);
-    --mono:'JetBrains Mono','SF Mono','Cascadia Mono',Consolas,'Roboto Mono',monospace;
-    --ui:'Inter','Segoe UI',Helvetica,Arial,sans-serif;
+    /* HUD: near-black scrim so small tracked caps stay >=7:1 over a bright sky */
+    --glass:rgba(5,9,15,.84); --line:rgba(255,255,255,.09);
+    --hud-label:#b3bcc6; --hud-unit:#a0a8b1; --hud-dim:#8a94a0;
+    --mono:ui-monospace,'SF Mono',Menlo,Consolas,'Roboto Mono',monospace;
+    --ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
   }
   *{margin:0;padding:0;box-sizing:border-box;user-select:none}
-  html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:var(--ui);color:#e6f1ff}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:var(--ui);color:#e8edf2}
+  /* steady figures: digits must never reflow as values change */
+  #met,#utc,#warp-ind,#countdown,.tf span,#log .en b,#end-stats{font-variant-numeric:tabular-nums}
   #glhost{position:fixed;inset:0}
   #glhost canvas{display:block}
   #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:40}
@@ -23,60 +27,77 @@
     background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,10,.42) 100%)}
   /* ---------- panels ---------- */
   .panel{position:fixed;z-index:20;background:var(--glass);border:1px solid var(--line);
-    border-radius:10px;backdrop-filter:blur(9px);padding:10px 12px;box-shadow:0 4px 24px rgba(0,0,0,.5)}
-  .panel h4{font-size:10px;letter-spacing:.22em;color:#7fb3d9;font-weight:600;margin-bottom:6px}
+    border-radius:8px;backdrop-filter:blur(9px);padding:10px 12px}
+  .panel h4{font-size:10px;letter-spacing:.24em;color:var(--hud-label);font-weight:600;margin-bottom:6px}
   #p-tl{top:14px;left:14px;min-width:230px}
-  #met{font-family:var(--mono);font-size:30px;font-weight:700;color:#fff;letter-spacing:.04em}
-  #met small{font-size:11px;color:#7fb3d9;font-weight:400}
-  #utc,#phase{font-family:var(--mono);font-size:12px;color:#9fd0f5;margin-top:3px}
-  #phase{color:var(--amb);letter-spacing:.12em}
-  #warp-ind{font-family:var(--mono);font-size:13px;color:var(--cy);margin-top:4px}
+  #met{font-family:var(--mono);font-size:30px;font-weight:700;color:#fff;letter-spacing:.02em;line-height:1.1}
+  #met .pfx{font-size:.5em;opacity:.4;font-weight:400;margin-right:.3em;letter-spacing:.08em}
+  #utc,#phase{font-family:var(--mono);font-size:11px;color:var(--hud-label);margin-top:3px;letter-spacing:.06em}
+  #utc .u{font-style:normal;color:var(--hud-dim)}
+  #phase{color:#fff;letter-spacing:.14em;font-weight:600}
+  #warp-ind{font-family:var(--mono);font-size:11px;color:var(--hud-label);margin-top:4px;letter-spacing:.06em}
   #p-bl{bottom:14px;left:14px;min-width:300px}
-  .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:2px 18px;font-family:var(--mono)}
-  .tf{display:flex;justify-content:space-between;font-size:13px}
-  .tf b{color:#6ea8cf;font-weight:500;font-size:10px;letter-spacing:.14em;padding-top:3px}
-  .tf span{color:#fff}
+  .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:1px 20px;font-family:var(--mono)}
+  .tf{display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-width:0;
+    font-size:13px;line-height:1.5}
+  .tf b{color:var(--hud-label);font-weight:500;font-size:10px;letter-spacing:.14em;padding-top:2px;white-space:nowrap}
+  .tf span{color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .tf span .u{font-style:normal;color:var(--hud-unit);font-size:.82em;margin-left:.32em}
   .tf span.warn{color:var(--amb)}
-  .bar{height:5px;background:#12233a;border-radius:3px;overflow:hidden;margin-top:6px}
-  .bar i{display:block;height:100%;background:linear-gradient(90deg,#0ea5e9,#38bdf8);width:100%}
+  .bar{height:4px;background:rgba(255,255,255,.12);border-radius:2px;overflow:hidden;margin-top:7px}
+  .bar i{display:block;height:100%;background:#fff;width:100%}
   #p-right{top:14px;right:14px;width:308px}
   #log{max-height:210px;overflow-y:auto;font-family:var(--mono);font-size:11px;line-height:1.5;
-    scrollbar-width:thin;scrollbar-color:#234 transparent}
-  #log .en{color:#c9e6fa}.en b{color:var(--cy)}
-  #log .en.warn{color:#ffb3ab}
-  #log .en.burn{color:#ffd9a3}
+    color:#dfe6ee;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+  #log .en{color:#dfe6ee;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #log .en b{color:var(--hud-dim);font-weight:500}
+  #log .en.warn{color:var(--amb)}
+  #log .en.burn{color:#fff}
+  #log .en.cur b{color:#fff}
   .en.new{animation:flash 1.2s}
-  @keyframes flash{0%{background:rgba(56,189,248,.25)}100%{background:transparent}}
-  #minimap{width:100%;height:150px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:#040a14}
+  @keyframes flash{0%{background:rgba(255,255,255,.16)}100%{background:transparent}}
+  #minimap{width:100%;height:150px;margin-top:8px;border:1px solid var(--line);border-radius:4px;background:#04070c}
   #progwrap{margin-top:8px}
-  #prog{height:6px;background:#12233a;border-radius:3px;overflow:hidden}
-  #prog i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--or),var(--amb));transition:width .5s}
-  #prog-label{font-family:var(--mono);font-size:10px;color:#7fb3d9;letter-spacing:.14em;margin-top:4px}
+  #prog{height:2px;background:rgba(255,255,255,.16);border-radius:1px;position:relative}
+  #prog i{display:block;height:100%;width:0%;background:#fff;transition:width .5s;position:relative}
+  #prog i::after{content:'';position:absolute;right:-2px;top:-2px;width:6px;height:6px;border-radius:50%;
+    background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)}
+  #prog-label{font-family:var(--mono);font-size:10px;color:var(--hud-unit);letter-spacing:.12em;margin-top:5px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* ---------- captions / countdown ---------- */
   #captions{position:fixed;top:16%;left:50%;transform:translateX(-50%);z-index:25;
-    display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;width:80%}
-  .cap{font-family:var(--mono);font-size:clamp(14px,2.1vw,24px);font-weight:700;letter-spacing:.18em;
-    color:#fff;text-shadow:0 0 18px rgba(56,189,248,.8),0 2px 6px #000;animation:capin .4s;white-space:nowrap}
-  .cap.red{color:#ffb3ab;text-shadow:0 0 18px rgba(225,29,46,.9),0 2px 6px #000}
-  @keyframes capin{from{opacity:0;transform:scale(1.25)}to{opacity:1;transform:scale(1)}}
+    display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:min(80%,860px)}
+  .cap{font-family:var(--mono);font-size:clamp(12px,1.4vw,17px);font-weight:600;letter-spacing:.16em;
+    color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9);animation:capin .4s;white-space:nowrap;text-align:center}
+  .cap.red{color:#ffb3ab;text-shadow:0 2px 10px #000,0 0 2px #000}
+  #captions .cap:nth-last-child(n+3){display:none}
+  @keyframes capin{from{opacity:0}to{opacity:1}}
   #countdown{position:fixed;top:34%;left:50%;transform:translate(-50%,-50%);z-index:26;
-    font-family:var(--mono);font-size:110px;font-weight:800;color:#fff;
-    text-shadow:0 0 44px rgba(56,189,248,.75),0 4px 10px #000;pointer-events:none;display:none}
+    font-family:var(--mono);font-size:clamp(64px,8.5vw,110px);font-weight:700;color:#fff;letter-spacing:.02em;
+    text-shadow:0 4px 24px rgba(0,0,0,.9);pointer-events:none;display:none;white-space:nowrap}
+  #countdown .pfx{font-size:.42em;font-weight:400;opacity:.45;margin-right:.22em;letter-spacing:.06em;vertical-align:.12em}
   /* ---------- bottom bars ---------- */
+  /* webcast-style scrim under the telemetry band: a real gradient, not text-shadow */
+  body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:34vh;z-index:6;pointer-events:none;
+    background:linear-gradient(180deg,transparent,rgba(0,0,0,.52))}
   #warpbar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:22;
-    display:flex;gap:5px;background:var(--glass);border:1px solid var(--line);border-radius:12px;
-    padding:7px 9px;backdrop-filter:blur(9px)}
-  .wbtn,.vbtn,.sbtn{font-family:var(--mono);font-size:11px;color:#9fd0f5;background:#0b1a2e;
-    border:1px solid var(--line);border-radius:7px;padding:7px 9px;cursor:pointer;letter-spacing:.05em}
-  .wbtn:hover,.vbtn:hover{background:#123;border-color:var(--cy)}
-  .wbtn.on{background:var(--cy);color:#03141f;border-color:var(--cy);font-weight:700}
+    display:flex;gap:5px;background:var(--glass);border:1px solid var(--line);border-radius:10px;
+    padding:6px 8px;backdrop-filter:blur(9px)}
+  .wbtn,.vbtn,.sbtn{font-family:var(--mono);font-size:11px;color:var(--hud-label);background:rgba(255,255,255,.04);
+    border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;letter-spacing:.05em}
+  .wbtn:hover,.vbtn:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.3);color:#fff}
+  .wbtn.on{background:#fff;color:#05080d;border-color:#fff;font-weight:700}
   .wbtn.lim{opacity:.35;pointer-events:none}
   #viewbar{position:fixed;bottom:16px;right:14px;z-index:22;display:flex;gap:5px}
-  .viewbtn.on{background:var(--or);color:#1c0b02;border-color:var(--or);font-weight:700}
+  .viewbtn.on{background:#fff;color:#05080d;border-color:#fff;font-weight:700}
   .viewbtn.off{opacity:.3;pointer-events:none}
   #sysbar{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:22;display:flex;gap:6px}
   #hint{position:fixed;bottom:64px;left:14px;z-index:20;font-family:var(--mono);font-size:10px;
-    color:#5b7fa6;letter-spacing:.08em;pointer-events:none}
+    color:#9aa3ad;letter-spacing:.08em;pointer-events:none}
+  /* the hint line sat inside the telemetry panel at every width (both are
+     bottom-left anchored); its content is duplicated by the help dialog, so it
+     is kept in the DOM for the auto-hide group but not shown */
+  #hint{display:none}
   button:focus-visible,select:focus-visible,.mcard:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
   @media (prefers-reduced-motion: reduce){
     .en.new,.cap,#blackout{animation:none}
@@ -88,47 +109,56 @@
   body.ui-hidden #warpbar,body.ui-hidden #viewbar,body.ui-hidden #sysbar,body.ui-hidden #hint{
     opacity:0;pointer-events:none}
   #blackout{position:fixed;top:52%;left:50%;transform:translateX(-50%);z-index:25;display:none;
-    font-family:var(--mono);color:var(--amb);letter-spacing:.3em;font-size:14px;animation:blink 1.1s infinite}
+    font-family:var(--mono);color:var(--amb);letter-spacing:.3em;font-size:13px;animation:blink 1.1s infinite}
   @keyframes blink{50%{opacity:.25}}
   /* ---------- cockpit overlay ---------- */
   #cockpit{position:fixed;inset:0;z-index:15;display:none;pointer-events:none}
   #cockpit svg{width:100%;height:100%}
   /* ---------- launch screen ---------- */
+  /* the screen scrolls; the inner column centres with margin:auto, so when the
+     content is taller than the viewport the top stays reachable (never centre
+     the overflowing content of a scroll container) */
   #launch-screen{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;
-    justify-content:center;background:linear-gradient(180deg,rgba(2,6,14,.88),rgba(2,6,14,.94));gap:20px}
-  #launch-screen h1{font-size:clamp(28px,4.6vw,58px);letter-spacing:.3em;font-weight:800;color:#fff;
-    text-shadow:0 0 30px rgba(56,189,248,.5)}
+    justify-content:flex-start;overflow-y:auto;background:linear-gradient(180deg,rgba(2,6,14,.9),rgba(2,6,14,.96));
+    padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom))}
+  #launch-inner{display:flex;flex-direction:column;align-items:center;gap:20px;margin:auto;width:100%;max-width:1200px}
+  #launch-screen h1{font-size:clamp(26px,4.6vw,54px);letter-spacing:.24em;font-weight:800;color:#fff;
+    text-align:center;text-shadow:0 0 30px rgba(56,189,248,.35)}
   #launch-screen h1 span{color:var(--cy)}
-  #subtitle{font-family:var(--mono);color:#7fb3d9;letter-spacing:.16em;font-size:12px;text-align:center;line-height:1.9}
+  #subtitle{font-family:var(--mono);color:var(--hud-label);letter-spacing:.14em;font-size:12px;text-align:center;line-height:1.9}
   #cards{display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
-  .mcard{width:330px;background:rgba(10,20,34,.85);border:1px solid var(--line);border-radius:14px;
-    padding:18px;cursor:pointer;transition:.25s;text-align:left}
-  .mcard:hover{transform:translateY(-4px);border-color:var(--cy)}
-  .mcard.sel{border-color:var(--amb);box-shadow:0 0 30px rgba(251,191,36,.25)}
-  .mcard h2{font-size:19px;letter-spacing:.12em;margin-bottom:8px}
+  .mcard{width:330px;background:rgba(8,14,22,.9);border:1px solid var(--line);border-radius:10px;
+    padding:16px;cursor:pointer;transition:.25s;text-align:left}
+  .mcard:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.35)}
+  .mcard.sel{border-color:#fff;box-shadow:0 0 24px rgba(255,255,255,.16)}
+  .mcard h2{font-size:18px;letter-spacing:.12em;margin-bottom:8px}
   .mcard h2 em{font-style:normal;color:var(--cy)}
   .mcard.mars h2 em{color:var(--or)}
-  .mcard p{font-family:var(--mono);font-size:11px;color:#a8cbe8;line-height:1.8}
+  .mcard p{font-family:var(--mono);font-size:12px;color:#b3bcc6;line-height:1.8}
   .mcard p b{color:#fff}
-  #btn-launch{margin-top:8px;font-size:22px;letter-spacing:.3em;font-weight:800;color:#fff;
-    background:linear-gradient(180deg,#f43f5e,#c81e35);border:1px solid #ff7089;border-radius:12px;
-    padding:18px 64px;cursor:pointer;box-shadow:0 0 40px rgba(225,29,46,.45)}
+  #btn-launch{margin-top:4px;font-size:20px;letter-spacing:.3em;font-weight:800;color:#fff;
+    background:linear-gradient(180deg,#f43f5e,#c81e35);border:1px solid #ff7089;border-radius:8px;
+    padding:16px 60px;cursor:pointer;box-shadow:0 0 32px rgba(225,29,46,.35)}
   #btn-launch:hover{filter:brightness(1.15)}
   #btn-launch:disabled{opacity:.4;cursor:wait}
-  #opts{display:flex;gap:10px;align-items:center;font-family:var(--mono);font-size:11px;color:#7fb3d9}
-  select{background:#0b1a2e;color:#9fd0f5;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-family:var(--mono)}
-  #credit{font-family:var(--mono);font-size:10px;color:#48688c;letter-spacing:.08em;max-width:760px;text-align:center;line-height:1.7}
+  #opts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;
+    font-family:var(--mono);font-size:11px;color:var(--hud-label)}
+  select{background:rgba(255,255,255,.05);color:#dfe6ee;border:1px solid var(--line);border-radius:6px;
+    padding:5px 8px;font-family:var(--mono)}
+  #credit{font-family:var(--mono);font-size:10px;color:#8a94a0;letter-spacing:.06em;max-width:760px;text-align:center;line-height:1.7}
   /* ---------- loading / end ---------- */
   #loading{position:fixed;inset:0;z-index:60;background:#020610;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:14px}
   #loadbar{width:min(420px,70vw);height:5px;background:#12233a;border-radius:3px;overflow:hidden}
   #loadbar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#0ea5e9,#67e8f9)}
   #loadmsg{font-family:var(--mono);font-size:12px;color:#7fb3d9;letter-spacing:.18em}
-  #loading h2{letter-spacing:.4em;font-size:22px;color:#fff}
-  #end-screen{position:fixed;inset:0;z-index:34;display:none;align-items:center;justify-content:center;
-    background:rgba(2,6,14,.9);flex-direction:column;gap:18px}
-  #end-screen h2{letter-spacing:.3em;font-size:34px;color:var(--amb)}
-  #end-stats{font-family:var(--mono);font-size:13px;line-height:2.2;color:#c9e6fa;text-align:center}
+  #loading h2{letter-spacing:.32em;font-size:clamp(16px,4.6vw,22px);color:#fff}
+  #end-screen{position:fixed;inset:0;z-index:34;display:none;align-items:center;justify-content:flex-start;
+    background:rgba(2,6,14,.92);flex-direction:column;overflow-y:auto;
+    padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom))}
+  #end-inner{display:flex;flex-direction:column;align-items:center;gap:18px;margin:auto;width:100%}
+  #end-screen h2{letter-spacing:.3em;font-size:34px;color:var(--amb);text-align:center}
+  #end-stats{font-family:var(--mono);font-size:13px;line-height:2.2;color:#dfe6ee;text-align:center;font-variant-numeric:tabular-nums}
   #end-stats b{color:#fff}
   #end-btns{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
   #end-log{display:none;width:min(640px,90vw);max-height:30vh;overflow:auto;text-align:left;
@@ -173,58 +203,69 @@
   @media (max-width:900px){
     .panel{padding:8px 10px}
     #p-tl{top:calc(12px + env(safe-area-inset-top));left:12px;right:auto;max-width:44vw;min-width:0}
-    #met{font-size:24px}
+    #met{font-size:26px}
+    #utc,#phase,#warp-ind{font-size:10px}
     #sysbar{top:calc(12px + env(safe-area-inset-top));left:auto;right:12px;transform:none}
-    #p-bl{left:12px;right:auto;bottom:auto;top:calc(196px + env(safe-area-inset-top));min-width:0;width:44vw;max-width:220px}
-    #p-bl .tgrid{grid-template-columns:1fr 1fr;gap:1px 8px}
-    #p-bl .tf{font-size:10px}
-    #p-bl .tf b{font-size:8px;letter-spacing:.08em;padding-top:2px}
+    /* full width: a 44 vw column was too narrow for label + value */
+    #p-bl{left:12px;right:12px;width:auto;max-width:none;bottom:auto;top:calc(196px + env(safe-area-inset-top))}
+    #p-bl .tgrid{grid-template-columns:1fr 1fr;gap:1px 16px}
+    #p-bl .tf{font-size:12px;line-height:1.45}
+    #p-bl .tf b{font-size:9px;letter-spacing:.1em;padding-top:2px}
     #p-right{top:calc(64px + env(safe-area-inset-top));right:12px;left:auto;width:44vw;max-width:220px}
     #p-right h4{display:none}
-    #log{max-height:110px;font-size:10px}
+    #log{max-height:96px;font-size:11px}
     #minimap{display:none}
-    #prog-label{font-size:9px}
-    #captions{top:42%;width:92%}
-    .cap{white-space:normal;text-align:center;font-size:clamp(13px,3.6vw,20px)}
-    #countdown{top:58%;font-size:84px}
-    #warpbar{left:14px;right:14px;transform:none;justify-content:center;flex-wrap:nowrap;
-      overflow-x:auto;scrollbar-width:none;max-width:calc(100vw - 20px);
+    #prog-label{font-size:10px}
+    /* captions and the big clock live in the free band above the bottom bars */
+    #captions{top:auto;bottom:calc(196px + env(safe-area-inset-bottom));width:92%}
+    .cap{white-space:normal;text-align:center;font-size:clamp(12px,3.4vw,18px);letter-spacing:.12em;line-height:1.25}
+    #countdown{top:auto;bottom:calc(120px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:56px}
+    #warpbar{left:12px;right:12px;transform:none;justify-content:flex-start;flex-wrap:nowrap;
+      overflow-x:auto;scrollbar-width:none;max-width:none;scroll-padding:0 8px;
       bottom:calc(14px + env(safe-area-inset-bottom))}
     #warpbar::-webkit-scrollbar{display:none}
     #viewbar{left:50%;right:auto;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom))}
     #hint{display:none}
-    #launch-screen{gap:14px;padding:20px 16px;overflow-y:auto}
-    #cards{gap:12px}
+    #launch-screen{gap:0;padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom))}
+    #launch-inner{gap:14px}
+    #cards{flex-direction:column;align-items:center;gap:12px}
     .mcard{width:min(330px,88vw);padding:14px}
     .mcard h2{font-size:17px}
-    #subtitle{font-size:11px}
-    #credit{font-size:9px}
+    .mcard p{font-size:13px}
+    #subtitle{font-size:12px}
+    #credit{font-size:10px}
     #btn-launch{padding:16px 48px;font-size:20px}
     select{padding:10px 12px}
-    #end-screen{gap:14px;padding:20px}
+    #end-screen{gap:0;padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom))}
+    #end-inner{gap:14px}
     #end-screen h2{font-size:24px;letter-spacing:.16em;text-align:center;line-height:1.3}
     #end-stats{font-size:12px;line-height:1.9}
     #btn-replay{padding:10px 24px;font-size:13px}
+    #end-log{max-height:22vh}
   }
   /* narrow desktop / tablet landscape: the centred warp bar reaches the
      bottom-right view bar and the bottom-left telemetry panel (they overlapped
      between ~900 and ~1160 px). Stack them above it instead. */
   @media (min-width:901px) and (max-width:1200px){
     #viewbar{left:50%;right:auto;transform:translateX(-50%);bottom:76px}
-    #p-bl{bottom:76px}
+    /* the view bar now sits at 76-116 px from the bottom: keep the telemetry
+       panel above it or the two collide horizontally near 900 px */
+    #p-bl{bottom:132px}
   }
   @media (max-width:560px){
     #opts{flex-wrap:wrap;justify-content:center;row-gap:8px}
+    #launch-screen h1{letter-spacing:.16em}
+    #btn-launch{width:min(330px,88vw);padding:16px 24px}
   }
   /* short screens (landscape phones): hide side panels, keep bars */
   @media (max-height:560px){
     #p-bl{display:none}
-    #p-right{top:auto;bottom:70px;width:240px}
+    #p-right{top:auto;bottom:calc(70px + env(safe-area-inset-bottom));width:240px}
     #log{max-height:60px}
     #minimap{display:none}
-    #countdown{top:45%;font-size:64px}
-    #captions{top:22%}
-    #launch-screen{gap:10px}
+    #countdown{top:45%;bottom:auto;transform:translate(-50%,-50%);font-size:64px}
+    #captions{top:22%;bottom:auto}
+    #launch-inner{gap:10px}
     .mcard{padding:12px}
     .mcard h2{font-size:15px}
     .mcard p{font-size:10px;line-height:1.6}
@@ -313,7 +354,7 @@
   <!-- HUD -->
   <div id="p-tl" class="panel" style="display:none">
     <h4>MISSION ELAPSED TIME</h4>
-    <div id="met">T+00:00:00</div>
+    <div id="met"><small class="pfx">T+</small>00:00:00</div>
     <div id="utc">UTC —</div>
     <div id="phase">PRELAUNCH</div>
     <div id="warp-ind">TIME ×1</div>
@@ -367,6 +408,7 @@
 
   <!-- launch screen -->
   <div id="launch-screen">
+    <div id="launch-inner">
     <h1>STARSHIP <span>ODYSSEY</span></h1>
     <div id="subtitle">REAL-TIME FULL MISSION SIMULATOR · STARSHIP BLOCK 2 + SUPER HEAVY · STARBASE OLP-1, TEXAS<br>
       KEPLER-ACCURATE TRANSFERS · REAL WALL-CLOCK FLIGHT TIME · TIME-WARP ENABLED · BLENDER-MODELLED VEHICLE</div>
@@ -401,10 +443,12 @@
     <button id="btn-launch">▶ LAUNCH</button>
     <div id="credit">Textures: NASA / Solar System Scope (CC BY 4.0) · Engine: three.js r147 · Vehicle modelled in Blender 5.2 LTS ·
       Flight timeline: SpaceX IFT-11 (Oct 13 2025) · Orbit math: Kepler two-body, J2000 mean longitudes</div>
+    </div>
   </div>
 
   <!-- end screen -->
   <div id="end-screen">
+    <div id="end-inner">
     <h2 id="end-title">TOUCHDOWN CONFIRMED</h2>
     <div id="end-stats"></div>
     <div id="end-log" aria-label="Mission log"></div>
@@ -412,6 +456,7 @@
       <button id="btn-replay">⟲ FLY AGAIN</button>
       <button id="btn-viewlog">📜 VIEW LOG</button>
       <button id="btn-log">⬇ MISSION LOG</button>
+    </div>
     </div>
   </div>
 
@@ -7278,12 +7323,13 @@ G.world = (() => {
       const t = rnd();
       let r = 1, g2 = 1, b = 1;
       if (t < 0.16) { r = 0.72; g2 = 0.8; b = 1; } else if (t < 0.3) { r = 1; g2 = 0.85; b = 0.66; }
-      const m = (0.35 + 0.65 * Math.pow(rnd(), 1.6)) * dim * (band ? 0.75 : 1);
+      /* steep magnitude distribution: most random stars are faint, a few bright */
+      const m = (0.15 + 0.85 * Math.pow(rnd(), 2.6)) * dim * (band ? 0.75 : 1);
       col[i * 3] = r * m; col[i * 3 + 1] = g2 * m; col[i * 3 + 2] = b * m;
     }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const m = new THREE.PointsMaterial({ size: 2.0, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false });
+    const m = new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false });
     return new THREE.Points(g, m);
   }
   W.makeStars = makeStars;
@@ -7472,19 +7518,29 @@ G.world = (() => {
           vec3 T = cross(vec3(0.0,1.0,0.0), N);
           if (dot(T,T) < 1e-4) T = cross(vec3(1.0,0.0,0.0), N);
           T = normalize(T); vec3 B = cross(N, T);
-          vec3 Nl = normalize(N + (T*nT.x + B*nT.y) * 0.55);
+          vec3 Nl = normalize(N + (T*nT.x + B*nT.y) * 0.70);
           float d = dot(N, sunDir);
-          float dayMix = smoothstep(-0.10, 0.24, d);
+          /* the surface terminator is a hard shadow edge (~0.5-1 deg); the wide
+             twilight lives in the atmosphere shader, not on the ground */
+          float dayMix = smoothstep(-0.02, 0.05, d);
           vec3 day = texture2D(dayMap, vUv).rgb;
+          /* at the limb the equirect map is stretched into streaks: the real
+             view there is a long atmospheric path, i.e. low-contrast haze */
+          float muNV = max(0.0, dot(N, V));
+          day = mix(day, vec3(0.10, 0.17, 0.30), smoothstep(0.50, 0.03, muNV) * 0.85);
+          /* Blue Marble grade: pull the over-saturated royal blue / dark green back */
+          float dl = dot(day, vec3(0.2126,0.7152,0.0722));
+          day = mix(vec3(dl), day, 0.80);
           float ocean = texture2D(specMap, vUv).r;
-          vec3 col = day * (0.045 + 1.18*max(0.0, dot(Nl, sunDir)*1.05));
+          vec3 col = day * (0.035 + 1.02*max(0.0, dot(Nl, sunDir)*1.05));
           /* cloud shadows: the cloud shell drifts slightly against the surface */
-          float cl = max(max(texture2D(cloudMap, vec2(vUv.x + cloudShift, vUv.y)).r, texture2D(cloudMap, vec2(vUv.x + cloudShift, vUv.y)).g), texture2D(cloudMap, vec2(vUv.x + cloudShift, vUv.y)).b);
+          vec3 cl3 = texture2D(cloudMap, vec2(vUv.x + cloudShift, vUv.y)).rgb;
+          float cl = max(max(cl3.r, cl3.g), cl3.b);
           col *= 1.0 - cl * csAmt * smoothstep(0.0, 0.35, d);
-          /* warm band along the terminator */
-          col += vec3(1.0,0.38,0.13) * exp(-pow(d*3.4,2.0)) * 0.09;
+          /* ~8 deg twilight glow centred on the terminator (atmosphere, not ground) */
+          col += vec3(1.0,0.45,0.18) * exp(-pow(d*8.0,2.0)) * 0.10;
           vec3 nit = texture2D(nightMap, vUv).rgb * vec3(1.35,1.18,0.85);
-          col += nit * (1.0-dayMix) * 2.0;
+          col += nit * (1.0-dayMix) * 1.1;
           /* faint earthshine so the night hemisphere reads (not just city dots) */
           col += vec3(0.020,0.032,0.060) * (1.0-dayMix) * (0.45 + 0.55*fres);
           /* thunderstorm flashes inside night-side clouds (real-time, warp independent) */
@@ -7497,11 +7553,12 @@ G.world = (() => {
           float pdist = min(lat, 3.14159265 - lat);
           float oval = exp(-pow((pdist - 0.40) / 0.06, 2.0));
           float curtain = 0.55 + 0.45*sin(atan(N.z, N.x)*7.0 + uTime*0.18 + pdist*30.0);
-          col += vec3(0.22,1.0,0.50) * oval * curtain * (1.0-dayMix) * 0.35;
+          col += vec3(0.22,1.0,0.50) * oval * curtain * (1.0-dayMix) * 0.12;
           float glint = pow(max(0.0, dot(reflect(-sunDir,Nl),V)), 58.0) * ocean * dayMix;
           col += vec3(1.0,0.95,0.85)*glint*1.1;
           vec3 atmoCol = mix(vec3(1.0,0.42,0.16), vec3(0.34,0.55,1.0), smoothstep(-0.18,0.35,d));
-          col += atmoCol * fres * (0.22 + 0.78*dayMix) * 0.6;
+          /* only a faint in-shader limb: the dedicated atmosphere shells carry it */
+          col += atmoCol * fres * (0.22 + 0.78*dayMix) * 0.15;
           gl_FragColor = vec4(col,1.0);
         }`,
     });
@@ -7545,21 +7602,35 @@ G.world = (() => {
         void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: `uniform sampler2D map; uniform vec3 sunDir, uTint; uniform float uOpacity; uniform vec2 uUvOff;
         varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        float chash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+        float cnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(chash(i),chash(i+vec2(1.0,0.0)),f.x), mix(chash(i+vec2(0.0,1.0)),chash(i+vec2(1.0,1.0)),f.x), f.y); }
+        float cfbm(vec2 p){ float a=0.0, w=0.6; for(int i=0;i<2;i++){ a+=w*cnoise(p); p=p*2.07+vec2(11.3,7.1); w*=0.5; } return a; }
         void main(){
           vec3 N = normalize(vN);
           vec3 V = normalize(cameraPosition - vW);
           float mu = abs(dot(N, V));
-          /* the deck has height: parallax-shift the sample toward the viewer */
-          vec2 uv2 = vUv + uUvOff + vec2(-V.x, -V.y) * 0.0006 / max(mu, 0.25);
-          float dens = smoothstep(0.04, 0.72, texture2D(map, uv2).g);
+          /* the deck has height: parallax-shift the sample toward the viewer.
+             Keep the shift small - at grazing angles a large shift smears the
+             equirectangular deck into vertical streaks. */
+          vec2 uv2 = vUv + uUvOff + vec2(-V.x, -V.y) * 0.0001 / max(mu, 0.40);
+          /* soft fractal edges instead of clipped white blobs */
+          float dens = smoothstep(0.02, 0.95, texture2D(map, uv2).g);
+          /* seamless in longitude: the noise coordinate wraps with the sphere */
+          vec2 cuv = vec2(cos(uv2.x*6.2831853), sin(uv2.x*6.2831853))*14.0 + vec2(0.0, uv2.y*64.0);
+          /* high-frequency modulation fades out toward the limb where it aliases */
+          dens *= mix(1.0, clamp(0.40 + 1.15 * cfbm(cuv), 0.0, 1.0), smoothstep(0.02, 0.35, mu));
           /* optical depth grows toward the limb (longer path through the shell) */
-          float limb = clamp(1.0 / max(mu, 0.25), 1.0, 2.2);
+          float limb = clamp(1.0 / max(mu, 0.30), 1.0, 1.35);
           float a = clamp(dens * uOpacity * limb, 0.0, 0.98);
+          /* the deck is edge-on at the limb: fade it out before the equirect
+             texture smears into streaks (the atmosphere shells carry the limb) */
+          a *= smoothstep(0.05, 0.42, mu);
           if (a < 0.008) discard;
           float d = dot(N, sunDir);
           float lit = smoothstep(-0.12, 0.30, d);
           vec3 col = mix(vec3(0.035, 0.05, 0.10), vec3(1.0), lit) * uTint;
-          col += vec3(1.0, 0.55, 0.25) * exp(-pow((d - 0.02) * 6.0, 2.0)) * 0.35;
+          col += vec3(1.0, 0.55, 0.25) * exp(-pow((d - 0.02) * 6.0, 2.0)) * 0.25;
           gl_FragColor = vec4(col, a * (0.28 + 0.72 * lit));
         }`,
       transparent: true, depthWrite: false, side: side || THREE.FrontSide,
@@ -7570,8 +7641,8 @@ G.world = (() => {
   function spaceScene() {
     const s = new THREE.Scene();
     s.background = new THREE.Color(0x000004);
-    s.add(makeStars(7000, 5.5e5, 1, true));
-    W.addGalaxy(s, 350000, 0.5);
+    s.add(makeStars(2500, 5.5e5, 1, true));
+    W.addGalaxy(s, 350000, 0.75);
     const sun = new THREE.DirectionalLight(0xffffff, 3.1);
     spaceLights = { sun, amb: new THREE.AmbientLight(0x223344, 0.35) };
     /* earthshine fill: the planet is the second light source in this frame */
@@ -7580,8 +7651,8 @@ G.world = (() => {
     spaceLights.eshine = eshine;
     spaceLights.hemi = new THREE.HemisphereLight(0x8fa8cc, 0x241a12, 0.35);
     s.add(sun, spaceLights.amb, eshine, spaceLights.hemi);
-    spaceSunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true }));
-    spaceSunSprite.scale.setScalar(12000);
+    spaceSunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffffff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true }));
+    spaceSunSprite.scale.setScalar(3500);
     s.add(spaceSunSprite);
     spaceSunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.sunDisc, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     spaceSunDisc.material.color.setRGB(3, 3, 2.9);   // HDR: clips to white through ACES + bloom
@@ -7601,31 +7672,35 @@ G.world = (() => {
     // clouds: two sun-lit layers drifting at different speeds
     const cload = G.assets?.earthClouds ? new THREE.TextureLoader().load(G.assets.earthClouds) : fallbackClouds();
     cload.wrapS = THREE.RepeatWrapping;
-    cloudMesh = cloudShell(cfg.RE / 1000 * 1.006, cload, 0.75, 0xffffff, 'clouds');
+    cloudMesh = cloudShell(cfg.RE / 1000 * 1.006, cload, 0.55, 0xffffff, 'clouds');
     earthGroup.add(cloudMesh);
-    earthGroup.add(cloudShell(cfg.RE / 1000 * 1.013, cload, 0.36, 0xf2f6ff, 'clouds2', undefined, [0.37, 0.19]));
-    // atmosphere rim
-    const rim = new THREE.Mesh(new THREE.SphereGeometry(cfg.RE / 1000 * 1.028, 160, 100), new THREE.ShaderMaterial({
-      uniforms: { sunDir: { value: new THREE.Vector3(1, 0, 0) } },
-      vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: `varying vec3 vN; varying vec3 vW; uniform vec3 sunDir;
-        void main(){ vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
-          float f=pow(1.0-abs(dot(N,V)),3.0); float d=max(0.0,dot(N,sunDir));
-          /* airglow: the thin green emission layer right at the limb */
-          float ag=pow(1.0-abs(dot(N,V)),14.0);
-          vec3 col=vec3(0.32,0.52,1.0)*f*(0.25+0.75*d)*1.4 + vec3(0.22,0.75,0.40)*ag*0.6;
-          gl_FragColor=vec4(col, f*(0.3+0.7*d) + ag*0.3); }`,
-      transparent: true, blending: THREE.AdditiveBlending, side: THREE.FrontSide, depthWrite: false,
-    }));
-    rim.name = 'rim';
-    earthGroup.add(rim);
+    earthGroup.add(cloudShell(cfg.RE / 1000 * 1.013, cload, 0.22, 0xf2f6ff, 'clouds2', undefined, [0.37, 0.19]));
+    /* atmosphere: two thin shells (25 km / 76 km) instead of one 178 km ball.
+       The real bright limb is 20-40 km thick, so the outer shell must stay faint. */
+    const addAtmo = (R, gain, tint, pw, name) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(cfg.RE / 1000 * R, 160, 100), new THREE.ShaderMaterial({
+        uniforms: { sunDir: { value: new THREE.Vector3(1, 0, 0) }, uGain: { value: gain }, uTint: { value: new THREE.Color(tint) }, uPow: { value: pw } },
+        vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+        fragmentShader: `varying vec3 vN; varying vec3 vW; uniform vec3 sunDir, uTint; uniform float uGain, uPow;
+          void main(){ vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
+            float f=pow(1.0-abs(dot(N,V)),uPow); float d=max(0.0,dot(N,sunDir));
+            float ag=pow(1.0-abs(dot(N,V)),18.0);          /* very thin airglow layer */
+            vec3 col=uTint*f*(0.15+0.85*d)*uGain + vec3(0.22,0.62,0.38)*ag*0.05;
+            float a=clamp(f*(0.20+0.80*d)*uGain*1.4 + ag*0.04, 0.0, 0.5);
+            gl_FragColor=vec4(col,a); }`,
+        transparent: true, blending: THREE.AdditiveBlending, side: THREE.FrontSide, depthWrite: false,
+      }));
+      m.name = name; earthGroup.add(m); return m;
+    };
+    addAtmo(1.004, 0.35, 0x9cc8ff, 5.0, 'rim');
+    addAtmo(1.012, 0.18, 0x4a7fff, 7.0, 'rim2');
     s.add(earthGroup);
 
     // Moon globe
     const moonTexUri = G.assets?.moonMap;
     const moonTex = moonTexUri ? new THREE.TextureLoader().load(moonTexUri) : fallbackPlanet('#9c9c9a', () => '118,118,122');
     moonTex.encoding = THREE.sRGBEncoding;                 // albedo map: sRGB, not linear
-    const moonMat = new THREE.MeshPhongMaterial({ color: 0xffffff, map: moonTex, bumpMap: moonTex, bumpScale: 1.0, shininess: 4, specular: 0x222222, emissive: 0x19191c });
+    const moonMat = new THREE.MeshPhongMaterial({ color: 0xe8e2d8, map: moonTex, bumpMap: moonTex, bumpScale: 0.35, shininess: 2, specular: 0x111111, emissive: 0x0b0b0d });
     moonMesh = new THREE.Mesh(new THREE.SphereGeometry(cfg.RM / 1000, 128, 80), moonMat);
     moonMesh.name = 'moon';
     s.add(moonMesh);
@@ -7635,9 +7710,32 @@ G.world = (() => {
     const marsTex = marsTexUri ? new THREE.TextureLoader().load(marsTexUri) : fallbackPlanet('#b45a33', () => Math.random() < 0.5 ? '150,80,45' : '210,140,90');
     marsTex.encoding = THREE.sRGBEncoding;                 // albedo map: sRGB, not linear
     /* the sRGB decode is the correct one; this is the physical albedo multiplier */
-    const marsMat = new THREE.MeshPhongMaterial({ color: 0xb08a72, map: marsTex, bumpMap: marsTex, bumpScale: 1.0, shininess: 6, specular: 0x331d12, emissive: 0x211009 });
+    const marsMat = new THREE.MeshPhongMaterial({ color: 0xc8b09a, map: marsTex, bumpMap: marsTex, bumpScale: 0.6, shininess: 6, specular: 0x331d12, emissive: 0x140a05 });
+    /* the 4k map is magnified ~20x at approach; add procedural high-frequency
+       mottling so the disc is not a featureless blur */
+    marsMat.onBeforeCompile = sh => {
+      sh.fragmentShader = 'float mhash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\n' +
+        'float mnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);\n' +
+        '  return mix(mix(mhash(i),mhash(i+vec2(1.0,0.0)),f.x), mix(mhash(i+vec2(0.0,1.0)),mhash(i+vec2(1.0,1.0)),f.x), f.y); }\n' +
+        sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          float md = mnoise(vUv*vec2(1400.0,700.0))*0.22 + mnoise(vUv*vec2(520.0,260.0))*0.24
+                   + mnoise(vUv*vec2(180.0,90.0))*0.24 + mnoise(vUv*vec2(60.0,30.0))*0.18
+                   + mnoise(vUv*vec2(18.0,9.0))*0.12;
+          diffuseColor.rgb *= 0.68 + 0.50*md;`);
+    };
     marsMesh = new THREE.Mesh(new THREE.SphereGeometry(cfg.RMARS / 1000, 128, 80), marsMat);
     marsMesh.name = 'mars';
+    /* thin blue-grey dust limb (the real disc has a pale edge, not a hard cut) */
+    const marsLimb = new THREE.Mesh(new THREE.SphereGeometry(cfg.RMARS / 1000 * 1.01, 96, 56), new THREE.ShaderMaterial({
+      vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `varying vec3 vN; varying vec3 vW;
+        void main(){ vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
+          float f=pow(1.0-abs(dot(N,V)), 4.0);
+          gl_FragColor=vec4(vec3(0.62,0.71,0.85), f*0.30); }`,
+      transparent: true, depthWrite: false,
+    }));
+    marsLimb.name = 'marsLimb';
+    marsMesh.add(marsLimb);
     /* Mars's rotation axis is ~25 deg off the ecliptic: pole at ecliptic
        (0.4465, −0.0556, 0.8930) -> scene (x, z, −y) = (0.4465, 0.8930, 0.0556) */
     marsMesh.userData.qTilt = new THREE.Quaternion().setFromUnitVectors(
@@ -7663,31 +7761,56 @@ G.world = (() => {
     const body = kind === 'moon' ? cfg.RM : cfg.RMARS;
     if (kind === 'moon') {
       s.background = new THREE.Color(0x000000);
-      s.add(makeStars(6000, 40000, 1.25, true));
-      W.addGalaxy(s, 39000, 0.55);
-      const sun = new THREE.DirectionalLight(0xfff6ea, 4.4); sun.position.set(1400, 900, -600);
+      /* a sunlit airless surface washes the star field out (Apollo frames show none) */
+      const mstars = makeStars(6000, 40000, 1.25, true);
+      mstars.material.opacity = 0.15;
+      s.add(mstars);
+      W.addGalaxy(s, 39000, 0.15);
+      const sun = new THREE.DirectionalLight(0xfff6ea, 4.8); sun.position.set(1400, 430, -600);
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.camera.left = -900; sun.shadow.camera.right = 900;
       sun.shadow.camera.top = 900; sun.shadow.camera.bottom = -900;
       sun.shadow.camera.far = 4200; sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.5;
       s.add(sun, sun.target);
-      s.add(new THREE.AmbientLight(0x0b0f14, 0.55));        /* earthshine only: airless means hard contrast */
-      /* camera-side fill: the hero pose looks toward the sun, so without this the
-         lander is a black silhouette on a black sky and contributes no pixels */
-      const mrim = new THREE.DirectionalLight(0xa8c4ff, 2.8); mrim.position.set(-1300, 260, 1500); s.add(mrim);
+      /* polar-ish sun: still low enough for long shadows, high enough that the
+         cratered surface is readable (a 5 deg sun left 90% of the frame unlit) */
+      s.add(new THREE.AmbientLight(0x0b0f14, 0.15));
+      /* camera-side fill: a trace of earthshine keeps the lander silhouette
+         legible. Grazing (1 deg) so it lights the ship's side, not the ground. */
+      const mrim = new THREE.DirectionalLight(0xb8c0cc, 0.45); mrim.position.set(-1300, 60, 1500); s.add(mrim);
       /* landing-burn key light: from the ground the ship's underside faces away
          from the sun, so the powered descent was a black frame without it */
       const burn = new THREE.PointLight(0xffb070, 0, 1500, 2); burn.name = 'LandingBurnLight';
       s.add(burn); s.userData.landLight = burn;
-      // Earth in the sky: ~2.6 deg across (real from the Moon is ~1.9 deg)
+      /* Earth in the sky: 1.9 deg across (38 units at ~2276 m), unlit day map
+         with a phase mask, plus a cloud shell - it is 3.7x the Sun's disc */
+      const sunDirMoon = new THREE.Vector3(1400, 430, -600).normalize();
       const et = G.assets?.earthDay ? new THREE.TextureLoader().load(G.assets.earthDay) : fallbackEarth();
       et.encoding = THREE.sRGBEncoding;
-      const earth = new THREE.Mesh(new THREE.SphereGeometry(55, 48, 32), new THREE.MeshPhongMaterial({ map: et, color: 0xffffff, shininess: 4, specular: 0x111111 }));
-      earth.position.set(1000, 400, -2040); earth.name = 'earthSky';
+      const phaseMat = map => {
+        const mm = new THREE.MeshBasicMaterial({ map, fog: false });
+        mm.onBeforeCompile = sh => {
+          sh.uniforms.uSunDir = { value: sunDirMoon };
+          sh.vertexShader = 'varying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nvWN = normalize(mat3(modelMatrix) * position);');
+          sh.fragmentShader = 'varying vec3 vWN; uniform vec3 uSunDir;\n' + sh.fragmentShader.replace('#include <dithering_fragment>',
+            '#include <dithering_fragment>\nfloat ph = smoothstep(-0.06, 0.10, dot(normalize(vWN), uSunDir));\ngl_FragColor.rgb *= (0.30 + 0.70 * ph) * 2.4;');
+        };
+        return mm;
+      };
+      const earth = new THREE.Mesh(new THREE.SphereGeometry(38, 48, 32), phaseMat(et));
+      earth.position.set(1000, 160, -2040); earth.name = 'earthSky';
       s.add(earth);
-      const rimE = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0x4d86ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending }));
-      rimE.scale.setScalar(150); rimE.position.copy(earth.position); rimE.name = 'earthSkyGlow'; s.add(rimE);
+      if (G.assets?.earthClouds) {
+        const ect = new THREE.TextureLoader().load(G.assets.earthClouds);
+        const ecl = new THREE.Mesh(new THREE.SphereGeometry(38.8, 48, 32), phaseMat(ect));
+        ecl.material.transparent = true; ecl.material.blending = THREE.AdditiveBlending;
+        ecl.material.depthWrite = false; ecl.material.opacity = 0.85;
+        ecl.position.copy(earth.position); ecl.name = 'earthSkyClouds'; s.add(ecl);
+      }
+      const rimE = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0x4d86ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending }));
+      rimE.scale.setScalar(110); rimE.position.copy(earth.position); rimE.name = 'earthSkyGlow'; s.add(rimE);
       s.userData.earthSky = earth; s.userData.earthSkyGlow = rimE;
     } else {
       s.background = new THREE.Color(0x000000);
@@ -7698,45 +7821,51 @@ G.world = (() => {
         vertexShader: `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
         fragmentShader: `varying vec3 vP; uniform vec3 sunDir; uniform float uDusk;
           void main(){ vec3 d=normalize(vP); float h=clamp(d.y,0.0,1.0);
-            vec3 low=vec3(0.86,0.42,0.18), high=mix(vec3(0.56,0.30,0.16),vec3(0.42,0.32,0.30),pow(h,0.55));
+            /* butterscotch dust sky: horizon #C29A6F, zenith #B18B6C, not saturated orange */
+            vec3 low=vec3(0.72,0.57,0.42), high=mix(vec3(0.70,0.57,0.44),vec3(0.60,0.49,0.39),pow(h,0.55));
             vec3 col=mix(low,high,pow(h,0.40));
-            col += vec3(0.10,0.06,0.03)*(1.0-pow(h,0.5))*smoothstep(0.02,0.30,h);   /* dust haze banding */
+            /* gentle haze lift just above the horizon (a hard bright band reads as a wall) */
+            col *= 1.0 + 0.05*exp(-pow((h-0.02)*9.0,2.0));
+            /* dusk desaturates the dust toward pale mauve-grey (the sun glow below stays blue) */
+            col = mix(col, vec3(dot(col, vec3(0.30,0.59,0.11)))*vec3(0.94,0.90,0.90), uDusk*0.45);
             float sd=max(0.0,dot(d,normalize(sunDir)));
             /* real Mars skies go BLUE toward the sun: fine dust forward-scatters the red out of the beam */
             col += vec3(0.80,0.88,1.00)*pow(sd,900.0)*1.4;
             col += vec3(0.48,0.62,0.92)*pow(sd,10.0)*0.18;
             col += vec3(1.00,0.72,0.46)*pow(sd,3.0)*0.05;
-            float below=1.0-smoothstep(-0.06, 0.0, d.y);
-            col = mix(col, vec3(0.58,0.32,0.19), below);
-            /* sunset epilogue: dim the dome, keep a warm band on the horizon */
-            col *= mix(1.0, 0.30, uDusk);
-            col += vec3(0.90,0.32,0.10) * uDusk * pow(max(0.0, 1.0-h), 5.0) * 0.8;
+            float below=1.0-smoothstep(-0.30, 0.04, d.y);
+            col = mix(col, vec3(0.34,0.26,0.20), below);
+            /* sunset epilogue: dim the dome, keep the pale twilight and the blue near-sun glow */
+            col *= mix(1.0, 0.55, uDusk);
+            col += vec3(0.90,0.32,0.10) * uDusk * pow(max(0.0, 1.0-h), 5.0) * 0.35;
             gl_FragColor=vec4(col,1.0); }`,
         side: THREE.BackSide, depthWrite: false,
       }));
       s.add(dome);
+      dome.name = 'marsSky';
       dome.renderOrder = -3;      // sky background before any depthless layers
       /* thin water-ice clouds (design item that was missing) */
       const ctex = G.assets?.earthClouds ? new THREE.TextureLoader().load(G.assets.earthClouds) : fallbackClouds();
       /* sun-lit thin water-ice haze inside the dust dome (forward-scatters near the sun) */
-      const cshell = cloudShell(24000, ctex, 0.12, 0xffc8a8, 'MarsClouds', THREE.BackSide);
+      const cshell = cloudShell(24000, ctex, 0.06, 0xffc8a8, 'MarsClouds', THREE.BackSide);
       cshell.material.uniforms.sunDir.value.copy(sunDirM);
       s.add(cshell); W._marsClouds = cshell;
-      const sun = new THREE.DirectionalLight(0xffe0bc, 3.4); sun.position.copy(sunDirM).multiplyScalar(4200);
+      const sun = new THREE.DirectionalLight(0xfff0e0, 3.4); sun.position.copy(sunDirM).multiplyScalar(4200);
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.camera.left = -900; sun.shadow.camera.right = 900;
       sun.shadow.camera.top = 900; sun.shadow.camera.bottom = -900;
       sun.shadow.camera.far = 6000; sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.5;
       s.add(sun, sun.target);
-      const ambM = new THREE.AmbientLight(0x5a3a26, 0.55); s.add(ambM);
-      const mrim = new THREE.DirectionalLight(0x7fa4e8, 2.0); mrim.position.set(-2200, 500, 2600); s.add(mrim);
+      /* the sky is the dominant light: brown shadows are the bright dust dome, never black */
+      const ambM = new THREE.AmbientLight(0x9c8e7c, 0.55); s.add(ambM);
+      const mrim = new THREE.DirectionalLight(0x9a8268, 0.60); mrim.position.set(-2200, 500, 2600); s.add(mrim);
       /* landing-burn key light (same reason as the lunar scene) */
       const burn = new THREE.PointLight(0xff9550, 0, 1500, 2); burn.name = 'LandingBurnLight';
       s.add(burn); s.userData.landLight = burn;
       s.userData.marsSun = sun; s.userData.marsAmb = ambM; s.userData.marsRim = mrim;
       s.userData.marsDome = dome.material; s.userData.sunDir0 = sunDirM.clone();
-      s.fog = new THREE.FogExp2(0x9a5c36, 3.0e-5);
+      s.fog = new THREE.FogExp2(0xa5846a, 2.2e-4);
       /* dust devil: a drifting translucent funnel (design easter egg) */
       const dd = new THREE.Group(); dd.name = 'DustDevil';
       for (let i = 0; i < 3; i++) {
@@ -7753,15 +7882,12 @@ G.world = (() => {
     const tex = kind === 'moon' ? G.tex.moonGround : G.tex.marsGround;
     tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;   // seamless tiling of a non-tiling canvas
     tex.repeat.set(24, 24);
-    const bump = G.tex.steelRough.clone(); bump.needsUpdate = true;
-    bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(650, 650);
-    /* 30 km plane: the local horizon must be terrain, not the edge of a 12 km sheet */
+    const bump = (kind === 'moon' ? G.tex.moonGround : G.tex.marsGround).clone(); bump.needsUpdate = true;
+    bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(160, 160);
+    /* 30 km far plane: the local horizon must be terrain, not the edge of a 12 km sheet */
     const SIZE = 30000, SEG = 240;
-    const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
-    geo.rotateX(-Math.PI / 2);
     // displacement from texture luminance (sample canvas)
     const cv = tex.image, ctx2 = cv.getContext('2d'), img = ctx2.getImageData(0, 0, cv.width, cv.height).data;
-    const pos = geo.attributes.position;
     const amp = kind === 'moon' ? 190 : 120;
     const DISP = 12000;                              // displacement period, independent of plane size
     /* mirrored (triangle-wave) lookup: continuous at the period boundary where the
@@ -7769,45 +7895,158 @@ G.world = (() => {
     const tri = t => { t = ((t % 2) + 2) % 2; return t > 1 ? 2 - t : t; };
     /* named large craters on top of the texture relief (radii resolved by the mesh) */
     const CRATERS = kind === 'moon'
-      ? [[520, -620, 620, 42], [-780, 880, 480, 30], [1250, 350, 900, 60]]
-      : [[560, -640, 700, 16], [-820, 900, 520, 12]];
+      ? [[520, -620, 620, 110], [-780, 880, 480, 86], [1250, 350, 900, 160]]
+      : [[560, -640, 700, 40], [-820, 900, 520, 28]];
+    /* procedural crater field: power-law sizes, bowl + raised rim (depth ~ 0.18 D).
+       A saturated field is scale invariant, so mix a few large craters with many
+       small ones. The landing zone itself stays clear of crater centres. */
+    const crnd = G.util.mulberry(kind === 'moon' ? 8801 : 8802);
+    const FIELD = [];
+    const addCrater = r => {
+      let cx = 0, cz = 0, n = 0;
+      do { cx = (crnd() - 0.5) * 13000; cz = (crnd() - 0.5) * 13000; }
+      while (Math.hypot(cx, cz) < r * 2 + 120 && ++n < 8);
+      FIELD.push([cx, cz, r]);
+    };
+    for (let i = 0; i < 5; i++) addCrater(180 + crnd() * 620);
+    for (let i = 0; i < 240; i++) addCrater(Math.min(200, 2.0 * Math.pow(1 - crnd() * 0.996, -1 / 2.2)));
+    /* dense local population: regolith is cratered at every scale, and a sparse
+       field leaves the foreground slopes as smooth low-poly planes */
+    for (let i = 0; i < 260; i++) {
+      const a = crnd() * U.TAU, rr = 40 + Math.pow(crnd(), 0.7) * 1400;
+      FIELD.push([Math.cos(a) * rr, Math.sin(a) * rr, 1.2 + Math.pow(crnd(), 2.0) * 28]);
+    }
+    const craterH = (gx, gz) => {
+      let h = 0;
+      for (let k = 0; k < FIELD.length; k++) {
+        const c = FIELD[k], dx = gx - c[0], dz = gz - c[1], r = c[2];
+        const q = Math.sqrt(dx * dx + dz * dz) / r;
+        if (q > 2.2) continue;
+        const depth = r * 0.18;
+        h += depth * 0.30 * Math.exp(-Math.pow((q - 1) / 0.55, 2))
+          + (q < 1 ? -depth * (1 - q * q) : depth * 0.06 * Math.exp(-Math.pow((q - 1) / 1.0, 2)));
+      }
+      return h;
+    };
     const dispAt = (gx, gz) => {
       const px = tri(gx / DISP + 0.5) * (cv.width - 1) | 0, pz = tri(gz / DISP + 0.5) * (cv.height - 1) | 0;
       const idx = (pz * cv.width + px) * 4;
       const lum = (img[idx] + img[idx + 1] + img[idx + 2]) / 3 / 255;
       const d = Math.hypot(gx, gz) / (SIZE * 0.5);
       const edge = U.sstep(1.0, 0.55, d);
-      let h = (lum - 0.5) * amp * edge + (kind === 'moon' ? -Math.pow(lum, 3) * 60 * edge : 0);
+      /* the sheets are coarse at distance (125 m/vertex far): full relief up
+         close, gentle rolling far out so the sunlit horizon is not a sawtooth */
+      const relief = 0.25 + 0.75 * U.sstep(0.35, 0.06, d);
+      const ampT = amp * relief;
+      let h = (lum - 0.5) * ampT * edge + (kind === 'moon' ? -Math.pow(lum, 3) * 60 * relief * edge : 0);
       for (const [cxx, czz, cr, cd] of CRATERS) {
         const q2 = Math.hypot(gx - cxx, gz - czz) / cr;
-        if (q2 < 1.8) h += (-Math.exp(-q2 * q2 * 2.4) * cd + Math.exp(-Math.pow((q2 - 1) / 0.16, 2)) * cd * 0.35) * edge;
+        if (q2 < 1.8) h += (-Math.exp(-q2 * q2 * 2.4) * cd + Math.exp(-Math.pow((q2 - 1) / 0.16, 2)) * cd * 0.35) * edge * relief;
       }
+      h += craterH(gx, gz) * edge * relief;
+      /* the surface is a sphere, not a sheet: this creates a true horizon and
+         sinks the plane edge (2.4 km at eye height on the Moon) */
+      h -= (gx * gx + gz * gz) / (2 * body);
       return h;
     };
     W.dispAt = W.dispAt || {}; W.dispAt[kind] = dispAt;
+    const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setY(i, dispAt(pos.getX(i), pos.getZ(i)));
+    /* the near sheet must end exactly on the far sheet's surface, or its boundary
+       silhouette reads as a sawtooth against the sky */
+    const FW = SEG + 1, FSTEP = SIZE / SEG;
+    const farGrid = new Float32Array(FW * FW);
+    for (let i = 0; i < pos.count; i++) {
+      const ix = Math.round((pos.getX(i) + SIZE / 2) / FSTEP);
+      const iz = Math.round((pos.getZ(i) + SIZE / 2) / FSTEP);
+      farGrid[iz * FW + ix] = pos.getY(i);
+    }
+    const farHAt = (x, z) => {
+      const fx = U.clamp((x + SIZE / 2) / FSTEP, 0, SEG - 1e-4), fz = U.clamp((z + SIZE / 2) / FSTEP, 0, SEG - 1e-4);
+      const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
+      const h00 = farGrid[iz * FW + ix], h10 = farGrid[iz * FW + ix + 1];
+      const h01 = farGrid[(iz + 1) * FW + ix], h11 = farGrid[(iz + 1) * FW + ix + 1];
+      return U.lerp(U.lerp(h00, h10, tx), U.lerp(h01, h11, tx), tz);
+    };
+    /* cut the middle out of the far plane: the dense near sheet owns it */
+    {
+      const ia = geo.index.array, keep = [];
+      for (let i = 0; i < ia.length; i += 3) {
+        const a = ia[i], b = ia[i + 1], c = ia[i + 2];
+        const mx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, mz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+        if (Math.abs(mx) > 1580 || Math.abs(mz) > 1580) keep.push(a, b, c);
+      }
+      geo.setIndex(keep);
+    }
     geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: kind === 'moon' ? 1.2 : 2.2, roughness: kind === 'moon' ? 0.96 : 0.92, metalness: 0.0, color: kind === 'moon' ? 0xc7c7c3 : 0x6b3618 });
+    /* the Mars source texture is very orange: grade the lit surface toward the
+       measured InSight/Curiosity ochre (#8F5E3C family) on both terrain sheets */
+    const gradeDust = m => {
+      if (kind !== 'mars') return m;
+      m.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          float gdl = dot(diffuseColor.rgb, vec3(0.2126,0.7152,0.0722));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(gdl)*vec3(1.14,1.04,0.90), 0.55);`);
+      };
+      return m;
+    };
+    const mat = gradeDust(new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: kind === 'moon' ? 1.2 : 2.2, roughness: kind === 'moon' ? 0.96 : 0.92, metalness: 0.0, color: kind === 'moon' ? 0xbcb4a8 : 0xb59a7a, envMapIntensity: kind === 'moon' ? 0.35 : 0.7 }));
     const ground = new THREE.Mesh(geo, mat);
-    ground.receiveShadow = true; ground.name = 'ground';
+    ground.receiveShadow = true; ground.name = 'groundFar';
     s.add(ground);
+    /* 3.2 km near sheet (~10 m/vertex): the 30 km plane is 125 m/vertex and cannot
+       resolve a foreground crater. Same texture, world-consistent UVs, one extra
+       draw call. It is the canonical 'ground' (raycasts land here). */
+    const NSIZE = 3200, NSEG = G.util.isMobile() ? 224 : 320;
+    const ngeo = new THREE.PlaneGeometry(NSIZE, NSIZE, NSEG, NSEG);
+    ngeo.rotateX(-Math.PI / 2);
+    const npos = ngeo.attributes.position, nuv = ngeo.attributes.uv;
+    for (let i = 0; i < npos.count; i++) {
+      const nx = npos.getX(i), nz = npos.getZ(i);
+      const rad = Math.max(Math.abs(nx), Math.abs(nz));
+      const k = U.sstep(600, 1500, rad);
+      let ny = dispAt(nx, nz);
+      if (k > 0) ny = U.lerp(ny, farHAt(nx, nz), k);      /* weld the seam */
+      npos.setY(i, ny + 0.12);
+      /* match the far plane's UV mapping exactly so the texture is continuous */
+      nuv.setXY(i, (nx + SIZE / 2) / SIZE, (SIZE / 2 - nz) / SIZE);
+    }
+    ngeo.computeVertexNormals();
+    const nmat = gradeDust(new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: kind === 'moon' ? 1.0 : 1.8, roughness: mat.roughness, metalness: 0.0, color: mat.color.clone(), envMapIntensity: mat.envMapIntensity, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    const nearGround = new THREE.Mesh(ngeo, nmat);
+    nearGround.receiveShadow = true; nearGround.name = 'ground';
+    s.add(nearGround);
     // rocks
-    const rockGeo = new THREE.IcosahedronGeometry(1, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: kind === 'moon' ? 0x8a8a88 : 0x7a4326, roughness: 1, flatShading: true });
+    const rockGeo = new THREE.IcosahedronGeometry(1, 1);
+    /* per-vertex radial noise: fractured rock, not a crystal */
+    {
+      const rp = rockGeo.attributes.position;
+      for (let i = 0; i < rp.count; i++) {
+        const vx = rp.getX(i), vy = rp.getY(i), vz = rp.getZ(i);
+        const n = 0.76 + 0.46 * G.noise.fbm(vx * 2.1 + 4.0, vz * 2.1 + vy * 1.6, 2);
+        rp.setXYZ(i, vx * n, vy * n, vz * n);
+      }
+      rockGeo.computeVertexNormals();
+    }
+    const rockMat = new THREE.MeshStandardMaterial({ color: kind === 'moon' ? 0x6f6b66 : 0x5a4436, roughness: 1, flatShading: true });
+    /* N(>D) ~ D^-2.2: 90% below ~1.4 m, a handful of 4-8 m boulders */
+    const rockSize = u => Math.min(7.5, 0.5 * Math.pow(1 - u * 0.999, -1 / 2.2));
     const NROCK = kind === 'moon' ? 1400 : 1100;
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, NROCK);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pv = new THREE.Vector3();
     const rnd = G.util.mulberry(kind === 'moon' ? 51 : 52);
     for (let i = 0; i < NROCK; i++) {
       pv.set((rnd() - 0.5) * 9600, 0, (rnd() - 0.5) * 9600);
-      pv.y = dispAt(pv.x, pv.z) - 0.25;              /* sit ON the displaced terrain, not at y=0 */
-      const near = Math.hypot(pv.x, pv.z) < 1300;
-      const gsz = (near ? 4 + Math.pow(rnd(), 1.6) * 34 : 1.2 + Math.pow(rnd(), 3) * 22);
+      const gsz = rockSize(rnd());
+      pv.y = dispAt(pv.x, pv.z) - gsz * 0.35;        /* half-buried on the displaced terrain */
       sc.set(gsz * (0.6 + rnd() * 0.8), gsz * (0.5 + rnd() * 0.5), gsz * (0.6 + rnd() * 0.8));
       q.setFromAxisAngle(new THREE.Vector3(rnd(), rnd() + 0.3, rnd()), rnd() * 7);
       m4.compose(pv, q, sc); rocks.setMatrixAt(i, m4);
     }
     rocks.castShadow = true; rocks.receiveShadow = true;
+    rocks.name = 'rocks';
     s.add(rocks);
     /* near-field boulders around the landing zone: the 9.6 km scatter leaves the
        hero foreground empty (flat-frame flags) */
@@ -7815,31 +8054,41 @@ G.world = (() => {
     const nearRocks = new THREE.InstancedMesh(rockGeo, rockMat, NEAR_N);
     const nrnd = G.util.mulberry(kind === 'moon' ? 151 : 152);
     for (let i = 0; i < NEAR_N; i++) {
-      const big = i < 8;
+      const big = i < 6;
       const a = nrnd() * U.TAU, rr = big ? 60 + nrnd() * 220 : 18 + Math.pow(nrnd(), 0.7) * 190;
       const px = Math.cos(a) * rr, pz = Math.sin(a) * rr;
-      const py = dispAt(px, pz) - 0.2;
-      const gsz = big ? 4 + nrnd() * 5 : 0.4 + Math.pow(nrnd(), 2) * 2.6;
+      const gsz = big ? 3.5 + nrnd() * 3.0 : rockSize(nrnd()) * 1.25;
+      const py = dispAt(px, pz) - gsz * 0.3;
       sc.set(gsz * (0.6 + nrnd() * 0.8), gsz * (0.5 + nrnd() * 0.5), gsz * (0.6 + nrnd() * 0.8));
       q.setFromAxisAngle(new THREE.Vector3(nrnd(), nrnd() + 0.3, nrnd()), nrnd() * 7);
       m4.compose(pv.set(px, py, pz), q, sc);
       nearRocks.setMatrixAt(i, m4);
     }
     nearRocks.castShadow = nearRocks.receiveShadow = true;
+    nearRocks.name = 'nearRocks';
     s.add(nearRocks);
-    /* distant ridges on the horizon (silhouette interest; fogged on Mars) */
-    const ridgeMat = new THREE.MeshStandardMaterial({ color: kind === 'moon' ? 0x8f8f8a : 0x8f5634, roughness: 1, flatShading: true });
+    /* distant relief: crater-rim arcs, half buried (an isolated cone reads as a dune) */
+    const ridgeMat = new THREE.MeshStandardMaterial({ color: kind === 'moon' ? 0x55524c : 0x7d6450, roughness: 1 });
+    /* Mars ridges are subtle wrinkle ridges: thin, low, and far from the ship */
     const RIDGES = kind === 'moon'
-      ? [[1100, -1300, 700, 260], [-1500, 900, 900, 320], [2600, 1800, 1400, 380]]
-      : [[800, -1000, 900, 220], [-1200, 800, 1100, 260], [2400, 1500, 1500, 300]];
-    for (const [rx, rz, rad, hgt] of RIDGES) {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(rad, hgt, 6), ridgeMat);
-      m.position.set(rx, dispAt(rx, rz) + hgt / 2 - 40, rz);
-      m.rotation.y = (rx * 0.001 + rz * 0.002);
-      s.add(m);
-    }
+      ? [[1100, -1300, 700, 110], [-1500, 900, 900, 150], [2600, 1800, 1400, 170], [-2400, -1500, 1100, 130]]
+      : [[1900, -1800, 1300, 26], [-2100, 1600, 1500, 30], [2800, 1900, 1700, 34], [-2600, -1400, 1400, 22]];
+    const RTUBE = kind === 'moon' ? 0.14 : 0.06;
+    const arcGeo = new THREE.TorusGeometry(1, RTUBE, 10, 48, Math.PI * 1.35);
+    arcGeo.rotateX(Math.PI / 2);
+    const ridges = new THREE.InstancedMesh(arcGeo, ridgeMat, RIDGES.length);
+    ridges.name = 'ridges';
+    const rrnd = G.util.mulberry(kind === 'moon' ? 91 : 92);
+    RIDGES.forEach(([rx, rz, rad, hgt], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rrnd() * U.TAU);
+      sc.set(rad, hgt / RTUBE, rad);
+      m4.compose(pv.set(rx, dispAt(rx, rz) - hgt * 0.35, rz), q, sc);
+      ridges.setMatrixAt(i, m4);
+    });
+    ridges.castShadow = ridges.receiveShadow = true;
+    s.add(ridges);
     /* solar disc: Moon 0.53°, Mars 0.35°, on the real light direction */
-    const sd = (kind === 'moon' ? new THREE.Vector3(1400, 900, -600) : new THREE.Vector3(2400, 1600, -2800)).normalize();
+    const sd = (kind === 'moon' ? new THREE.Vector3(1400, 430, -600) : new THREE.Vector3(2400, 1600, -2800)).normalize();
     const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: G.tex.sunDisc, color: kind === 'moon' ? 0xffffff : 0xfff0dc,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -7849,13 +8098,13 @@ G.world = (() => {
     sunSprite.material.color.setRGB(kind === 'moon' ? 4 : 2, kind === 'moon' ? 4 : 1.9, kind === 'moon' ? 3.8 : 1.7);
     s.add(sunSprite);
     if (kind === 'mars') s.userData.sunSprite = sunSprite;
-    s.userData.body = { radius: body, kind, ground };
+    s.userData.body = { radius: body, kind, ground: nearGround };
     return s;
   }
 
   /* ---------- switch scenes with fade ---------- */
   /* per-scene exposure: a black-sky scene needs more, a blown-sky scene less */
-  const EXPO = { pad: 0.60, space: 1.18, moon: 0.94, mars: 1.02 };
+  const EXPO = { pad: 0.60, space: 1.18, moon: 2.6, mars: 1.02 };
   let fadeCb = null;
   W.switchTo = function (name, near, far, fade = true) {
     const doSwitch = () => {
@@ -7863,7 +8112,7 @@ G.world = (() => {
       renderPass.scene = scenes[name];
       if (EXPO[name] !== undefined) renderer.toneMappingExposure = EXPO[name];
       cam.near = near; cam.far = far; cam.updateProjectionMatrix();
-      bloomPass.strength = name === 'pad' ? 0.5 : 0.34;
+      bloomPass.strength = name === 'pad' ? 0.5 : (name === 'space' ? 0.34 : 0.24);
     };
     if (!fade) { doSwitch(); return; }
     /* headless / deterministic stepping: real timers never fire inside a
@@ -7878,7 +8127,7 @@ G.world = (() => {
   /* post-landing epilogue scenes promised by the design: Earthrise on the Moon,
      sunset on Mars. Driven by the wall clock over ~6 s after touchdown. */
   W.startEpilogue = function (kind) { W.epi = { kind, t0: performance.now(), dur: 5000 }; W.epiRuns = (W.epiRuns || 0) + 1; };
-  const _ec1 = new THREE.Color(0x9a5c36), _ec2 = new THREE.Color(0x2a1410);
+  const _ec1 = new THREE.Color(0xa5846a), _ec2 = new THREE.Color(0x3a2a24);
   function epilogueStep() {
     const E = W.epi;
     if (!E) return;
@@ -7886,9 +8135,11 @@ G.world = (() => {
     if (E.kind === 'moon') {
       /* the Earth clears the lunar horizon */
       const sc = scenes.moon, e = sc.userData.earthSky, gl = sc.userData.earthSkyGlow;
-      const y = U.lerp(-320, 400, k);
+      const y = U.lerp(-320, 200, k);
       if (e) e.position.y = y;
       if (gl) gl.position.y = y;
+      const ecl = sc.getObjectByName('earthSkyClouds');
+      if (ecl) ecl.position.y = y;
     } else {
       const sc = scenes.mars, d0 = sc.userData.sunDir0;
       if (d0 && sc.userData.marsDome) {
@@ -7903,8 +8154,8 @@ G.world = (() => {
           sc.userData.marsSun.position.copy(dir).multiplyScalar(4200);
           sc.userData.marsSun.intensity = 3.4 * (1 - 0.95 * k);
         }
-        if (sc.userData.marsAmb) sc.userData.marsAmb.intensity = 0.55 * (1 - 0.6 * k);
-        if (sc.userData.marsRim) sc.userData.marsRim.intensity = 2.0 * (1 - 0.75 * k);
+        if (sc.userData.marsAmb) sc.userData.marsAmb.intensity = 0.55 * (1 - 0.35 * k);
+        if (sc.userData.marsRim) sc.userData.marsRim.intensity = 0.6 * (1 - 0.75 * k);
         if (sc.userData.sunSprite) {
           sc.userData.sunSprite.position.copy(dir).multiplyScalar(24000);
           sc.userData.sunSprite.material.color.setRGB(2 * (1 - 0.25 * k), 1.9 * (1 - 0.55 * k), 1.7 * (1 - 0.8 * k));
@@ -7953,7 +8204,7 @@ G.world = (() => {
       const sd = spaceLights.sun.position.clone().normalize();
       /* getObjectByName can hit a Phong-shelled twin with no uniforms — guard both (this threw
          an uncaught TypeError on every frame of the geocentric beats) */
-      for (const nm of ['earth', 'rim', 'clouds', 'clouds2']) {
+      for (const nm of ['earth', 'rim', 'rim2', 'clouds', 'clouds2']) {
         const o = earthGroup.getObjectByName(nm);
         if (o && o.material && o.material.uniforms && o.material.uniforms.sunDir) o.material.uniforms.sunDir.value.copy(sd);
         if (o && o.material && o.material.uniforms && o.material.uniforms.uTime) o.material.uniforms.uTime.value = metSec;
@@ -8088,14 +8339,14 @@ G.env = (() => {
       stops: [[0, '#020204'], [0.5, '#030306'], [1, '#010103']],
       sun: [40, 52, 26, 1.0], band: 0.16,
     }));
-    /* lunar surface: airless black sky, sunlit grey bounce from the ground */
+    /* lunar surface: airless black sky, only a faint sunlit grey bounce from the ground */
     bake('moon', (c, x) => skyCanvas(c, x, {
-      stops: [[0, '#000000'], [0.55, '#030303'], [0.75, '#2a2a29'], [1, '#6c6c68']],
+      stops: [[0, '#000000'], [0.55, '#020202'], [0.75, '#151514'], [1, '#3c3c39']],
       sun: [200, 40, 14, 1.0],
     }));
     /* Mars: dusty butterscotch dome, brighter toward the sun, dust haze at the horizon */
     bake('mars', (c, x) => skyCanvas(c, x, {
-      stops: [[0, '#8a6647'], [0.45, '#a87a52'], [0.7, '#c2884f'], [1, '#9c5f38']],
+      stops: [[0, '#9c8468'], [0.45, '#b09477'], [0.7, '#c2a687'], [1, '#a8846a']],
       sun: [150, 46, 30, 0.95],
     }));
     return E;
@@ -8132,7 +8383,7 @@ G.env = (() => {
 G.pad = (() => {
   const U = G.util;
   let water, armL, armR, qdArms = [];  const delugeMeshes = [];
-  let deckY = 12.1, ready = false;
+  let deckY = 20.8, ready = false;   // OLM deck: 20 m above the 0.8 m ground datum
   let blinkSprites = [], blinkT = 0;
   let trenchGlow, engineLight;
   let clampMesh = null, clampData = [], clampP = 0, clampTarget = 0;
@@ -8207,7 +8458,8 @@ G.pad = (() => {
        coastal plain rendered as see-through, leaving the pad standing in the gulf */
     const detail = G.tex.steelRough.clone(); detail.needsUpdate = true; detail.repeat.set(90, 90);
     const near = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-      map: G.tex.starbaseGround, roughness: 0.95, metalness: 0,
+      map: G.tex.starbaseGround, color: 0xd8cfbd,   // warm coastal-plain tint (real base #8c8076, not a green lawn)
+      roughness: 0.95, metalness: 0,
       bumpMap: detail, bumpScale: 0.35,
       /* the mask's alpha is 0 over water: discard those fragments instead of
          painting the dark "water" texels onto land that rises above sea level */
@@ -8237,12 +8489,14 @@ G.pad = (() => {
 
     /* ---- procedural extras: cryo tank farm, control building, berm ---- */
     const steel = new THREE.MeshStandardMaterial({ color: 0xdadde0, roughness: 0.35, metalness: 0.85, map: G.tex.steelRough, envMapIntensity: 1.0 });
+    /* OLS tank farm: 12 m insulated shells (perlite over 9 m stainless), matte white */
+    const tankShell = new THREE.MeshStandardMaterial({ color: 0xd8d5cf, roughness: 0.55, metalness: 0.1 });
     const grp = new THREE.Group();
     for (let i = 0; i < 4; i++) {
-      const t = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 18, 28), steel);
-      t.position.set(-210 - i * 34, 9, -160); t.castShadow = true;
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 10, 0, 6.28, 0, 1.57), steel);
-      cap.position.set(-210 - i * 34, 18, -160);
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 34, 28), tankShell);
+      t.position.set(-210 - i * 22, GROUND_Y + 17, -160); t.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(6, 20, 10, 0, 6.28, 0, 1.57), tankShell);
+      cap.position.set(-210 - i * 22, GROUND_Y + 34, -160);
       grp.add(t, cap);
     }
     const bld = new THREE.Mesh(new THREE.BoxGeometry(46, 14, 26), new THREE.MeshStandardMaterial({ color: 0xb8bcbf, roughness: 0.6, metalness: 0.3 }));
@@ -8264,6 +8518,10 @@ G.pad = (() => {
         const xs = b.p.map(q => q[0]), zs = b.p.map(q => q[1]);
         const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
         if (Math.hypot(cx, cz) > 3600) continue;
+        /* the OLTs are built procedurally at the pad: their OSM footprints would
+           extrude as 143 m SOLID boxes (one stood 205 m from the pad camera and
+           filled the right edge of the frame as a featureless grey slab) */
+        if (/integration tower/i.test(b.n || '')) continue;
         const h = b.h > 0.5 ? b.h : (/tank|vaporizer|gse/i.test(b.n) ? 6 : 5);
         const mat = /tower/i.test(b.n) ? darkMat : (/tank|vaporizer/i.test(b.n) ? tankMat : (h > 15 ? hallMat : darkMat));
         const shape = new THREE.Shape();
@@ -8303,10 +8561,19 @@ G.pad = (() => {
 
     /* more cryo capacity + a pipe rack at the tank farm */
     for (let i = 0; i < 3; i++) {
-      const t = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 20, 24), steel);
-      t.position.set(-230 - i * 38, 10, -250); t.castShadow = true; scene.add(t);
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(10, 18, 9, 0, 6.28, 0, 1.57), steel);
-      cap.position.set(-230 - i * 38, 20, -250); scene.add(cap);
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 36, 24), tankShell);
+      t.position.set(-230 - i * 22, GROUND_Y + 18, -250); t.castShadow = true; scene.add(t);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(6, 18, 9, 0, 6.28, 0, 1.57), tankShell);
+      cap.position.set(-230 - i * 22, GROUND_Y + 36, -250); scene.add(cap);
+    }
+    /* horizontal CH4 / subcooler vessels on saddles beside the vertical shells */
+    for (let i = 0; i < 2; i++) {
+      const hz = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 22, 16), tankShell);
+      hz.rotation.z = Math.PI / 2; hz.position.set(-176, GROUND_Y + 4.2, -196 - i * 12); hz.castShadow = true; scene.add(hz);
+      for (const sx of [-7, 7]) {
+        const sad = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.6, 4.4), steel);
+        sad.position.set(-176 + sx, GROUND_Y + 1.0, -196 - i * 12); scene.add(sad);
+      }
     }
     for (let i = 0; i < 3; i++) {
       const pp = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 170, 8), steel);
@@ -8499,7 +8766,7 @@ G.pad = (() => {
         'transformed.z += cos(uTime * 0.9 + wph * 1.3) * 0.08;');
       swayUniforms.push(sh.uniforms.uTime);
     };
-    const palmMat = new THREE.MeshStandardMaterial({ color: 0x4c6d33, roughness: 0.95, flatShading: true });
+    const palmMat = new THREE.MeshStandardMaterial({ color: 0x55663c, roughness: 0.95, flatShading: true });
     palmMat.onBeforeCompile = sh => {
       sh.uniforms.uTime = { value: 0 };
       sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
@@ -8510,7 +8777,8 @@ G.pad = (() => {
       swayUniforms.push(sh.uniforms.uTime);
     };
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d7a70, roughness: 1, flatShading: true });
-    const greenVar = (dd, i) => new THREE.Color().setHSL(0.235 + ((i * 37) % 11 - 5) * 0.006, 0.34 + ((i * 17) % 9) * 0.02, 0.20 + ((i * 13) % 7) * 0.012);
+    /* coastal scrub: dark olive-grey patches, not a green lawn (real #4a5236) */
+    const greenVar = (dd, i) => new THREE.Color().setHSL(0.20 + ((i * 37) % 11 - 5) * 0.005, 0.19 + ((i * 17) % 9) * 0.015, 0.23 + ((i * 13) % 7) * 0.012);
     mkInst(new THREE.CylinderGeometry(0.22, 0.34, 4.4, 6), trunkMat, spots.tree, (dd, p, q, sc) => {
       p.set(dd[0], dd[1] + 2.2 * dd[3], dd[2]); q.identity(); sc.set(dd[3], dd[3], dd[3]);
     });
@@ -8577,7 +8845,7 @@ G.pad = (() => {
       if (G.tex.landF(x, z) <= 0 || Math.hypot(x, z) < 120) continue;
       grass.push([x, groundH(x, z), z, 0.5 + vrnd() * 1.0]);
     }
-    mkInst(new THREE.ConeGeometry(0.22, 0.9, 4), new THREE.MeshStandardMaterial({ color: 0x6b6a3a, roughness: 1, flatShading: true }), grass, (dd, p, q, sc) => {
+    mkInst(new THREE.ConeGeometry(0.22, 0.9, 4), new THREE.MeshStandardMaterial({ color: 0x837b52, roughness: 1, flatShading: true }), grass, (dd, p, q, sc) => {
       p.set(dd[0], dd[1] + 0.4 * dd[3], dd[2]); q.setFromAxisAngle(_bup, dd[0]); sc.set(dd[3], dd[3], dd[3]);
     });
     /* parking apron + parked cars (beside the real road) */
@@ -8724,22 +8992,38 @@ G.pad = (() => {
     const hutRoof = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.3, 5.6), new THREE.MeshStandardMaterial({ color: 0x8a2f2a, roughness: 0.8 }));
     hutRoof.position.set(0, 6.55, -145); pier.add(hutRoof);
 
-    /* thin cloud deck */
+    /* cumulus clusters: crossed billboards instead of flat horizontal slabs */
     const cTex = G.assets?.earthClouds ? new THREE.TextureLoader().load(G.assets.earthClouds) : G.tex.soft;
     const cRnd = G.util.mulberry(909);
-    for (let i = 0; i < 6; i++) {
-      const op0 = 0.18 + cRnd() * 0.18;
+    /* one merged geometry per cluster: quads at varied angles share a material (1 draw) */
+    const cloudGeo = (n, spread) => {
+      const pa = [], ua = [], ia = []; let vi = 0;
+      for (let j = 0; j < n; j++) {
+        const w = 300 + cRnd() * 480, h = w * (0.4 + cRnd() * 0.30);
+        const g = new THREE.PlaneGeometry(w, h);
+        g.rotateY(cRnd() * Math.PI);
+        g.rotateX((cRnd() - 0.5) * 0.9);
+        g.translate((cRnd() - 0.5) * spread, (cRnd() - 0.5) * spread * 0.3, (cRnd() - 0.5) * spread);
+        const p = g.attributes.position, uv = g.attributes.uv, idx = g.index;
+        for (let k = 0; k < p.count; k++) { pa.push(p.getX(k), p.getY(k), p.getZ(k)); ua.push(uv.getX(k), uv.getY(k)); }
+        for (let k = 0; k < idx.count; k++) ia.push(idx.getX(k) + vi);
+        vi += p.count; g.dispose();
+      }
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute('position', new THREE.Float32BufferAttribute(pa, 3));
+      gg.setAttribute('uv', new THREE.Float32BufferAttribute(ua, 2));
+      gg.setIndex(ia);
+      return gg;
+    };
+    for (let i = 0; i < 8; i++) {
+      const op0 = 0.16 + cRnd() * 0.16;
+      /* the cloud map is a JPEG: no alpha channel, so density (green) drives the
+         alpha via alphaMap and material.color supplies the tint. */
       const cm = new THREE.MeshBasicMaterial({
         alphaMap: cTex, transparent: true, opacity: op0, depthWrite: false, side: THREE.DoubleSide, color: 0xfff0dc,
       });
-      /* the cloud map is a JPEG: no alpha channel. Without alphaMap the gaps between
-         clouds were drawn as opaque black slabs across the sky (the whole frame got
-         DARKER with the deck visible). Density (green) now drives the alpha, and the
-         map is NOT the colour (it is a density map, mean luma 71): the tint comes
-         from material.color, so the deck brightens the sky instead of graying it. */
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(2600 + cRnd() * 2800, 1400 + cRnd() * 1800), cm);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set((cRnd() - 0.5) * 16000, 1800 + cRnd() * 1600, (cRnd() - 0.5) * 16000);
+      const m = new THREE.Mesh(cloudGeo(4 + (cRnd() * 3 | 0), 480), cm);
+      m.position.set((cRnd() - 0.5) * 16000, 1500 + cRnd() * 1000, (cRnd() - 0.5) * 16000);
       m.renderOrder = -2;
       m.name = 'PadCloud' + i;
       m.userData.spd = 1.2 + cRnd() * 1.6; m.userData.op0 = op0;
@@ -8792,7 +9076,8 @@ G.pad = (() => {
 
   /* =========================================================
      procedural launch complex (true proportions, meters)
-     ground y=0.8 · OLM deck y=12.1 · tower 153 m · arms at 80.8 m
+     ground y=0.8 · OLM deck y=20.8 (20 m AGL) · tower 146 m
+     (143 m structure + 3 m rod) · catch arms at ~86 m AGL
      ========================================================= */
   function beamSet() {
     const up = new THREE.Vector3(0, 1, 0), mats = [];
@@ -8814,19 +9099,22 @@ G.pad = (() => {
   }
   function towerLattice(parent, x0, x1, y0, y1, z0, z1, lv, mat) {
     const S = beamSet(), V = (x, y, z) => new THREE.Vector3(x, y, z);
-    S.add(V(x0, y0, z0), V(x0, y1, z0), 0.9); S.add(V(x1, y0, z0), V(x1, y1, z0), 0.9);
-    S.add(V(x1, y0, z1), V(x1, y1, z1), 0.9); S.add(V(x0, y0, z1), V(x0, y1, z1), 0.9);
+    /* concrete-filled corner chords, ring diaphragms and heavy X-bracing:
+       the real tower is a dense built-up structure, not an open truss */
+    S.add(V(x0, y0, z0), V(x0, y1, z0), 1.0); S.add(V(x1, y0, z0), V(x1, y1, z0), 1.0);
+    S.add(V(x1, y0, z1), V(x1, y1, z1), 1.0); S.add(V(x0, y0, z1), V(x0, y1, z1), 1.0);
     for (let i = 0; i <= lv; i++) {
       const y = y0 + (y1 - y0) * i / lv;
-      S.add(V(x0, y, z0), V(x1, y, z0), 0.6); S.add(V(x1, y, z0), V(x1, y, z1), 0.6);
-      S.add(V(x1, y, z1), V(x0, y, z1), 0.6); S.add(V(x0, y, z1), V(x0, y, z0), 0.6);
+      S.add(V(x0, y, z0), V(x1, y, z0), 0.7); S.add(V(x1, y, z0), V(x1, y, z1), 0.7);
+      S.add(V(x1, y, z1), V(x0, y, z1), 0.7); S.add(V(x0, y, z1), V(x0, y, z0), 0.7);
     }
-    for (let i = 0; i < lv; i++) {
-      const ya = y0 + (y1 - y0) * i / lv, yb = y0 + (y1 - y0) * (i + 1) / lv;
-      S.add(V(x0, ya, z0), V(x1, yb, z0), 0.36); S.add(V(x1, ya, z0), V(x0, yb, z0), 0.36);
-      S.add(V(x1, ya, z1), V(x0, yb, z1), 0.36); S.add(V(x0, ya, z1), V(x1, yb, z1), 0.36);
-      S.add(V(x0, ya, z0), V(x0, yb, z1), 0.36); S.add(V(x0, ya, z1), V(x0, yb, z0), 0.36);
-      S.add(V(x1, ya, z1), V(x1, yb, z0), 0.36); S.add(V(x1, ya, z0), V(x1, yb, z1), 0.36);
+    const nSub = lv * 2;
+    for (let i = 0; i < nSub; i++) {
+      const ya = y0 + (y1 - y0) * i / nSub, yb = y0 + (y1 - y0) * (i + 1) / nSub;
+      S.add(V(x0, ya, z0), V(x1, yb, z0), 0.5); S.add(V(x1, ya, z0), V(x0, yb, z0), 0.5);
+      S.add(V(x1, ya, z1), V(x0, yb, z1), 0.5); S.add(V(x0, ya, z1), V(x1, yb, z1), 0.5);
+      S.add(V(x0, ya, z0), V(x0, yb, z1), 0.5); S.add(V(x0, ya, z1), V(x0, yb, z0), 0.5);
+      S.add(V(x1, ya, z1), V(x1, yb, z0), 0.5); S.add(V(x1, ya, z0), V(x1, yb, z1), 0.5);
     }
     return S.finish(parent, mat);
   }
@@ -8850,9 +9138,12 @@ G.pad = (() => {
   function buildLaunchComplex(scene) {
     const root = new THREE.Group(); root.name = 'LaunchComplex';
     const steelB = new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.85, roughness: 0.38, map: G.tex.steelRough, envMapIntensity: 1.05 });
+    /* tower / arms: unpainted dark steel (sampled #2b2f35 sunlit, #14161b shadow) */
+    const steelT = new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.7, roughness: 0.6, envMapIntensity: 0.6 });
+    const matteWhite = new THREE.MeshStandardMaterial({ color: 0xd8d5cf, roughness: 0.55, metalness: 0.1 });
     const steelD = new THREE.MeshStandardMaterial({ color: 0x6f767c, metalness: 0.8, roughness: 0.5 });
-    const concTex = G.tex.concrete.clone(); concTex.needsUpdate = true; concTex.repeat.set(18, 18);
-    const conc = new THREE.MeshStandardMaterial({ color: 0x8f8f8b, roughness: 0.93, metalness: 0.03, map: concTex });
+    const concTex = G.tex.concrete.clone(); concTex.needsUpdate = true; concTex.repeat.set(0.22, 0.22);
+    const conc = new THREE.MeshStandardMaterial({ color: 0xd8d6d1, roughness: 0.93, metalness: 0.03, map: concTex });
     const red = new THREE.MeshStandardMaterial({ color: 0xb8372a, roughness: 0.55, metalness: 0.25 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.85, metalness: 0.2 });
 
@@ -8866,17 +9157,24 @@ G.pad = (() => {
     };
     const UP = new THREE.Vector3(0, 1, 0);
     /* one draw for repeated parts (the pad is drawn twice: main + water reflection) */
-    const inst = (geo, mat, n, place) => {
+    const inst = (geo, mat, n, place, parent = root) => {
       const im = new THREE.InstancedMesh(geo, mat, n);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
       for (let i = 0; i < n; i++) { place(i, p, q, sc); m4.compose(p, q, sc); im.setMatrixAt(i, m4); }
-      im.castShadow = im.receiveShadow = true; root.add(im); return im;
+      im.castShadow = im.receiveShadow = true; parent.add(im); return im;
     };
 
-    /* concrete apron with a flame hole */
+    /* compacted site ground inside the perimeter (dirt/gravel, not lawn) */
+    const yardShape = new THREE.Shape();
+    yardShape.moveTo(-80, -70); yardShape.lineTo(80, -70); yardShape.lineTo(80, 70); yardShape.lineTo(-80, 70); yardShape.closePath();
+    const yardHole = new THREE.Path(); yardHole.absarc(0, 0, 7.5, 0, Math.PI * 2, true); yardShape.holes.push(yardHole);
+    const yard = new THREE.Mesh(new THREE.ShapeGeometry(yardShape),
+      new THREE.MeshStandardMaterial({ color: 0x948d7f, roughness: 1, metalness: 0 }));
+    yard.rotation.x = -Math.PI / 2; yard.position.y = GROUND_Y + 0.03; yard.receiveShadow = true; root.add(yard);
+    /* concrete apron around the OLM/tower with a flame hole */
     const shape = new THREE.Shape();
-    shape.moveTo(-70, -58); shape.lineTo(70, -58); shape.lineTo(70, 58); shape.lineTo(-70, 58); shape.closePath();
-    const hole = new THREE.Path(); hole.absarc(0, 0, 8.5, 0, Math.PI * 2, true); shape.holes.push(hole);
+    shape.moveTo(-45, -40); shape.lineTo(45, -40); shape.lineTo(45, 40); shape.lineTo(-45, 40); shape.closePath();
+    const hole = new THREE.Path(); hole.absarc(0, 0, 7.5, 0, Math.PI * 2, true); shape.holes.push(hole);
     const apronGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.7, bevelEnabled: false });
     apronGeo.rotateX(-Math.PI / 2);
     const apron = new THREE.Mesh(apronGeo, conc);
@@ -8899,16 +9197,16 @@ G.pad = (() => {
     }
 
     /* flame pit + deflector */
-    const pit = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.5, 8, 40, 1, true), dark);
+    const pit = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 8, 40, 1, true), dark);
     pit.position.y = GROUND_Y - 4; root.add(pit);
-    const pitFloor = new THREE.Mesh(new THREE.CircleGeometry(8.5, 40), dark);
+    const pitFloor = new THREE.Mesh(new THREE.CircleGeometry(7.5, 40), dark);
     pitFloor.rotation.x = -Math.PI / 2; pitFloor.position.y = GROUND_Y - 8; root.add(pitFloor);
     const deflector = new THREE.Mesh(new THREE.ConeGeometry(6.5, 4.5, 4), steelD);
     deflector.position.y = GROUND_Y - 5.4; root.add(deflector);
 
-    /* OLM: six legs, X-bracing, deck ring, hold-down clamps */
-    const legR = 11.5, legH = deckY - GROUND_Y;
-    inst(new THREE.CylinderGeometry(1.1, 1.1, legH, 14), steelB, 6, (i, p) => {
+    /* OLM: six legs, X-bracing, 20-sided deck ring, hold-down clamps (deck 20 m AGL) */
+    const legR = 9.0, legH = deckY - GROUND_Y;
+    inst(new THREE.CylinderGeometry(1.7, 1.7, legH, 14), steelB, 6, (i, p) => {
       const a = i / 6 * Math.PI * 2 + Math.PI / 6;
       p.set(Math.cos(a) * legR, GROUND_Y + legH / 2, Math.sin(a) * legR);
     });
@@ -8924,19 +9222,19 @@ G.pad = (() => {
       Braces.add(new THREE.Vector3(p2.x, y2, p2.z), new THREE.Vector3(p1.x, y3, p1.z), 0.3);
     }
     Braces.finish(root, steelB);
-    const R_IN = 5.6, R_OUT = 13.5, DECK_T = 1.4, segs = 12;
+    const R_IN = 5.6, R_OUT = 10.5, DECK_T = 4.0, segs = 20;
     inst(new THREE.BoxGeometry(2 * Math.PI * (R_IN + R_OUT) / 2 / segs + 0.8, DECK_T, R_OUT - R_IN), steelB, segs, (i, p, q) => {
       const a = i / segs * Math.PI * 2, mid = (R_IN + R_OUT) / 2;
       p.set(Math.cos(a) * mid, deckY - DECK_T / 2, Math.sin(a) * mid);
       q.setFromAxisAngle(UP, a + Math.PI / 2);
     });
-    inst(new THREE.BoxGeometry(8.5, 0.8, 1.0), steelD, 6, (i, p, q) => {
+    inst(new THREE.BoxGeometry(7.0, 0.8, 1.0), steelD, 6, (i, p, q) => {
       const a = i / 6 * Math.PI * 2;
-      p.set(Math.cos(a) * 9.5, deckY - DECK_T - 0.4, Math.sin(a) * 9.5);
+      p.set(Math.cos(a) * 7.0, deckY - DECK_T - 0.4, Math.sin(a) * 7.0);
       q.setFromAxisAngle(UP, -a);
     });
-    /* twenty hold-down clamps, as on the real OLM */
-    clampMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 1.8, 1.4), red, 20);
+    /* twenty hold-down clamps, as on the real OLM (dark hydraulic steel, not red) */
+    clampMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 1.8, 1.4), steelD, 20);
     clampData = [];
     for (let i = 0; i < 20; i++) {
       const a = i / 20 * Math.PI * 2;
@@ -8949,64 +9247,76 @@ G.pad = (() => {
     /* deck bolt row, maintenance walkway and guardrail */
     inst(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 6), steelD, 48, (i, p) => {
       const a = i / 48 * Math.PI * 2;
-      p.set(Math.cos(a) * 12.9, deckY + 0.15, Math.sin(a) * 12.9);
+      p.set(Math.cos(a) * 10.0, deckY + 0.15, Math.sin(a) * 10.0);
     });
     inst(new THREE.BoxGeometry(1.2, 0.12, 1.6), steelD, 36, (i, p, q) => {
       const a = i / 36 * Math.PI * 2;
-      p.set(Math.cos(a) * 14.2, deckY - 0.4, Math.sin(a) * 14.2);
+      p.set(Math.cos(a) * 11.2, deckY - 0.4, Math.sin(a) * 11.2);
       q.setFromAxisAngle(UP, a + Math.PI / 2);
     });
     inst(new THREE.BoxGeometry(0.08, 1.1, 0.08), steelD, 36, (i, p) => {
       const a = i / 36 * Math.PI * 2;
-      p.set(Math.cos(a) * 14.7, deckY + 0.15, Math.sin(a) * 14.7);
+      p.set(Math.cos(a) * 11.7, deckY + 0.15, Math.sin(a) * 11.7);
     });
-    const railRing = new THREE.Mesh(new THREE.TorusGeometry(14.7, 0.05, 6, 48), steelD);
+    const railRing = new THREE.Mesh(new THREE.TorusGeometry(11.7, 0.05, 6, 48), steelD);
     railRing.rotation.x = Math.PI / 2; railRing.position.y = deckY + 0.7; root.add(railRing);
     /* quick disconnect at the mount */
-    box(root, 1.8, 1.6, 1.6, steelD, 5.0, deckY + 0.9, 0);
-    box(root, 1.0, 1.0, 1.0, red, 4.6, deckY + 1.2, 0);
+    box(root, 1.5, 1.5, 1.5, steelD, 6.4, deckY + 0.8, 0);
+    box(root, 0.7, 0.7, 0.7, red, 6.2, deckY + 1.1, 0);
 
     /* water-cooled steel deflector plate under the deck */
-    cyl(root, 12.5, 1.0, steelD, 0, GROUND_Y + 6.2, 0, 40);
-    const plateCone = new THREE.Mesh(new THREE.ConeGeometry(11, 2.2, 24, 1, true), steelB);
+    cyl(root, 7.5, 1.0, steelD, 0, GROUND_Y + 6.2, 0, 40);
+    const plateCone = new THREE.Mesh(new THREE.ConeGeometry(6.5, 2.2, 24, 1, true), steelB);
     plateCone.position.y = GROUND_Y + 7.8; root.add(plateCone);
-    const wring = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.3, 6, 40), steelB);
+    const wring = new THREE.Mesh(new THREE.TorusGeometry(7.3, 0.3, 6, 40), steelB);
     wring.rotation.x = Math.PI / 2; wring.position.y = GROUND_Y + 6.9; root.add(wring);
 
-    /* Mechazilla tower: 146 m (real OLT-1 height), arms at 80.8 m */
-    const TOWER_H = 146;
+    /* Mechazilla integration tower: 146 m overall (143 m structure + 3 m rod) */
+    const TOWER_H = 143;
     const towerG = new THREE.Group(); towerG.position.set(-30, 0, 0); root.add(towerG);
-    const TW = 8;
+    const TW = 6;                       // 12 m square footprint (real 12-13 m)
     box(towerG, TW * 2 + 4, 1.0, TW * 2 + 4, conc, 0, GROUND_Y + 0.5, 0);   // plinth
-    towerLattice(towerG, -TW, TW, GROUND_Y, GROUND_Y + TOWER_H, -TW, TW, 12, steelB).name = 'TowerTruss';
+    towerLattice(towerG, -TW, TW, GROUND_Y, GROUND_Y + TOWER_H, -TW, TW, 9, steelT).name = 'TowerTruss';
     box(towerG, 3.2, TOWER_H, 3.2, steelD, 0, GROUND_Y + TOWER_H / 2, 0);
-    box(towerG, TW * 2 + 3, 2.5, TW * 2 + 3, steelD, 0, GROUND_Y + TOWER_H, 0);
-    /* top: weather station + lightning rod (OLT-1 has no separate crane on top) */
-    box(towerG, 2.0, 0.8, 2.0, steelD, 0, GROUND_Y + TOWER_H + 2.2, 0);
+    box(towerG, TW * 2 + 3, 2.5, TW * 2 + 3, steelT, 0, GROUND_Y + TOWER_H, 0);
+    /* top: weather station + 3 m lightning rod (OLT-1 has no separate crane on top) */
+    box(towerG, 2.0, 0.8, 2.0, steelD, 0, GROUND_Y + TOWER_H + 0.9, 0);
     for (let i = 0; i < 3; i++) {
       const a = i / 3 * Math.PI * 2;
       const cup = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), steelD);
-      cup.position.set(Math.cos(a) * 1.2, GROUND_Y + TOWER_H + 2.8, Math.sin(a) * 1.2);
+      cup.position.set(Math.cos(a) * 1.2, GROUND_Y + TOWER_H + 1.2, Math.sin(a) * 1.2);
       towerG.add(cup);
     }
-    cyl(towerG, 0.25, 24, steelD, 0, GROUND_Y + TOWER_H + 12, 0, 6);
-    /* carriage rails on three pillars + support cables */
+    cyl(towerG, 0.18, 3, steelD, 0, GROUND_Y + TOWER_H + 2, 0, 6);
+    /* carriage rails on three chords + support cables to the crown sheave */
     for (const [rx, rz] of [[TW + 0.4, 0], [0, TW + 0.4], [0, -TW - 0.4]])
-      box(towerG, 0.5, 84, 0.5, steelD, rx, GROUND_Y + 100, rz);
-    cyl(towerG, 0.12, 46, steelD, 0, GROUND_Y + 123, 4, 4);
-    cyl(towerG, 0.12, 46, steelD, 0, GROUND_Y + 123, -4, 4);
-    box(towerG, 6, 5.5, TW * 2 + 2, steelD, TW + 1, GROUND_Y + 100, 0);
-    /* ship & booster quick-disconnect arms */
+      box(towerG, 0.55, 132, 0.55, steelD, rx, GROUND_Y + 72, rz);
+    cyl(towerG, 0.12, 56, steelD, 0, GROUND_Y + 116, 3, 4);
+    cyl(towerG, 0.12, 56, steelD, 0, GROUND_Y + 116, -3, 4);
+    /* carriage: ribbed dark frame riding the three chords at the catch plane */
+    box(towerG, 6.0, 14, TW * 2 + 1, steelT, TW + 1, GROUND_Y + 86, 0);
+    for (let i = -1; i <= 1; i++) box(towerG, 7.0, 0.6, TW * 2 + 1.6, steelD, TW + 1, GROUND_Y + 86 + i * 4.5, 0);
+    /* ship & booster quick-disconnect arms: dense boxy service structures */
     const qdArm = (y, len) => {
       const g = new THREE.Group(); g.position.set(TW, GROUND_Y + y, 0); towerG.add(g);
-      trussX(g, len, 2.2, 2.0, steelB, 5);
-      box(g, 2.4, 3.0, 2.4, red, len, 0, 0);
-      cyl(g, 0.35, 6, steelD, len - 1, -3.5, 0, 8);
+      trussX(g, len, 4.6, 6.4, steelT, 6);
+      box(g, len - 1, 0.22, 4.0, steelD, len / 2, 3.1, 0);          // walkway deck
+      box(g, len - 2, 2.6, 0.16, steelD, len / 2, 1.4, 2.2);        // side plate
+      for (let i = 0; i < 3; i++) {                                  // pipe runs
+        const pp = cyl(g, 0.20 + i * 0.06, len - 2, steelD, len / 2, -2.3 + i * 0.9, -1.7 + i * 1.1, 8);
+        pp.rotation.z = Math.PI / 2;
+      }
+      for (let i = 0; i < 2; i++) {                                  // hanging hoses
+        const hs = cyl(g, 0.15, 5.5, dark, len - 1.5 - i, -2.6, 0.5 - i, 6);
+        hs.rotation.x = 0.35;
+      }
+      box(g, 1.6, 2.2, 1.6, steelD, len - 0.8, 0.5, 0);              // QD coupling
+      box(g, 0.8, 1.0, 0.8, red, len - 0.6, 2.6, 0);                 // small red fitting
       qdArms.push(g);
       return g;
     };
-    qdArm(52, 15);
-    qdArm(116, 17);
+    qdArm(52, 20);
+    qdArm(116, 20);
     /* utility runs up the tower: conduits, a maintenance ladder, warning lamps */
     for (const [ox, oz, rr] of [[-TW - 0.5, 2.5, 0.28], [-TW - 0.5, -2.5, 0.22]])
       cyl(towerG, rr, TOWER_H, steelD, ox, GROUND_Y + TOWER_H / 2, oz, 6);
@@ -9021,10 +9331,10 @@ G.pad = (() => {
       lamp.position.set(TW + 0.4, GROUND_Y + y, TW + 0.4); towerG.add(lamp);
     }
     /* walkways, pipe flanges, top warning band */
-    for (let i = 1; i < 12; i += 2) {
-      const yy = GROUND_Y + (TOWER_H / 12) * i;
-      box(towerG, 16, 0.18, 2.6, steelD, 0, yy, TW - 1.3);
-      box(towerG, 2.6, 0.18, 16, steelD, TW - 1.3, yy, 0);
+    for (let i = 1; i < 9; i += 2) {
+      const yy = GROUND_Y + (TOWER_H / 9) * i;
+      box(towerG, TW * 2, 0.18, 2.6, steelD, 0, yy, TW - 1.3);
+      box(towerG, 2.6, 0.18, TW * 2, steelD, TW - 1.3, yy, 0);
     }
     const flanges = new THREE.InstancedMesh(new THREE.TorusGeometry(0.36, 0.09, 6, 10), steelB, 48);
     let fi2 = 0;
@@ -9037,21 +9347,26 @@ G.pad = (() => {
       }
     }
     towerG.add(flanges);
+    /* crown diaphragm rings: dark steel like the rest of Mechazilla (the old red
+       bands read as decorative stripes; only machinery fittings stay red) */
     for (const fy2 of [TOWER_H - 8, TOWER_H - 5]) {
-      box(towerG, TW * 2 + 1, 1.2, 0.4, red, 0, GROUND_Y + fy2, TW + 0.2);
-      box(towerG, TW * 2 + 1, 1.2, 0.4, red, 0, GROUND_Y + fy2, -TW - 0.2);
-      box(towerG, 0.4, 1.2, TW * 2 + 1, red, TW + 0.2, GROUND_Y + fy2, 0);
-      box(towerG, 0.4, 1.2, TW * 2 + 1, red, -TW - 0.2, GROUND_Y + fy2, 0);
+      box(towerG, TW * 2 + 1, 1.2, 0.4, steelD, 0, GROUND_Y + fy2, TW + 0.2);
+      box(towerG, TW * 2 + 1, 1.2, 0.4, steelD, 0, GROUND_Y + fy2, -TW - 0.2);
+      box(towerG, 0.4, 1.2, TW * 2 + 1, steelD, TW + 0.2, GROUND_Y + fy2, 0);
+      box(towerG, 0.4, 1.2, TW * 2 + 1, steelD, -TW - 0.2, GROUND_Y + fy2, 0);
     }
 
-    armL = new THREE.Group(); armL.position.set(TW + 3, GROUND_Y + 100, 5.5); towerG.add(armL);
-    armR = new THREE.Group(); armR.position.set(TW + 3, GROUND_Y + 100, -5.5); towerG.add(armR);
-    trussX(armL, 27, 3.2, 2.6, steelB); trussX(armR, 27, 3.2, 2.6, steelB);
+    /* chopsticks: two ~36 m arms, ~5.5 m structural depth, catch plane ~86 m AGL */
+    armL = new THREE.Group(); armL.position.set(TW + 3, GROUND_Y + 86, 7.0); towerG.add(armL);
+    armR = new THREE.Group(); armR.position.set(TW + 3, GROUND_Y + 86, -7.0); towerG.add(armR);
+    trussX(armL, 36, 4.6, 5.5, steelT, 10); trussX(armR, 36, 4.6, 5.5, steelT, 10);
     for (const arm of [armL, armR]) {
-      box(arm, 27, 0.5, 0.9, steelD, 13.5, 1.6, 0);        // catch rail on top
+      box(arm, 36, 0.5, 1.2, steelD, 18, 3.0, 0);          // catch rail on top
       const st = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4.5, 3), steelD);
-      st.position.set(25, -2.6, 0); st.rotation.x = Math.PI; arm.add(st);   // triangular stabilizer
-      box(arm, 2.5, 2.0, 4.5, red, 27.5, 0, 0);
+      st.position.set(34, -3.4, 0); st.rotation.x = Math.PI; arm.add(st);   // triangular stabilizer
+      /* end effector: the shoe that closes around the booster */
+      box(arm, 2.2, 4.0, 2.0, steelD, 35.4, 0.6, 0);
+      box(arm, 1.0, 3.0, 3.0, steelT, 36.5, -0.4, 0);
     }
 
     /* (no separate strongback on OLP-1: the tower's QD arms service the stack) */
@@ -9079,17 +9394,14 @@ G.pad = (() => {
       q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-Math.cos(a), -0.25, -Math.sin(a)).normalize());
     });
 
-    /* deluge water tower + feed pipe */    const wt = new THREE.Group(); wt.position.set(-120, 0, -110); root.add(wt);
-    for (let i = 0; i < 4; i++) {
-      const a = i / 4 * Math.PI * 2 + Math.PI / 4;
-      cyl(wt, 0.8, 30, steelB, Math.cos(a) * 8, GROUND_Y + 15, Math.sin(a) * 8, 10);
-    }
-    cyl(wt, 11, 13, steelB, 0, GROUND_Y + 36, 0, 28);
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(11, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), steelB);
-    dome.position.y = GROUND_Y + 42.5; wt.add(dome);
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 163, 10), steelD);
-    pipe.position.set(-60, GROUND_Y + 0.5, -55);
-    pipe.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(120, 0, 110).normalize());
+    /* deluge water tank: ground-standing 12 m x 36 m cylinder near the farm */
+    const wt = new THREE.Group(); wt.position.set(-160, 0, -140); root.add(wt);
+    cyl(wt, 6, 36, matteWhite, 0, GROUND_Y + 18, 0, 28);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), matteWhite);
+    dome.position.y = GROUND_Y + 36; wt.add(dome);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 213, 10), steelD);
+    pipe.position.set(-80, GROUND_Y + 0.5, -70);
+    pipe.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(160, 0, 140).normalize());
     root.add(pipe);
     /* flare stack by the tank farm */
     const flare = new THREE.Group(); flare.position.set(-330, 0, -205); root.add(flare);
@@ -9130,25 +9442,34 @@ G.pad = (() => {
     tp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(190, 0, 150).normalize());
     root.add(tp);
 
-    /* historic suborbital Pad A + its water tower */
-    const sub = new THREE.Group(); sub.position.set(-260, 0, 200); root.add(sub);
-    box(sub, 44, 1.2, 44, conc, 0, GROUND_Y + 0.6, 0);
-    for (let i = 0; i < 4; i++) {
-      const a = i / 4 * Math.PI * 2 + Math.PI / 4;
-      cyl(sub, 0.9, 6, steelB, Math.cos(a) * 5, GROUND_Y + 3, Math.sin(a) * 5, 10);
+    /* OLP-2: the second orbital pad (Pad B) 349 m WNW of OLT-1, matching the
+       real OSM offset (-334 m east, +101 m north). The old suborbital Pad A was
+       demolished in spring 2024, so it is gone at Flight 11. */
+    const pad2 = new THREE.Group(); pad2.position.set(-334, 0, 101); root.add(pad2);
+    box(pad2, 90, 0.7, 80, conc, 0, GROUND_Y + 0.35, 0);
+    const t2 = new THREE.Group(); t2.position.set(-30, 0, 0); pad2.add(t2);
+    box(t2, TW * 2 + 4, 1.0, TW * 2 + 4, conc, 0, GROUND_Y + 0.5, 0);
+    towerLattice(t2, -TW, TW, GROUND_Y, GROUND_Y + TOWER_H, -TW, TW, 9, steelT);
+    box(t2, 3.2, TOWER_H, 3.2, steelD, 0, GROUND_Y + TOWER_H / 2, 0);
+    box(t2, TW * 2 + 3, 2.5, TW * 2 + 3, steelT, 0, GROUND_Y + TOWER_H, 0);
+    cyl(t2, 0.18, 3, steelD, 0, GROUND_Y + TOWER_H + 2, 0, 6);
+    for (const az2 of [7, -7]) {                       // its chopsticks: same silhouette as OLP-1
+      const a2 = new THREE.Group(); a2.position.set(TW + 3, GROUND_Y + 86, az2); t2.add(a2);
+      trussX(a2, 36, 4.6, 5.5, steelT, 10);
     }
-    box(sub, 14, 1.2, 14, steelB, 0, GROUND_Y + 6.6, 0);
-    for (let i = 0; i < 3; i++) {
-      const a = i / 3 * Math.PI * 2;
-      cyl(sub, 0.5, 18, steelD, Math.cos(a) * 4, GROUND_Y + 9, Math.sin(a) * 4, 8);
-    }
-    const wtank = new THREE.Mesh(new THREE.SphereGeometry(5, 18, 12), steelB);
-    wtank.position.set(0, GROUND_Y + 21, 0); sub.add(wtank);
+    box(t2, 6.0, 14, TW * 2 + 1, steelT, TW + 1, GROUND_Y + 86, 0);
+    /* its OLM: legs + deck ring */
+    inst(new THREE.CylinderGeometry(1.7, 1.7, legH, 10), steelB, 6, (i, p) => {
+      const a = i / 6 * Math.PI * 2 + Math.PI / 6;
+      p.set(Math.cos(a) * legR, GROUND_Y + legH / 2, Math.sin(a) * legR);
+    }, pad2);
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(8.0, 1.8, 8, 28), steelB);
+    ring2.rotation.x = Math.PI / 2; ring2.position.y = deckY; pad2.add(ring2);
 
     /* tracking dish */
-    cyl(root, 0.3, 8, steelD, -300, GROUND_Y + 4, 150, 8);
+    cyl(root, 0.3, 8, steelD, -440, GROUND_Y + 4, 250, 8);
     const dish = new THREE.Mesh(new THREE.SphereGeometry(4.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 3), steelB);
-    dish.position.set(-300, GROUND_Y + 9, 150); dish.rotation.x = -1.1; dish.rotation.y = 0.6; root.add(dish);
+    dish.position.set(-440, GROUND_Y + 9, 250); dish.rotation.x = -1.1; dish.rotation.y = 0.6; root.add(dish);
 
     /* fuel trucks on the apron */
     for (const [tx, tz, ta] of [[30, -18, 0.4], [24, -25, 0.4]]) {
@@ -9347,7 +9668,9 @@ G.rocket = (() => {
 
   const R = {
     wrappers, get staged() { return staged; }, get bellyAxis() { return bellyAxis; },
-    deckY: 12.1,
+    /* the pad OLM deck moves with 30_pad.js; the stack is placed at
+       G.pad.deckY, so cameras and framing must read the same value */
+    get deckY() { return G.pad && G.pad.deckY != null ? G.pad.deckY : 20.8; },
     anchors: {           // local coords (m, +Z up model space => engine exits at z≈0/-deck handled by placement)
       sh: [], shipSL: [], shipVAC: [],
     },
@@ -9358,18 +9681,301 @@ G.rocket = (() => {
   (function rings() {
     const ring = (n, r) => {
       for (let i = 0; i < n; i++) {
-        const a = i / n * Math.PI * 2 + (r > 3 ? 0.13 : 0);
+        const a = i / n * Math.PI * 2;
         R.anchors.sh.push({ x: Math.cos(a) * r, y: 0.05, z: Math.sin(a) * r });
       }
     };
     ring(3, 0.95); ring(10, 2.25); ring(20, 3.55);
-    /* real Starship: 3 sea-level Raptors inboard, 3 vacuum Raptors outboard */
+    /* real Starship: 3 sea-level Raptors inboard (ring 1.4 m), 3 vacuum Raptors
+       outboard (ring 3.2 m). Angles match the shipped bells (0/120/240 and
+       60/180/300 in model space), so the plumes leave the actual nozzles. */
     for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
-      R.anchors.shipSL.push({ x: Math.cos(a) * 0.95, y: 0.05, z: Math.sin(a) * 0.95 });
-      R.anchors.shipVAC.push({ x: Math.cos(a + Math.PI / 3) * 2.05, y: 0.05, z: Math.sin(a + Math.PI / 3) * 2.05 });
+      const a = (i / 3) * Math.PI * 2;
+      R.anchors.shipSL.push({ x: Math.cos(a) * 1.4, y: 0.05, z: Math.sin(a) * 1.4 });
+      R.anchors.shipVAC.push({ x: Math.cos(a + Math.PI / 3) * 3.2, y: 0.05, z: Math.sin(a + Math.PI / 3) * 3.2 });
     }
   })();
+
+  /* ---------- surface detail: real tile pitch, weld rings, ogive nose ----------
+     The shipped GLB has no UVs (positions + normals only), so every map sampled
+     on it reads a single texel.  These helpers project UVs in metres, rebuild the
+     nose to the real tangent-ogive proportions, and build the TPS/steel textures
+     once per page. */
+  const GLB_NOSE_BASE = 47600, GLB_NOSE_TOP = 50780;   // mm, shipped ship
+  const REAL_NOSE_BASE = 38400, REAL_NOSE_LEN = 13700; // mm, Block 2 ship
+  const HULL_R = 4500;
+  const OGIVE_RHO = (HULL_R * HULL_R + REAL_NOSE_LEN * REAL_NOSE_LEN) / (2 * HULL_R);
+  const ogiveR = s => Math.max(0, HULL_R - OGIVE_RHO + Math.sqrt(Math.max(0, OGIVE_RHO * OGIVE_RHO - s * s)));
+  const remapY = y => y <= GLB_NOSE_BASE ? y * (REAL_NOSE_BASE / GLB_NOSE_BASE)
+    : REAL_NOSE_BASE + (y - GLB_NOSE_BASE) / (GLB_NOSE_TOP - GLB_NOSE_BASE) * REAL_NOSE_LEN;
+  const TILE_PITCH = 0.24;                            // m, hex tile short diagonal
+  const HEX_REP = 1 / (TILE_PITCH * 256 / (256 / 11 * 1.5));  // hexes per metre of UV
+  let surf = null;
+
+  function canvasTex(size, draw, srgb) {
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    draw(c.getContext('2d'), size);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    /* POT canvas + full mip chain + max anisotropy: the tile/ring grids are
+       regular, so anything less beats against the pixel grid at distance */
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.anisotropy = G.world.renderer ? G.world.renderer.capabilities.getMaxAnisotropy() : 8;
+    if (srgb) t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
+  function surfaceTextures() {
+    if (surf) return surf;
+    /* hex tile relief: same lattice as the colour field but low contrast, so
+       the 0.24 m grid cannot dominate the silhouette */
+    const hex = canvasTex(256, (x, S) => {
+      x.fillStyle = '#808080'; x.fillRect(0, 0, S, S);
+      x.strokeStyle = '#5a5a5a'; x.lineWidth = 2;
+      const r = S / 11, hh = r * Math.sqrt(3);
+      for (let row = -1; row < 9; row++) for (let col = -1; col < 9; col++) {
+        const cx = col * r * 1.5, cy = row * hh + (col % 2 ? hh / 2 : 0);
+        x.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = Math.PI / 3 * i, px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+          i ? x.lineTo(px, py) : x.moveTo(px, py);
+        }
+        x.closePath(); x.stroke();
+      }
+    }, false);
+    hex.repeat.set(HEX_REP, HEX_REP);
+    /* tile field: the same hex lattice as the bump, charcoal tiles with a few
+       lighter replacement tiles and near-black gaps */
+    const tps = canvasTex(256, (x, S) => {
+      x.fillStyle = '#0a0b0c'; x.fillRect(0, 0, S, S);
+      const r = S / 11, hh = r * Math.sqrt(3);
+      for (let row = -1; row < 9; row++) for (let col = -1; col < 9; col++) {
+        const h = Math.abs(Math.sin(row * 12.9898 + col * 78.233)) % 1;
+        const v = h > 0.93 ? 74 + h * 30 : 22 + h * 26;   // a few grey replacements
+        const cx = col * r * 1.5, cy = row * hh + (col % 2 ? hh / 2 : 0);
+        x.fillStyle = `rgb(${v | 0},${(v + 1) | 0},${(v + 2) | 0})`;
+        x.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = Math.PI / 3 * i, px = cx + Math.cos(a) * (r - 1.4), py = cy + Math.sin(a) * (r - 1.4);
+          i ? x.lineTo(px, py) : x.moveTo(px, py);
+        }
+        x.closePath(); x.fill();
+      }
+    }, true);
+    tps.repeat.set(HEX_REP, HEX_REP);
+    /* barrel weld rings + longitudinal seams (bump): one 1.83 m panel per repeat */
+    const weld = canvasTex(256, (x, S) => {
+      x.fillStyle = '#9a9a9a'; x.fillRect(0, 0, S, S);
+      for (let i = 0; i < 220; i++) {
+        const v = 120 + Math.random() * 60;
+        x.fillStyle = `rgba(${v | 0},${v | 0},${v | 0},0.12)`;
+        x.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 3, 1 + Math.random() * 9);
+      }
+      x.fillStyle = '#5c5c5c'; x.fillRect(0, 0, S, 2);
+      x.fillStyle = '#6e6e6e'; x.fillRect(0, 2, S, 2);
+      x.fillStyle = '#686868'; x.fillRect(0, 0, 2, S);
+    }, false);
+    weld.repeat.set(1 / 1.83, 1 / 1.83);
+    /* grid-fin lattice: opaque stainless walls around open cells */
+    const lattice = canvasTex(256, (x, S) => {
+      x.clearRect(0, 0, S, S);
+      x.strokeStyle = '#b9bec3'; x.lineWidth = 9;
+      x.strokeRect(4.5, 4.5, S - 9, S - 9);
+      x.lineWidth = 7;
+      for (let i = 1; i < 4; i++) {
+        x.beginPath(); x.moveTo(i * S / 4, 0); x.lineTo(i * S / 4, S); x.stroke();
+        x.beginPath(); x.moveTo(0, i * S / 4); x.lineTo(S, i * S / 4); x.stroke();
+      }
+    }, true);
+    lattice.repeat.set(1 / 1.2, 1 / 1.2);
+    surf = { hex, tps, weld, lattice };
+    return surf;
+  }
+
+  /* fade regular texture detail once a texel shrinks below a pixel: the tile
+     and weld grids otherwise beat against the raster grid and paint moire
+     contours over the hull at distance (and at grazing angles) */
+  function aaBump(m, fadeMap) {
+    if (!m || !m.bumpMap) return;
+    m.customProgramCacheKey = () => 'aa' + (fadeMap ? 'm' : 'b');
+    m.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        `#ifdef USE_BUMPMAP
+        float aaFw = max( length( dFdx( vUv ) ), length( dFdy( vUv ) ) ) * 256.0;
+        normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd() * ( 1.0 - smoothstep( 0.6, 4.0, aaFw ) ), faceDirection );
+        #endif`);
+      if (fadeMap) shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+        vec4 sampledDiffuseColor = texture2D( map, vUv );
+        float aaMapFw = max( length( dFdx( vUv ) ), length( dFdy( vUv ) ) ) * 256.0;
+        vec3 aaMean = vec3( dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+        sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, aaMean, smoothstep( 0.6, 4.0, aaMapFw ) * 0.6 );
+        diffuseColor *= sampledDiffuseColor;
+        #endif`);
+    };
+  }
+
+  function projectUV(geo, mode) {
+    if (!geo || !geo.attributes || !geo.attributes.position || geo.attributes.uv) return;
+    const pos = geo.attributes.position;
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (mode === 'cyl') {                     // arc length around Y, height
+        uv[i * 2] = Math.atan2(z, x) * Math.hypot(x, z) / 1000;
+        uv[i * 2 + 1] = y / 1000;
+      } else if (mode === 'xz') { uv[i * 2] = x / 1000; uv[i * 2 + 1] = z / 1000; }
+      else { uv[i * 2] = x / 1000; uv[i * 2 + 1] = y / 1000; }
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  }
+
+  function ensureUVs(root) {
+    root.traverse(o => {
+      if (!o.isMesh || !o.geometry) return;
+      const n = o.name || '';
+      if (/^ShipSkin|^StackBoosterSkin|^StackInterstage/.test(n)) projectUV(o.geometry, 'cyl');
+      else if (/^ShipAftFlap|^GridFin/.test(n)) projectUV(o.geometry, 'xz');
+      else if (/^ShipFlaperons/.test(n)) projectUV(o.geometry, 'xy');
+    });
+  }
+
+  /* Real ship proportions: the shipped ship is 50.78 m with a 3.2 m dome; the
+     Block 2 ship is 52.1 m: a 38.4 m barrel plus a 13.7 m tangent-ogive nose.
+     Every vertex under Ship_01 is remapped (mm space) and the nose rebuilt as
+     the true ogive; the tile seam rings follow the new profile. */
+  function reshapeShip(model) {
+    const ship = findShip(model);
+    if (!ship) return;
+    ship.traverse(o => {
+      if (o === ship) return;
+      if (o.isMesh && o.geometry) {
+        const g = o.geometry = o.geometry.clone();
+        const pos = g.attributes.position, nor = g.attributes.normal;
+        if (!pos) return;
+        if (/Seams/.test(o.name || '')) reshapeSeams(pos);
+        else for (let i = 0; i < pos.count; i++) reshapeVertex(pos, nor, i);
+        pos.needsUpdate = true; if (nor) nor.needsUpdate = true;
+      }
+      if (o.position) o.position.y = remapY(o.position.y);
+    });
+  }
+
+  function reshapeVertex(pos, nor, i) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y <= GLB_NOSE_BASE) { pos.setY(i, y * (REAL_NOSE_BASE / GLB_NOSE_BASE)); return; }
+    const s = (y - GLB_NOSE_BASE) / (GLB_NOSE_TOP - GLB_NOSE_BASE) * REAL_NOSE_LEN;
+    const rr = Math.hypot(x, z), nr = ogiveR(s);
+    if (rr > 1e-6) { const k = nr / rr; pos.setXYZ(i, x * k, REAL_NOSE_BASE + s, z * k); }
+    else pos.setXYZ(i, 0, REAL_NOSE_BASE + s, 0);
+    if (nor) {
+      const d = Math.sqrt(Math.max(1e-6, OGIVE_RHO * OGIVE_RHO - s * s));
+      const ny = nr * s / d, l = Math.hypot(x, ny, z) || 1;   // -r * dr/dy
+      nor.setXYZ(i, x / l, rr > 1e-6 ? ny / l : 1, z / l);
+    }
+  }
+
+  /* the seam rings were lathed on the old profile: move each ring to its new
+     height and shift it radially onto the new surface (tube thickness kept) */
+  function reshapeSeams(pos) {
+    const rings = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      const k = Math.round(pos.getY(i));
+      const r = rings.get(k) || 0;
+      rings.set(k, Math.max(r, Math.hypot(pos.getX(i), pos.getZ(i))));
+    }
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i), oldR = rings.get(Math.round(y));
+      const s = (y - GLB_NOSE_BASE) / (GLB_NOSE_TOP - GLB_NOSE_BASE) * REAL_NOSE_LEN;
+      /* keep the ring 25 mm proud of the skin: landing exactly on it z-fights */
+      const delta = ogiveR(s) + 25 - oldR;
+      const x = pos.getX(i), z = pos.getZ(i), rr = Math.hypot(x, z) || 1;
+      pos.setXYZ(i, x + x / rr * delta, REAL_NOSE_BASE + s, z + z / rr * delta);
+    }
+  }
+
+  /* the inner wall is modelled flush with the outer skin (identical radius on
+     both surfaces), so the two coincident cylinders z-fight and the barrel
+     renders as the wall's dark material.  Pull it inside where it belongs. */
+  function fixInnerWall(model) {
+    model.traverse(o => {
+      if (!o.isMesh || !/^ShipInnerWall/.test(o.name || '') || !o.geometry) return;
+      o.geometry = o.geometry.clone();
+      o.geometry.scale(0.975, 1, 0.975);
+    });
+  }
+
+  /* the six ship bells are modelled at 0.39/0.70 m exit radius; Raptor is
+     0.65 m and RVac 1.15 m.  Widen each bell about its own axis (the ring
+     radii and angles come from the plume anchors, so they cannot drift). */
+  function widenShipEngines(model) {
+    const ringOf = (list, s, sy) => ({
+      R: Math.hypot(list[0].x, list[0].z), angs: list.map(a => Math.atan2(a.z, a.x)), s, sy,
+    });
+    const rings = [ringOf(R.anchors.shipSL, 1.65, 1.3), ringOf(R.anchors.shipVAC, 1.6, 1.3)];
+    model.traverse(o => {
+      if (!o.isMesh || !/^ShipEngines/.test(o.name || '')) return;
+      const g = o.geometry = o.geometry.clone();
+      const pos = g.attributes.position;
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const gr = Math.hypot(x, z) < 2000 ? rings[0] : rings[1];
+        const a = Math.atan2(z, x);
+        let best = gr.angs[0], bd = 9;
+        for (const ga of gr.angs) {
+          const d = Math.abs(Math.atan2(Math.sin(a - ga), Math.cos(a - ga)));
+          if (d < bd) { bd = d; best = ga; }
+        }
+        const ca = Math.cos(best), sa = Math.sin(best);
+        const dr = x * ca + z * sa - gr.R, tp = -x * sa + z * ca;
+        const nd = gr.R + dr * gr.s, nt = tp * gr.s;
+        pos.setXYZ(i, nd * ca - nt * sa, y * gr.sy, nd * sa + nt * ca);
+      }
+      pos.needsUpdate = true;
+      g.computeVertexNormals();
+    });
+  }
+
+  /* Block 2 aft flaps hinge on the flanks, 90 deg off the heat-shield centreline
+     (the shipped pivots sit at +-Z, one directly on the belly) */
+  function realignAftFlaps(model) {
+    const piv = [];
+    model.traverse(o => { if (/^ShipAftFlap_pivot/.test(o.name || '')) piv.push(o); });
+    piv.forEach((o, i) => {
+      const s = i % 2 ? -1 : 1;
+      o.position.set(s * 4460, o.position.y, 0);
+      o.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s > 0 ? 0 : Math.PI);
+    });
+  }
+
+  /* solid grid-fin plates become a see-through lattice: planar UVs on the big
+     faces, a fixed solid texel on the rim, alpha-tested waffle map */
+  function latticeGridFins(model) {
+    const T = surfaceTextures();
+    model.traverse(o => {
+      if (!o.isMesh || !/^GridFin_\d/.test(o.name || '') || !o.geometry) return;
+      const g = o.geometry = o.geometry.clone();
+      const pos = g.attributes.position, nor = g.attributes.normal;
+      if (!pos || !nor) return;
+      const uv = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i)), nz = Math.abs(nor.getZ(i));
+        if (ny >= nx && ny >= nz) { uv[i * 2] = pos.getX(i) / 1000; uv[i * 2 + 1] = pos.getZ(i) / 1000; }
+        else { uv[i * 2] = 0.02; uv[i * 2 + 1] = 0.02; }      // rim: solid border texel
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const m = o.material = o.material.clone();
+      m.name = 'gridfin_lattice';
+      m.map = T.lattice; m.alphaTest = 0.45; m.side = THREE.DoubleSide;
+      m.color.setHex(0x94999e); m.metalness = 0.8; m.roughness = 0.45;
+      m.needsUpdate = true;
+    });
+  }
 
   /* Fallback vehicle when rocket_stack.glb cannot be loaded/parsed (the design
      contract: "procedural backup model when no GLB"). Authored in METRES, Y-up,
@@ -9440,25 +10046,44 @@ G.rocket = (() => {
   }
 
   function upgradeMaterials(root) {
+    const T = surfaceTextures();
     root.traverse(o => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true;
-      const m = o.material;
+      let m = o.material;
       if (!m || !m.isMeshStandardMaterial) return;
-      const n = (o.name || '').toLowerCase();
-      m.envMapIntensity = 1.15;
-      if (/tile_white|steel_bright/.test(n) || /tile_white|steel_bright/.test(m.name)) {
-        m.metalness = 0.82; m.roughness = 0.42; m.color.setHex(0xc9ccd1);
-        m.map = G.tex.steelRough; m.roughnessMap = G.tex.steelRough;
-      } else if (/engine_gun|steel_dark/.test(m.name)) {
-        m.metalness = 1.0; m.roughness = 0.34;
-      } else if (/thermal_dark|tile_grey/.test(m.name)) {
-        m.metalness = 0.1; m.roughness = 0.86;
+      const n = (o.name || '').toLowerCase(), mn = (m.name || '').toLowerCase();
+      m.envMapIntensity = 1.2;
+      if (/tile_grey|thermal_dark/.test(mn)) {
+        /* black ceramic heat shield: matte, almost no specular */
+        m.metalness = 0.04; m.roughness = 0.93; m.color.setHex(0xffffff);
+        m.map = T.tps; m.bumpMap = T.hex; m.bumpScale = 0.03;
+        m.envMapIntensity = 0.35;
+      } else if (/tile_white/.test(mn)) {
+        if (/flap/i.test(n)) {
+          /* the aft flaps are tiled on their windward face */
+          m = o.material = m.clone(); m.name = 'tps_flap';
+          m.metalness = 0.04; m.roughness = 0.93; m.color.setHex(0xffffff);
+          m.map = T.tps; m.bumpMap = T.hex; m.bumpScale = 0.03;
+          m.envMapIntensity = 0.35;
+        } else {
+          /* leeward hull and nose are bare stainless, not tiles */
+          m.metalness = 0.9; m.roughness = 0.3; m.color.setHex(0xd8dadc);
+          m.map = null; m.bumpMap = T.weld; m.bumpScale = 0.012;
+          m.envMapIntensity = 1.4;
+        }
+      } else if (/steel_bright/.test(mn)) {
+        m.metalness = 0.9; m.roughness = 0.3; m.color.setHex(0xd8dadc);
+        m.map = null; m.bumpMap = T.weld; m.bumpScale = 0.012;
+        m.envMapIntensity = 1.4;
+      } else if (/steel_weld/.test(mn)) {
+        m.metalness = 0.85; m.roughness = 0.4; m.color.setHex(0xb4b8bc);
+      } else if (/steel_dark/.test(mn)) {
+        m.metalness = 0.75; m.roughness = 0.55; m.color.setHex(0x5e6267);
+      } else if (/engine_gun/.test(mn)) {
+        m.metalness = 0.85; m.roughness = 0.42; m.color.setHex(0x50534c);
       }
-      /* hex heat-shield seams on the ship's tile side */
-      if (/^ship/i.test(o.name) && /tile_grey|thermal_dark/.test(m.name)) {
-        m.bumpMap = G.tex.hexTiles; m.bumpScale = 0.02;
-      }
+      aaBump(m, m.map === T.tps);
       m.needsUpdate = true;
     });
   }
@@ -9489,14 +10114,29 @@ G.rocket = (() => {
       else if ((mm = /^ShipAftFlap_(\d+)/.exec(n))) {
         if (nAft > 2 && +mm[1] === 2) o.visible = false;  // 2 aft flaps
       }
-      if (o.isMesh && /^StackBoosterSkin/.test(n) && o.material) {
+      /* the raised bands read as chevrons; real hulls show flush ring welds,
+         which the weld bump map on the skin now supplies */
+      else if (/^StackStringers/.test(n)) o.visible = false;
+      /* engine bay / aft end of the ship: dark, so the base never renders as
+         a white ring against the plume */
+      if (o.isMesh && /^ShipAftSkirt|^ShipEngineDome|^ShipInnerWall/.test(n) && o.material) {
         o.material = o.material.clone();
-        o.material.color.setHex(0xc9ccd1);
-        o.material.metalness = 0.88; o.material.roughness = 0.34;
-        o.material.map = G.tex.steelRough; o.material.roughnessMap = G.tex.steelRough;
+        o.material.color.setHex(0x34373b);
+        o.material.metalness = 0.7; o.material.roughness = 0.55;
+        o.material.envMapIntensity = 0.45;
+        o.material.needsUpdate = true;
+      }
+      /* the bottom cap + 3 m band of the ship skin: dark engine-bay rim, not a
+         bright white ring around the base */
+      if (o.isMesh && /^ShipSkin/.test(n) && o.material && /steel_bright/.test(o.material.name || '')) {
+        o.material = o.material.clone();
+        o.material.color.setHex(0x5a5e63);
+        o.material.metalness = 0.8; o.material.roughness = 0.48;
+        o.material.envMapIntensity = 0.7;
         o.material.needsUpdate = true;
       }
     });
+    latticeGridFins(root);
   }
 
   function hingeInfo(root) {
@@ -9526,7 +10166,7 @@ G.rocket = (() => {
      side can hinge at the hull radius (the mesh is authored in mm, thin in Z) */
   function splitForwardFlaps(root, flaps) {
     let mesh = null;
-    root.traverse(o => { if (!mesh && o.isMesh && o.name === 'ShipFlaperons_01') mesh = o; });
+    root.traverse(o => { if (!mesh && o.isMesh && /^ShipFlaperons/.test(o.name || '')) mesh = o; });
     if (!mesh || !mesh.geometry) return false;
     const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
     if (!pos) return false;
@@ -9543,22 +10183,44 @@ G.rocket = (() => {
         if (uv) S.u.push(uv.getX(id), uv.getY(id));
       }
     }
-    const HY = 44200, HX = 4500;
+    const HX = 4500, FWD_SPREAD = 1.222;   // forward flaps: +-70 deg across the leeward side
     const made = [];
     for (const side of [-1, 1]) {
       const S = sides[String(side)];
       if (!S.p.length) return false;
+      const bb = new THREE.Box3();
+      const v3 = new THREE.Vector3();
+      for (let i = 0; i < S.p.length; i += 3) bb.expandByPoint(v3.set(S.p[i], S.p[i + 1], S.p[i + 2]));
+      const HY = (bb.min.y + bb.max.y) / 2;
       const ng = new THREE.BufferGeometry();
       ng.setAttribute('position', new THREE.Float32BufferAttribute(S.p, 3));
       if (S.n.length) ng.setAttribute('normal', new THREE.Float32BufferAttribute(S.n, 3));
       if (S.u.length) ng.setAttribute('uv', new THREE.Float32BufferAttribute(S.u, 2));
       ng.translate(-side * HX, -HY, 0);
+      /* the shipped boxes are stubs: taper them into fin-like blades, taller
+         at the hull and thinner toward the tip, so the forward flaps read */
+      const xOut = side > 0 ? bb.max.x - HX : -bb.min.x - HX;   // tip distance from the hinge
+      const pp = ng.attributes.position;
+      for (let i = 0; i < pp.count; i++) {
+        const f = THREE.MathUtils.clamp(pp.getX(i) * side / Math.max(1, xOut), 0, 1);
+        pp.setY(i, pp.getY(i) * (2.1 - 0.9 * f));
+        pp.setZ(i, pp.getZ(i) * (1.0 - 0.45 * f));
+        pp.setX(i, pp.getX(i) * 1.1);
+      }
+      pp.needsUpdate = true;
+      ng.computeVertexNormals();
       const grp = new THREE.Group();
-      grp.position.set(side * HX, HY, 0);
+      /* Block 2 forward flaps sit leeward (~140 deg apart), not at +-X */
+      const az = Math.PI / 2 - side * FWD_SPREAD;
+      grp.position.set(Math.cos(az) * HX, HY, Math.sin(az) * HX);
+      grp.rotation.y = -az + (side > 0 ? 0 : Math.PI);
       const nm = new THREE.Mesh(ng, mesh.material);
       nm.castShadow = true; nm.receiveShadow = true;
       grp.add(nm); mesh.parent.add(grp);
-      made.push({ pivot: grp, base: grp.quaternion.clone(), axis: new THREE.Vector3(0, 0, 1), sign: side });
+      made.push({
+        pivot: grp, base: grp.quaternion.clone(), sign: side,
+        axis: new THREE.Vector3(-Math.sin(az), 0, Math.cos(az)),   // hinge along the tangent
+      });
     }
     flaps.forward = made;
     mesh.visible = false;
@@ -9569,8 +10231,12 @@ G.rocket = (() => {
     const root = new THREE.Group();
     root.scale.setScalar(scale);
     const model = stackGLB.scene.clone(true);
+    if (!R.fallback) { reshapeShip(model); fixInnerWall(model); }   // real Block 2 proportions (GLB only)
     upgradeMaterials(model);
     realismPass(model);
+    ensureUVs(model);
+    widenShipEngines(model);
+    realignAftFlaps(model);
     if (envRT) model.traverse(o => { if (o.isMesh) o.material.envMap = envRT.texture; });
     root.add(model);
     const flaps = hingeInfo(model);
@@ -9593,6 +10259,13 @@ G.rocket = (() => {
       s2.material.uniforms.sunPosition.value.copy(G.world.sunDir);
       s2.material.uniforms.rayleigh.value = 1.4; s2.material.uniforms.turbidity.value = 7;
       skyScene.add(s2);
+      /* warm horizon band: stainless steel picks up the ground/sunset colour,
+         which the plain sky gradient alone cannot give */
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(3000, 3000, 300, 64, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x9a7a58, side: THREE.BackSide }));
+      band.position.y = 40;
+      skyScene.add(band);
       envRT = pmrem.fromScene(skyScene, 0.03);
       pmrem.dispose();
     } catch (e) { console.warn('env fail', e); }
@@ -9702,24 +10375,29 @@ G.fx = (() => {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(count * 3), col = new Float32Array(count * 3);
     const siz = new Float32Array(count), alp = new Float32Array(count);
+    const ang = new Float32Array(count);
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('aSize', new THREE.BufferAttribute(siz, 1));
     geo.setAttribute('aAlpha', new THREE.BufferAttribute(alp, 1));
+    geo.setAttribute('aAng', new THREE.BufferAttribute(ang, 1));
     const mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: soft }, pxs: { value: 600 } },
       vertexShader: `
-        attribute float aSize; attribute float aAlpha; attribute vec3 aColor;
-        varying float vA; varying vec3 vC; uniform float pxs;
+        attribute float aSize; attribute float aAlpha; attribute float aAng; attribute vec3 aColor;
+        varying float vA; varying float vR; varying vec3 vC; uniform float pxs;
         void main(){
-          vA=aAlpha; vC=aColor;
+          vA=aAlpha; vR=aAng; vC=aColor;
           vec4 mv = modelViewMatrix*vec4(position,1.0);
           gl_PointSize = clamp(aSize * pxs / max(1.0,-mv.z), 1.0, 1500.0);
           gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `
-        uniform sampler2D map; varying float vA; varying vec3 vC;
+        uniform sampler2D map; varying float vA; varying float vR; varying vec3 vC;
         void main(){
-          vec4 t = texture2D(map, gl_PointCoord);
+          vec2 pc = gl_PointCoord - 0.5;
+          float ca = cos(vR), sa = sin(vR);
+          pc = mat2(ca, -sa, sa, ca) * pc + 0.5;      // every puff gets its own grain
+          vec4 t = texture2D(map, pc);
           float a = t.a * vA;
           if (a < 0.004) discard;
           gl_FragColor = vec4(vC, a); }`,
@@ -9729,7 +10407,7 @@ G.fx = (() => {
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false; pts.renderOrder = additive ? 12 : 11;
     const data = {
-      count, pos, col, siz, alp,
+      count, pos, col, siz, alp, ang,
       vel: new Float32Array(count * 3),
       life: new Float32Array(count), plife: new Float32Array(count),
       grow: new Float32Array(count), a0: new Float32Array(count),
@@ -9746,6 +10424,7 @@ G.fx = (() => {
     P2.vel[i3] = vx; P2.vel[i3 + 1] = vy; P2.vel[i3 + 2] = vz;
     P2.siz[i] = o.size; P2.grow[i] = o.grow || 0;
     P2.a0[i] = o.alpha; P2.alp[i] = o.alpha;
+    P2.ang[i] = Math.random() * Math.PI * 2;
     P2.plife[i] = o.life; P2.life[i] = o.life;
     P2.grav[i] = o.grav || 0; P2.drag[i] = o.drag || 0;
     P2.col[i3] = o.col[0]; P2.col[i3 + 1] = o.col[1]; P2.col[i3 + 2] = o.col[2];
@@ -9772,11 +10451,12 @@ G.fx = (() => {
     P2.geo.attributes.aSize.needsUpdate = true;
     P2.geo.attributes.aAlpha.needsUpdate = true;
     P2.geo.attributes.aColor.needsUpdate = true;
+    P2.geo.attributes.aAng.needsUpdate = true;
   }
 
   function initPools() {
-    poolN = makePool(1150, false);
-    poolA = makePool(420, true);
+    poolN = makePool(1400, false);   // smoke + steam + dust (steam is translucent, not additive)
+    poolA = makePool(420, true);     // sparks, glow bits
     group = new THREE.Group();
     group.add(poolN.pts, poolA.pts);
   }
@@ -9800,7 +10480,9 @@ G.fx = (() => {
         { size: o.size || 26, grow: o.grow || 24, life: o.life || 26, alpha: o.alpha ?? 0.55, grav: o.grav ?? -1.8, drag: o.drag ?? 0.55, col: o.col || [0.78, 0.76, 0.72] });
     },
     steam(x, y, z, o = {}) {
-      spawn(poolA, x, y, z, o.vx || 0, o.vy || 0, o.vz || 0,
+      /* translucent steam: normal blending keeps the cloud's structure instead
+         of summing to a white blob like an additive pool does */
+      spawn(poolN, x, y, z, o.vx || 0, o.vy || 0, o.vz || 0,
         { size: o.size || 16, grow: o.grow || 20, life: o.life || 9, alpha: o.alpha ?? 0.4, grav: o.grav ?? 2.2, drag: o.drag ?? 1.1, col: o.col || [0.9, 0.95, 1] });
     },
     spark(x, y, z, o = {}) {
@@ -9824,36 +10506,40 @@ G.fx = (() => {
       uExp: { value: 1 }, uAtm: { value: 1 }, uSeed: { value: seed },
     },
     vertexShader: `
-      uniform float uLen, uExp; varying float vT; varying vec3 vP;
+      uniform float uLen, uExp, uAtm; varying float vT; varying vec3 vN; varying vec3 vV;
       void main(){
-        vT = uv.y;                       // 1 at throat, 0 at far end
+        vT = uv.y;                       // 1 at the throat, 0 at the far end
         vec3 p = position;
-        p.y *= uLen;                     // length along -Y handled by geometry orientation
-        float rad = (1.0 - vT);
-        p.xz *= (0.55 + rad*uExp);       // bell expansion
-        vP = p;
-        gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.0); }`,
+        p.y *= uLen;                     // length along -Y (geometry hangs from the exit plane)
+        float rad = 1.0 - vT;
+        p.xz *= 0.95 + pow(rad, 1.25) * (1.4 + uExp * mix(1.0, 2.4, 1.0 - uAtm));
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `
-      uniform float uTime, uInt, uAtm, uSeed; varying float vT; varying vec3 vP;
-      float hash(float n){ return fract(sin(n)*43758.5453); }
+      uniform float uTime, uInt, uAtm, uSeed; varying float vT; varying vec3 vN; varying vec3 vV;
       void main(){
         if (uInt < 0.003) discard;
-        float t = vT;                    // 1 throat -> 0 exit
-        float core = pow(t, 1.35);
-        float diamonds = mix(0.74 + 0.26*cos((1.0-t)*54.0 + uTime*9.0), 1.0, 1.0-uAtm);
-        float flick = 0.86 + 0.14*sin(uTime*63.0 + uSeed*17.0 + t*23.0);
-        float a = core * diamonds * flick * uInt;
-        vec3 hot = vec3(1.0, 0.9, 0.7);
-        vec3 mid = mix(vec3(1.0,0.5,0.16), vec3(0.72,0.78,1.0), 1.0-uAtm);
-        vec3 cold= mix(vec3(1.0,0.28,0.06), vec3(0.45,0.5,0.85), 1.0-uAtm);
-        vec3 col = mix(cold, mix(mid, hot, pow(t,3.0)), pow(t,0.8));
-        a *= mix(0.5, 1.0, uAtm);       // vacuum plumes ghostly (but readable)
-        gl_FragColor = vec4(col*1.2, a); }`,
+        float t = vT;                                  // 1 throat -> 0 exit
+        float vac = 1.0 - uAtm;
+        float core = pow(t, mix(1.2, 1.8, vac));
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 0.75);
+        edge = mix(0.15, 1.0, edge);                    // soft silhouette, round volume
+        float diamonds = 0.72 + 0.28*cos((1.0-t)*46.0 + uSeed*5.0 - uTime*7.0);
+        diamonds = mix(1.0, diamonds * mix(0.55, 1.0, t), uAtm);   // shock diamonds in air only
+        float flick = 0.9 + 0.1*sin(uTime*57.0 + uSeed*17.0 + t*19.0);
+        float a = core * diamonds * flick * edge * uInt * mix(1.0, 0.4, vac);
+        vec3 hot  = mix(vec3(1.0, 0.94, 0.84), vec3(0.85, 0.90, 1.0), vac);
+        vec3 mid  = mix(vec3(1.0, 0.58, 0.20), vec3(0.58, 0.60, 1.0), vac);
+        vec3 cold = mix(vec3(1.0, 0.30, 0.06), vec3(0.32, 0.28, 0.72), vac);
+        vec3 col = mix(cold, mix(mid, hot, pow(t, 2.2)), pow(t, 0.7));
+        gl_FragColor = vec4(col * mix(1.35, 1.0, vac), a); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
 
   function plumeMesh(rBell, seed) {
-    const g = new THREE.CylinderGeometry(rBell * 0.9, rBell * 0.28, 1, 14, 1, true);
+    const g = new THREE.CylinderGeometry(rBell, rBell * 0.5, 1, 18, 1, true);
     g.translate(0, -0.5, 0);   // extends -Y from engine exit
     const m = new THREE.Mesh(g, plumeMat(seed));
     m.frustumCulled = false; m.renderOrder = 10;
@@ -9908,11 +10594,11 @@ G.fx = (() => {
       }
     });
     // cluster glow sprites (cheap light bloom at engines)
-    const glowSH = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffa860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    glowSH.scale.setScalar(40); glowSH.position.y = 3;
+    const glowSH = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffc890, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glowSH.scale.setScalar(20); glowSH.position.y = 2;
     wrap.model.add(glowSH); wrap.glowSH = glowSH;
-    const glowShip = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffa860, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    if (shipFx) { glowShip.position.y = 0.5; glowShip.scale.setScalar(30); shipFx.add(glowShip); }
+    const glowShip = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.glow, color: 0xffc890, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    if (shipFx) { glowShip.position.y = 0.5; glowShip.scale.setScalar(14); shipFx.add(glowShip); }
     wrap.glowShip = glowShip;
   }
 
@@ -9938,8 +10624,8 @@ G.fx = (() => {
       u.uLen.value = (vac ? U.lerp(75, 260, 1 - atm) : U.lerp(55, 180, 1 - atm)) * S.shipLevel;
       u.uExp.value = exp * (vac ? 1.3 : 1);
     });
-    if (wrap.glowSH) wrap.glowSH.material.opacity = Math.min(1, S.shLevel * 0.95) * (0.35 + 0.65 * atm);
-    if (wrap.glowShip) wrap.glowShip.material.opacity = Math.min(1, S.shipLevel) * 0.8 * (0.3 + 0.7 * atm);
+    if (wrap.glowSH) wrap.glowSH.material.opacity = Math.min(1, S.shLevel * 0.85) * (0.3 + 0.7 * atm);
+    if (wrap.glowShip) wrap.glowShip.material.opacity = Math.min(1, S.shipLevel) * 0.65 * (0.25 + 0.75 * atm);
     if (wrap.plasma) {
       wrap.plasma.material.uniforms.uTime.value = t;
       wrap.plasma.material.uniforms.uInt.value = S.plasma;
@@ -9951,10 +10637,10 @@ G.fx = (() => {
 })();
 
 /* ==== 60_cams.js ==== */
-  function nearestBody(p) {   /* nearest named body in the live scene, in scene units */
+  function primaryBody(p) {   /* dominant named body in the live scene, in scene units */
     const sc = G.world.scenes[G.world.active];
     if (!sc) return null;
-    let best = null, bd = 1e18;
+    let best = null, bd = -1;
     sc.traverse(o => {
       if (!(o.isMesh && /earth|moon|mars/i.test(o.name || ''))) return;
       /* planet-scale globes only. The pad's Moon billboard and the local
@@ -9964,8 +10650,13 @@ G.fx = (() => {
          metres UNDER the pad, looking up. */
       const r = o.geometry && o.geometry.parameters ? o.geometry.parameters.radius : 0;
       if (!(r > 1000)) return;
-      const d = o.getWorldPosition ? o.getWorldPosition(new THREE.Vector3()).distanceTo(p) : 1e18;
-      if (d > 1 && d < bd) { bd = d; best = o.getWorldPosition(new THREE.Vector3()); }
+      const wp = o.getWorldPosition ? o.getWorldPosition(new THREE.Vector3()) : null;
+      if (!wp) return;
+      const d = wp.distanceTo(p);
+      /* biggest angular size, not nearest centre: that is the body actually in
+         frame (Mars can be huge while Earth is still nearer in scene units) */
+      const ang = d > 1 ? r / d : 1e9;
+      if (ang > bd) { bd = ang; best = { pos: wp, r }; }
     });
     return best;
   }
@@ -9984,8 +10675,29 @@ G.cams = (() => {
   const followP = new THREE.Vector3(), followL = new THREE.Vector3(), _t1v = new THREE.Vector3(), _t2v = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   const _t = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
+  const _a1 = new THREE.Vector3(), _a2 = new THREE.Vector3();
   let snapNext = true;
+  let ridePrev = false;
   let inCockpitFrame = false;
+
+  /* lens / framing tables from docs/research/06_cameras.md (P1). FOV is vertical. */
+  const MIN_FRAC = 0.034;                 // vehicle never smaller than ~3.4% of frame height
+  const PHASE_DIST = {                   // chase distance band, in vehicle lengths
+    ascent: [6, 10], hotstage: [3, 4.5], parking: [6, 12], tliCoast: [6, 12],
+    lunarOrbit: [6, 12], burn: [4, 9], moonDescent: [3, 6],
+    heliCruise: [6, 12], marsApproach: [6, 12], marsEntry: [4, 9], marsLanding: [1.2, 3],
+  };
+  function baseFov(ph, pin) {
+    if (mode === 'cockpit') return 82;                          // fisheye forward cockpit
+    if (pin) return 48;                                        // landed hero pose
+    if (mode === 'pad' && G.world.active === 'pad') return 32; // long lens on the ground
+    if (ph === 'hotstage') return 42;
+    if (ph === 'parking' || ph === 'tliCoast' || ph === 'lunarOrbit' ||
+      ph === 'heliCruise' || ph === 'marsApproach' || ph === 'burn') return 38;
+    if (ph === 'moonDescent' || ph === 'marsEntry' || ph === 'marsLanding') return 34;
+    if (ph === 'moonLanded' || ph === 'marsLanded') return 44;
+    return 40;                                                // prelaunch, countdown, ascent, track
+  }
 
   const C = {
     setMode(m) {
@@ -10052,11 +10764,17 @@ G.cams = (() => {
     /* M is mission state: {pos,quat,len,scaleUnits,burn,viewBias,dist, altM, vel} */
     update(dt, M) {
       const cam = G.world.cam;
-      const scale = M.scaleUnits;                       // meters per scene unit
       let L = M.len;                                  // vehicle length in scene units
       const t = performance.now() * 0.001;
+      const ph = G.mission.phase;
       let wantPos = _t, wantLook = _d.clone();
       let dist = L * 3;                                 // chase distance (chase branch refines it)
+      let limbShot = false, rideShip = false;
+      /* lens for this beat; up front because the min-size clamp needs it */
+      let fovW = baseFov(ph, !!M.pin);
+      if (mode !== 'pad' && mode !== 'cockpit' && !M.pin)
+        fovW += Math.min(6, 6 * U.clamp((M.vel || 0) / 6000, 0, 1));
+      const tanH = Math.tan(fovW * Math.PI / 360);
       /* Frame the vehicle that is ACTUALLY RENDERED in the active scene. The mission
          writes pose and meshes together, but after staging the two can land on different
          wrappers — the pose point then drifts tens of km from the mesh on screen and the
@@ -10065,8 +10783,10 @@ G.cams = (() => {
       const live = wr ? ((G.rocket.staged && wr.shipObj && wr.shipObj.visible) ? wr.shipObj : wr.model) : null;
       const posV = live ? live.getWorldPosition(new THREE.Vector3()) : M.pos;
       const quatV = live ? live.getWorldQuaternion(new THREE.Quaternion()) : M.quat;
+      let liveBox = null;
       if (live && G.mission.viewFrame !== 'helio') {   // helio is a schematic frame: its true ship size is sub-pixel
-        const sz = new THREE.Box3().setFromObject(live).getSize(new THREE.Vector3());
+        liveBox = new THREE.Box3().setFromObject(live);
+        const sz = liveBox.getSize(new THREE.Vector3());
         /* longest axis, not height: a horizontal ship is only ~15 m "tall", which put the
            cockpit camera inside its own hull during coast */
         const h = Math.max(sz.x, sz.y, sz.z);
@@ -10076,7 +10796,7 @@ G.cams = (() => {
       if (mode === 'pad' && G.world.active === 'pad') {
         const alt = Math.max(0, M.altM);
         const rise = U.sstep(0, 2600, alt);
-        const padLook = new THREE.Vector3(0, G.rocket.deckY + 45 + rise * alt * 0.9, 0);
+        const padLook = new THREE.Vector3(0, G.pad.deckY + 45 + rise * alt * 0.9, 0);
         /* Mechazilla catch cut: the booster starts ~300 m up, outside this wide
            shot. At ground-level alt (the cut reports 0) tilt the look after it,
            smoothly, so the descent is on screen from the start. */
@@ -10084,43 +10804,103 @@ G.cams = (() => {
           const k = U.sstep(100, 180, M.pos.y);
           padLook.y = U.lerp(padLook.y, M.pos.y, k);
         }
-        if (G.world.active !== 'pad') padLook.set(0, (G.rocket.deckY + 45 + rise * alt * 0.9) / 1000, 0);   // space scene is km-scaled
+        if (G.world.active !== 'pad') padLook.set(0, (G.pad.deckY + 45 + rise * alt * 0.9) / 1000, 0);   // space scene is km-scaled
         wantLook = padLook;
-        wantPos = new THREE.Vector3(118 + rise * 26, 26 + rise * 40, 148);
+        /* 330 m out: the 32° lens frames the stack at ~2/3 height with a low horizon */
+        wantPos = new THREE.Vector3(207 + rise * 26, 26 + rise * 40, 259);
+        if (G.mission.present === 'catch') {
+          /* the catch cut renders the booster in the pad scene, not the ship: aim at it */
+          const bw = G.rocket.wrappers.pad;
+          if (bw) padLook.copy(bw.root.getWorldPosition(new THREE.Vector3()));
+        }
         if (G.world.active !== 'pad') wantPos.divideScalar(1000);
         wantPos.x += Math.sin(t * 0.05) * 3 * (G.world.active !== 'pad' ? 0.001 : 1);
       } else if (mode === 'cockpit') {
         const fwd = new THREE.Vector3(0, 1, 0).applyQuaternion(quatV);
-        const rgt = new THREE.Vector3(1, 0, 0).applyQuaternion(quatV);
-        /* over-the-nose cockpit frame: eye outside the nose cone, nose riding the lower frame */
-        const camOff = fwd.clone().multiplyScalar(L * 1.35).add(rgt.clone().multiplyScalar(L * 0.16)).add(new THREE.Vector3(0, L * 0.05, 0));
-        wantPos = posV.clone().add(camOff);
-        wantLook = posV.clone().add(fwd.clone().multiplyScalar(L * 0.55));
+        /* dorsal = away from the heat-shield belly: the true body-roll reference */
+        const dorsal = G.rocket.bellyAxis.clone().negate().applyQuaternion(quatV).normalize();
+        /* forward cockpit matching the window overlay: eye just under the nose tip,
+           looking out along the nose (the old camera sat outside the nose looking back) */
+        let eye;
+        if (liveBox) {
+          const c = liveBox.getCenter(new THREE.Vector3());
+          const h = liveBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+          const supp = Math.abs(fwd.x) * h.x + Math.abs(fwd.y) * h.y + Math.abs(fwd.z) * h.z;
+          eye = c.addScaledVector(fwd, supp - L * 0.04).addScaledVector(dorsal, L * 0.03);
+        } else {
+          eye = posV.clone().addScaledVector(fwd, L * 0.44).addScaledVector(dorsal, L * 0.03);
+        }
+        wantPos = eye;
+        wantLook = eye.clone().addScaledVector(fwd, L * 8).addScaledVector(dorsal, -L * 0.35);
       } else {  // chase / track / surface
         const hint = G.mission.viewHint || {};
         const vFac = U.clamp((M.vel || 0) / 7500, 0, 1);
         dist = U.clamp(L * 2.15 + (M.vel || 0) * 0.006 * L * 0.012 + L * 0.8, L * 1.15, L * 14);
         if (G.world.active === 'space' && G.mission.viewFrame === 'geo' && G.mission.warp >= 3600) dist = 8000;   // fast coast: frame planet + arc + marker
         if (hint.dist) dist *= hint.dist;
+        /* phase lens distances; the mission hint still owns local close-ups */
+        const band = PHASE_DIST[ph];
+        if (band && !M.pin && (G.world.active === 'space' || ph === 'ascent' || ph === 'hotstage'))
+          dist = U.clamp(dist, L * band[0], L * band[1]);
+        /* never let the vehicle shrink to nothing (the raw warp distance hit 0 px) */
+        dist = Math.min(dist, L / (2 * tanH * MIN_FRAC));
         dist *= zoom;
         let azBase = M.downAz || 0;
         if (hint.burn) azBase += 0.9;                   // see the engines
-        const planetAnchor = hint.viewBias === 'planet' ? nearestBody(posV) : null;
+        const planetAnchor = (hint.viewBias === 'planet' && G.mission.viewFrame !== 'helio' &&
+          !M.pin && !(mode === 'surface' && M.groundCam)) ? primaryBody(posV) : null;
         const elBase = (hint.burn ? 0.10 : 0.16) + 0.10 * vFac;
         const az = azBase + yawOff + (hint.burn ? 0 : Math.sin(t * 0.07) * 0.05);
         const el = U.clamp(elBase + pitchOff, -0.45, 1.3);
-        const tgt = posV.clone().add(new THREE.Vector3(0, L * 0.55, 0).applyQuaternion(quatV));
+        const lead = L * (ph === 'ascent' ? 0.70 : 0.55);   // nose lead keeps the climb in the upper frame
+        const tgt = posV.clone().add(new THREE.Vector3(0, lead, 0).applyQuaternion(quatV));
         wantPos = tgt.clone().add(new THREE.Vector3(
           Math.cos(el) * Math.sin(az) * dist,
           Math.sin(el) * dist + L * 0.18,
           Math.cos(el) * Math.cos(az) * dist));
         wantLook = tgt;
         if (planetAnchor) {
-          /* hero framing for orbit/coast beats: primary behind the ship from the camera */
-          const out = posV.clone().sub(planetAnchor).normalize();
-          const d = U.clamp(Math.min(dist * 0.9, posV.distanceTo(planetAnchor) * 0.45), L * 1.2, 4000);
-          wantPos = posV.clone().add(out.multiplyScalar(d));
-          wantLook = posV.clone();
+          /* keep the primary in frame without letting it swallow the ship: a small
+             disc sits behind the vehicle, a large close one becomes a limb shot */
+          const out = posV.clone().sub(planetAnchor.pos);
+          const shipToPlanet = Math.max(out.length(), planetAnchor.r + L * 0.5);
+          out.normalize();
+          const angR = Math.asin(U.clamp(planetAnchor.r / shipToPlanet, 0, 1));
+          /* the limb is only framable while it is within ~half a 62° lens of the
+             tangent: below that the planet is a disc/backdrop behind the ship */
+          if (angR < 1.05) {
+            /* disc fits behind the ship (or the limb is too far off-axis to frame):
+               put the primary behind the vehicle at an explicit subject size */
+            if (angR > 0.30) fovW = Math.max(fovW, 62);
+            const radTan = Math.tan(fovW * Math.PI / 360);
+            const d = U.clamp(Math.min(dist * 0.9, L / (2 * radTan * 0.15)), L * 1.5, L * 26);
+            wantPos = posV.clone().addScaledVector(out, d);
+            wantLook = posV.clone();
+          } else {
+            /* tangential: ride the tangent plane at the ship's radius. A radial
+               camera sits inside the limb distance and the planet fills everything. */
+            fovW = Math.max(fovW, 62);                       // the limb only reads wide
+            const limbTan = Math.tan(fovW * Math.PI / 360);
+            const d = U.clamp(L / (2 * limbTan * 0.20), L * 1.5, L * 6);   // ship ~20% of height
+            const side = new THREE.Vector3().crossVectors(out, up);
+            if (side.lengthSq() < 1e-8) side.crossVectors(out, new THREE.Vector3(0, 1, 0).applyQuaternion(quatV));
+            if (side.lengthSq() < 1e-8) side.crossVectors(out, Math.abs(out.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1));
+            wantPos = posV.clone().addScaledVector(side.normalize(), d);
+            /* Pitch so the limb crosses low in frame and the ship clears its band.
+               With the view vθ = angV - pitch from the nadir, the limb sits at
+               θH - angV + pitch; solve it to -0.36 NDC. */
+            const toShip = posV.clone().sub(wantPos).normalize();
+            const toPlanet = planetAnchor.pos.clone().sub(wantPos).normalize();
+            const camToPlanet = wantPos.distanceTo(planetAnchor.pos);
+            const angV = Math.acos(U.clamp(toShip.dot(toPlanet), -1, 1));
+            const thetaH = Math.asin(U.clamp(planetAnchor.r / Math.max(camToPlanet, planetAnchor.r), -1, 1));
+            let pitch = angV - thetaH - Math.atan(0.36 * limbTan);
+            pitch = U.clamp(pitch, -0.10, Math.atan(0.32 * limbTan));
+            const axis = new THREE.Vector3().crossVectors(toShip, toPlanet);
+            if (Math.abs(pitch) > 0.002 && axis.lengthSq() > 1e-10) toShip.applyAxisAngle(axis.normalize(), pitch);
+            wantLook = wantPos.clone().addScaledVector(toShip, d);
+            limbShot = true;
+          }
         }
         if (G.mission.viewFrame === 'helio') {
           /* schematic cruise: shoot sunward past the ship so the sun glow is the backdrop
@@ -10134,15 +10914,44 @@ G.cams = (() => {
           wantLook = (M.pinLook || posV).clone();
         }
         if (mode === 'surface' && M.groundCam && !M.pin) {
-          wantPos = M.groundCam.clone();      // absolute ground position
-          wantLook = posV.clone();
+          const gcam = M.groundCam;
+          /* height of the vehicle's BOTTOM above the ground (posV is the hull centre) */
+          const hAbove = Math.max(0, (liveBox ? liveBox.min.y : posV.y - L * 0.5) - gcam.y);
+          if (hAbove > L * 1.5) {
+            /* the fixed ground camera is hundreds of metres below the ship for most
+               of the powered descent: ride with the ship so it is not a dot, and sit
+               slightly low so the terrain horizon falls under it instead of a black
+               frame. The ground camera returns for the final metres + dust. */
+            const side = new THREE.Vector3().crossVectors(up, new THREE.Vector3(0, 1, 0).applyQuaternion(quatV));
+            if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
+            fovW = Math.max(fovW, 58);           // wide enough to hold ship + terrain
+            const rideTan = Math.tan(fovW * Math.PI / 360);
+            const d = L / (2 * rideTan * 0.18);
+            wantPos = posV.clone().addScaledVector(side.normalize(), d).addScaledVector(up, d * 0.55);
+            wantLook = posV.clone();
+            rideShip = true;
+            if (!ridePrev) snapNext = true;      // re-anchor when leaving the ground camera
+          } else {
+            wantPos = gcam.clone();            // absolute ground position
+            wantLook = posV.clone();
+          }
         }
       }
+      ridePrev = rideShip;
 
-      /* cockpit look keeps vehicle roll */
+      /* cockpit rolls with the hull's dorsal axis; every external view stays level */
       let upv = up;
-      if (mode === 'cockpit') {
-        upv = new THREE.Vector3(0, 0, 1).applyQuaternion(quatV).negate().add(new THREE.Vector3(0, 1, 0)).normalize();
+      if (mode === 'cockpit') upv = G.rocket.bellyAxis.clone().negate().applyQuaternion(quatV).normalize();
+
+      /* webcast grammar: subject a little below centre leaves headroom above it */
+      if (!M.pin && mode !== 'cockpit' && mode !== 'pad' && !limbShot && !rideShip) {
+        const vd = _a1.copy(wantLook).sub(wantPos);
+        const dd0 = vd.length();
+        if (dd0 > 1e-6) {
+          vd.divideScalar(dd0);
+          _a2.copy(upv).addScaledVector(vd, -upv.dot(vd));
+          if (_a2.lengthSq() > 1e-8) wantLook.addScaledVector(_a2.normalize(), 0.20 * dd0 * tanH);
+        }
       }
 
       /* follow filter runs on SIMULATED time — at warp the vehicle advances warp× per
@@ -10154,7 +10963,7 @@ G.cams = (() => {
       /* Follow the vehicle RIGIDLY and smooth only the offset: filtering the absolute
          position leaves a steady-state lag of v/rate, so a fast vehicle slides out of
          frame at low warp. Absolute smoothing is kept for pad / ground / pinned shots. */
-      const absCam = mode === 'pad' || !!M.pin || (mode === 'surface' && !!M.groundCam);
+      const absCam = mode === 'pad' || !!M.pin || (mode === 'surface' && !!M.groundCam && !rideShip);
       if (absCam) {
         const lag = camPos.distanceTo(wantPos);
         if (lag > dist * 5) k = Math.max(k, Math.min(1, dtf * 26 * Math.min(4, lag / (dist * 5))));
@@ -10167,35 +10976,44 @@ G.cams = (() => {
         camLook.copy(posV).add(followL);
       }
 
-      /* shake */
-      trauma = Math.max(0, trauma - dt * 0.75);
-      const s = trauma * trauma * (REDUCED ? 0.15 : 1);
-      const unit = scale === 1 ? 0.34 : 0.00016 * dist;
-      const sx = Math.sin(t * 37.1) * 0.6 + Math.sin(t * 61.7) * 0.4;
-      const sy = Math.sin(t * 44.3) * 0.6 + Math.sin(t * 53.9) * 0.4;
-      const sz = Math.sin(t * 29.7) * 0.5 + Math.sin(t * 71.3) * 0.3;
-      /* engine rumble micro-shake while thrusting in cockpit */
-      let rumble = 0;
-      if (mode === 'cockpit' && G.mission.burningNow) rumble = 0.06 * (scale === 1 ? 1 : 0.0006 * dist * 4) * (REDUCED ? 0.2 : 1);
-      cam.position.copy(camPos);
-      if (unit > 0) {
-        cam.position.x += (sx * s * unit) + Math.sin(t * 83) * rumble * 0.5;
-        cam.position.y += (sy * s * unit) + Math.sin(t * 76) * rumble;
-        cam.position.z += (sz * s * unit);
-      }
-      cam.up.copy(upv);
-      cam.lookAt(camLook);
-      if (s > 0) cam.rotateZ(sz * 0.011 * s + Math.sin(t * 57) * rumble * 0.4);
+      /* the trajectory marker is a planet-scale sprite (600 km wide): at ship-scale
+         range it would drown the frame, so hide it once the camera is close */
+      const mk = G.mission.marker;
+      if (mk && mk.visible && G.world.active === 'space' && camPos.distanceTo(posV) < 100) mk.visible = false;
 
-      /* fov dynamics: speed sensation */
-      const fovW = mode === 'cockpit' ? 68 : 52 + U.clamp((M.vel || 0) / 6000, 0, 1) * 16;
+      /* fov eases toward the beat's lens (speed boost already folded into fovW) */
       if (Math.abs(cam.fov - fovW) > 0.05) {
         cam.fov += (fovW - cam.fov) * Math.min(1, dt * 0.8);
         cam.updateProjectionMatrix();
       }
+
+      /* shake: impulse (trauma) plus a continuous aerodynamic/throttle floor, applied
+         in NDC so a 3-4 px jitter stays 3-4 px at any zoom or scene scale */
+      trauma = Math.max(0, trauma - dt * 0.75);
+      const qn = U.clamp((G.mission.T.q || 0) / 35, 0, 1);
+      const thrusting = G.mission.burningNow ? 1 : 0;
+      const landing = thrusting && /Descent|Landing|Entry/i.test(ph) ? 1 : 0;
+      const floor = 0.35 * qn + 0.25 * thrusting + 0.15 * landing;
+      let amp = Math.max(trauma * trauma * 0.022, floor * 0.016) + landing * 0.004;
+      if (mode === 'cockpit') amp *= 1.5;
+      else if (mode === 'pad') amp *= 0.5;
+      if (REDUCED) amp *= 0.15;
+      /* four incommensurate sines per axis: broadband rattle instead of one 5 Hz wobble */
+      const sx = Math.sin(t * 23.7) * 0.45 + Math.sin(t * 37.1) * 0.30 + Math.sin(t * 61.7) * 0.20 + Math.sin(t * 97.3) * 0.12;
+      const sy = Math.sin(t * 29.3) * 0.45 + Math.sin(t * 44.3) * 0.30 + Math.sin(t * 71.9) * 0.20 + Math.sin(t * 107.1) * 0.12;
+      const sz = Math.sin(t * 19.7) * 0.50 + Math.sin(t * 53.9) * 0.30 + Math.sin(t * 83.3) * 0.20 + Math.sin(t * 127.7) * 0.12;
+      const dd = Math.max(1e-6, camPos.distanceTo(camLook));
+      cam.position.copy(camPos);
+      cam.up.copy(upv);
+      cam.lookAt(camLook);
+      if (amp > 1e-5) {
+        const ndc = dd * Math.tan(cam.fov * Math.PI / 360);
+        cam.translateX(sx * amp * ndc);
+        cam.translateY(sy * amp * ndc);
+        cam.rotateZ(sz * amp * 0.7);
+      }
       /* dynamic near plane so huge far (millions of km) coexists with close chase */
-      const dd = camPos.distanceTo(camLook);
-      const nearW = U.clamp(dd * 0.012, 0.0015, 80);
+      const nearW = U.clamp(dd * (mode === 'cockpit' ? 0.004 : 0.012), 0.0015, 80);
       if (Math.abs(cam.near - nearW) / cam.near > 0.08) {
         cam.near = nearW; cam.updateProjectionMatrix();
       }
@@ -11500,6 +12318,7 @@ G.hud = (() => {
   const U = G.util, cfg = G.cfg, M = () => G.mission;
   const $ = id => document.getElementById(id);
   let route = 'moon', lastLogSeq = 0, capKey = '', warpBtns = [], viewBtns = [], helpOpener = null;
+  let lastWarpIdx = -1, logPinned = true, lastLogAt = 0;
   const fmtW = w => w >= 1e6 ? (w / 1e6) + 'M' : w >= 1000 ? (w / 1000) + 'K' : '' + w;
   const H = { get route() { return route; } };
 
@@ -11663,18 +12482,29 @@ G.hud = (() => {
       $('sitclock').textContent = t ? 'STARBASE LOCAL ' + t + ' CT' : 'STARBASE';
     }, 1000);
     /* build warp UI defaults */
-    $('met').textContent = 'T+00:00:00';
-    /* on narrow screens the telemetry panel is anchored below the MET panel; keep it
-       there when the MET panel grows (UTC wraps, phase names change) */
+    $('met').innerHTML = '<small class="pfx">T+</small>00:00:00';
+    /* on narrow screens the telemetry panel is anchored below the top panels;
+       keep it there when either grows (UTC wraps, phase names change, log grows) */
     const stackPanels = () => {
-      const tl = $('p-tl'), bl = $('p-bl');
+      const tl = $('p-tl'), bl = $('p-bl'), pr = $('p-right');
       if (!tl || !bl) return;
-      if (window.innerWidth <= 900) bl.style.top = Math.ceil(tl.getBoundingClientRect().bottom + 10) + 'px';
-      else bl.style.top = '';
+      if (window.innerWidth <= 900) {
+        const top = Math.max(tl.getBoundingClientRect().bottom, pr ? pr.getBoundingClientRect().bottom : 0);
+        bl.style.top = Math.ceil(top + 10) + 'px';
+      } else bl.style.top = '';
     };
     stackPanels();
     window.addEventListener('resize', stackPanels);
-    if (window.ResizeObserver) new ResizeObserver(stackPanels).observe($('p-tl'));
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(stackPanels);
+      ro.observe($('p-tl'));
+      ro.observe($('p-right'));
+    }
+    /* the event log only follows new entries while the reader is at the bottom */
+    $('log').addEventListener('scroll', () => {
+      const el = $('log');
+      logPinned = el.scrollTop + el.clientHeight >= el.scrollHeight - 12;
+    });
     initAutoHide();
   };
 
@@ -11689,13 +12519,25 @@ G.hud = (() => {
     uiHidden = h;
     document.body.classList.toggle('ui-hidden', h);
   }
+  /* never hide while something live is happening: the count, blackout, the
+     landing burn, a fresh event or a caption still on screen */
+  function keepVisible(mm) {
+    if (!mm.running || mm.paused || mm.finished) return true;
+    if (mm.met < 5 || mm.phase === 'countdown') return true;
+    if (mm.blackout || mm.phase === 'moonDescent' || mm.phase === 'marsLanding') return true;
+    const now = performance.now();
+    if (now - lastLogAt < 6000) return true;
+    const caps = mm.captions || [];
+    if (caps.length && now - caps[caps.length - 1].t < 6000) return true;
+    return false;
+  }
   function scheduleHide() {
     clearTimeout(uiTimer);
     const m = M();
     if (!m.running || m.paused || m.finished) return;
     const tick = () => {
       const mm = M();
-      if (mm.running && !mm.paused && !mm.finished && mm.met < 5) { uiTimer = setTimeout(tick, 1000); return; }  // keep HUD through the count
+      if (keepVisible(mm)) { uiTimer = setTimeout(tick, 1000); return; }
       setUIHidden(true);
     };
     uiTimer = setTimeout(tick, HIDE_MS);
@@ -11721,48 +12563,61 @@ G.hud = (() => {
     document.addEventListener('keydown', () => { if (M().running) H.showUI(); });
   }
 
+  const setVal = (id, v, unit) => {
+    $(id).innerHTML = v + (unit ? '<i class="u">' + unit + '</i>' : '');
+  };
   H.update = function () {
     const m = M(), T = m.T, met = m.met;
-    /* clocks */
-    $('met').innerHTML = 'T' + (met < 0 ? '−' : '+') + U.fmtTime(Math.abs(met));
-    const utc = new Date(G.launchRealTime + met * 1000).toUTCString().slice(17, 25);
-    $('utc').textContent = 'UTC ' + utc + ' · ' + new Date(G.launchRealTime + met * 1000).toUTCString().slice(5, 12).toUpperCase();
+    /* clocks: #met and #countdown render the same floored value, so they can never
+       disagree by one second (T−09 next to T−00:00:08) */
+    const clock = U.fmtTime(Math.abs(met));
+    $('met').innerHTML = '<small class="pfx">T' + (met < 0 ? '−' : '+') + '</small>' + clock;
+    const utcDate = new Date(G.launchRealTime + met * 1000).toUTCString();
+    $('utc').innerHTML = '<i class="u">UTC</i> ' + utcDate.slice(17, 25) + ' · ' + utcDate.slice(5, 12).toUpperCase();
     const [pi, pN] = phaseIndex();
     const label = (PHASE_META[m.route].find(p => p[0] === m.phase) || ['', m.phase.toUpperCase()])[1];
     $('phase').textContent = label;
     $('warp-ind').textContent = (m.paused ? '⏸ PAUSED · ' : '') + 'TIME ×' + fmtW(m.warp) +
       (m.warp < m.warpCap() ? '' : '') + ' · CAP ×' + fmtW(m.warpCap());
-    /* telemetry */
-    $('t-alt').textContent = T.alt >= 1000 ? (T.alt / 1000).toFixed(T.alt > 100000 ? 0 : 1) + ' km' : Math.round(T.alt) + ' m';
-    $('t-vel').textContent = T.vel >= 1000 ? (T.vel / 1000).toFixed(2) + ' km/s' : Math.round(T.vel) + ' m/s';
-    $('t-vvel').textContent = (T.vvel > 0 ? '+' : '') + Math.round(T.vvel) + ' m/s';
-    $('t-dr').textContent = (Math.abs(T.dr) / 1000).toFixed(0) + ' km';
-    $('t-acc').textContent = T.accel.toFixed(2) + ' g';
-    $('t-q').textContent = T.q.toFixed(T.q > 10 ? 0 : 2) + ' kPa';
+    /* telemetry: one fixed unit + decimal count per gauge so digits never reflow */
+    setVal('t-alt', (T.alt / 1000).toFixed(1), 'km');
+    setVal('t-vel', (T.vel / 1000).toFixed(2), 'km/s');
+    setVal('t-vvel', (T.vvel > 0 ? '+' : '') + Math.round(T.vvel), 'm/s');
+    setVal('t-dr', Math.round(Math.abs(T.dr) / 1000), 'km');
+    setVal('t-acc', T.accel.toFixed(2), 'g');
+    setVal('t-q', T.q.toFixed(2), 'kPa');
     $('t-q').className = T.q > 28 ? 'warn' : '';
-    $('t-mass').textContent = Math.round(T.mass) + ' t';
-    $('t-prop').textContent = Math.round((T.prop ?? 1) * 100) + '%';
+    setVal('t-mass', Math.round(T.mass), 't');
+    setVal('t-prop', Math.round((T.prop ?? 1) * 100), '%');
     $('propbar').style.width = ((T.prop ?? 1) * 100) + '%';
-    $('t-dv').textContent = (T.dv / 1000).toFixed(2) + ' km/s';
-    $('t-range').textContent = T.targetRange > 0 ? (T.targetRange / 1000).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' km' : '—';
-    $('t-eta').textContent = T.eta > 0 ? U.fmtTime(T.eta) : '—';
-    $('t-orb').textContent = T.orbits;
-    $('t-a').textContent = T.a > 0 ? (T.a / 1000).toFixed(0) + ' km' : '—';
-    $('t-e').textContent = T.a > 0 ? T.e.toFixed(4) : '—';
-    $('t-c3').textContent = T.a > 0 && isFinite(T.c3) ? T.c3.toFixed(1) : '—';
-    /* warp buttons state */
+    setVal('t-dv', (T.dv / 1000).toFixed(2), 'km/s');
+    setVal('t-range', T.targetRange > 0 ? (T.targetRange / 1000).toLocaleString('en-US', { maximumFractionDigits: 0 }) : '—',
+      T.targetRange > 0 ? 'km' : '');
+    setVal('t-eta', T.eta > 0 ? U.fmtTime(T.eta) : '—');
+    setVal('t-orb', T.orbits);
+    setVal('t-a', T.a > 0 ? (T.a / 1000).toFixed(0) : '—', T.a > 0 ? 'km' : '');
+    setVal('t-e', T.a > 0 ? T.e.toFixed(4) : '—');
+    setVal('t-c3', T.a > 0 && isFinite(T.c3) ? T.c3.toFixed(1) : '—');
+    /* warp buttons state; keep the active one scrolled into view on phones */
     const cap = m.warpCap();
     warpBtns.forEach((b, i) => {
       b.classList.toggle('lim', cfg.WARP[i] > cap);
       b.classList.toggle('on', i === m.warpIdx);
     });
+    if (m.warpIdx !== lastWarpIdx) {
+      lastWarpIdx = m.warpIdx;
+      const wb = warpBtns[m.warpIdx];
+      if (wb && wb.scrollIntoView) { try { wb.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { } }
+    }
     /* countdown big */
     const cd = $('countdown');
     if (m.phase === 'countdown' && met < 0) {
-      cd.style.display = 'block'; cd.textContent = 'T−' + String(Math.ceil(-met)).padStart(2, '0');
+      cd.style.display = 'block';
+      cd.innerHTML = '<span class="pfx">T−</span>' + clock;
     } else if (m.phase === 'ascent' && met < 8) {
       cd.style.display = 'block'; cd.textContent = 'LIFTOFF';
     } else cd.style.display = 'none';
+    const cdLiftoff = cd.style.display === 'block' && cd.textContent.indexOf('LIFTOFF') === 0;
     $('blackout').style.display = m.blackout ? 'block' : 'none';
     /* log: track a monotonic sequence number, not the array length - the mission
        log is capped at 240 entries and shifts old ones out, so the length stops
@@ -11771,21 +12626,27 @@ G.hud = (() => {
       const el = $('log');
       const news = m.log.filter(e => (e.seq || 0) > lastLogSeq);
       lastLogSeq = m.logSeq || m.log.length;
-      for (const e of news) {
-        const d = document.createElement('div');
-        const cls = /BLACKOUT|ABORT|CUTOFF|MECO|LOST/.test(e.text) ? ' warn'
-          : /BURN|IGNITION|INJECTION|INSERTION|TOUCHDOWN|CAUGHT|STAGING/.test(e.text) ? ' burn' : '';
-        d.className = 'en new' + cls;
-        d.innerHTML = '<b>T' + (e.t < 0 ? '−' : '+') + U.fmtTime(Math.abs(e.t)).replace(/^(\d+d )?/, s => s) + '</b> · ' + e.text;
-        el.appendChild(d);
+      if (news.length) {
+        lastLogAt = performance.now();
+        el.querySelectorAll('.en.cur').forEach(n => n.classList.remove('cur'));
+        for (const e of news) {
+          const d = document.createElement('div');
+          const cls = /BLACKOUT|ABORT|CUTOFF|MECO|LOST/.test(e.text) ? ' warn'
+            : /BURN|IGNITION|INJECTION|INSERTION|TOUCHDOWN|CAUGHT|STAGING/.test(e.text) ? ' burn' : '';
+          d.className = 'en new' + cls;
+          d.innerHTML = '<b>T' + (e.t < 0 ? '−' : '+') + U.fmtTime(Math.abs(e.t)) + '</b> · ' + e.text;
+          el.appendChild(d);
+        }
+        el.lastElementChild.classList.add('cur');
+        if (logPinned) el.scrollTop = el.scrollHeight;
       }
-      el.scrollTop = el.scrollHeight;
     }
-    /* captions */
-    const key = m.captions.map(c => c.text).join('|');
+    /* captions: newest two only, and never a LIFTOFF caption next to the LIFTOFF clock */
+    const caps = m.captions.slice(-2).filter(c => !(cdLiftoff && /^LIFTOFF/.test(c.text)));
+    const key = (cdLiftoff ? 'L|' : '') + caps.map(c => c.text).join('|');
     if (key !== capKey) {
       capKey = key;
-      $('captions').innerHTML = m.captions.map(c =>
+      $('captions').innerHTML = caps.map(c =>
         '<div class="cap' + (/BLACKOUT|ABORT|MECO|CUTOFF/.test(c.text) ? ' red' : '') + '">' + c.text + '</div>').join('');
     }
     /* progress */
@@ -11834,7 +12695,7 @@ G.hud = (() => {
       const scale = 64 / 384400;
       x.strokeStyle = 'rgba(56,189,248,.3)';
       x.beginPath(); x.arc(cx, cy, 384400 * scale, 0, 7); x.stroke();
-      dot(cx, cy, 7, '#2f7fd4'); x.fillStyle = '#9fc6f2'; x.font = '8px monospace'; x.fillText('EARTH', cx - 12, cy + 16);
+      dot(cx, cy, 7, '#2f7fd4'); x.fillStyle = '#cfd8e3'; x.font = '10px ui-monospace, Menlo, monospace'; x.fillText('EARTH', cx - 14, cy + 18);
       const mp = G.moonPos(new Date(G.launchRealTime + t * 1000));
       const mx = cx + mp.x / 1000 * scale, my = cy - mp.y / 1000 * scale;
       dot(mx, my, 3.4, '#cfd4da'); x.fillText('MOON', mx + 5, my - 4);
@@ -11911,7 +12772,7 @@ G.hud = (() => {
       x.beginPath(); x.moveTo(sx, sy); x.lineTo(cx + Math.cos(a) * rr, cy + 8 + Math.sin(a) * rr); x.stroke();
       x.setLineDash([]);
       dot(sx, sy, 2.6, '#ffcc44');
-      x.fillStyle = '#e0a484'; x.font = '9px monospace';
+      x.fillStyle = '#d8b49e'; x.font = '10px ui-monospace, Menlo, monospace';
       x.fillText('RANGE ' + (altKm >= 1000 ? (altKm / 1000).toFixed(0) + 'k km' : altKm.toFixed(0) + ' km'), 8, 12);
       x.fillText('ARCADIA PLANITIA', 8, Hh - 8);
     } else {
@@ -11921,9 +12782,9 @@ G.hud = (() => {
       x.beginPath(); x.moveTo(30, 8); x.lineTo(30, 140); x.stroke();
       const y = 140 - U.clamp(Math.log10(Math.max(1, alt)) / 5.2, 0, 1) * 132;
       dot(30, y, 3, '#ffcc44');
-      x.fillStyle = '#9fc6f2'; x.font = '10px monospace';
+      x.fillStyle = '#cfd8e3'; x.font = '10px ui-monospace, Menlo, monospace';
       x.fillText('ALT ' + (alt > 1000 ? (alt / 1000).toFixed(0) + ' km' : Math.round(alt) + ' m'), 42, y + 3);
-      x.fillStyle = '#888'; x.fillText(m.route === 'mars' ? 'ARCADIA PLANITIA' : 'SHACKLETON RIM', 42, 134);
+      x.fillStyle = '#9aa3ad'; x.fillText(m.route === 'mars' ? 'ARCADIA PLANITIA' : 'SHACKLETON RIM', 42, 134);
     }
   }
 
