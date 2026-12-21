@@ -424,7 +424,7 @@
         <h2>EARTH <em>→</em> MARS</h2>
         <p>SITE <b>ARCADIA PLANITIA 47°N</b><br>
            TRANSIT <b>Hohmann / direct from TODAY's real planetary geometry</b><br>
-           TMI Δv <b>3.65 km/s</b> · ENTRY <b>6.1 km/s @ 130 km</b><br>
+           TMI Δv <b id="mars-tmi">3.65 km/s</b> · ENTRY <b id="mars-entry">6.1 km/s @ 130 km</b><br>
           <b>MONTHS</b> WALL-CLOCK · WARP ×1M</p>
       </div>
     </div>
@@ -6270,16 +6270,25 @@ G.cfg = {
   TIGN: 0, TLIFT: 2, TMAXQ: 62, TMECO: 157, TSTAGE: 159,
   TBOOSTBACK: 169, TBOOSTBACK_END: 218, TINTERSTAGE: 220,
   TFLIPOK: 250, TLDBURN: 380, TLCATCH: 398,
-  TSECO: 538, TENTRY_MARS: 0, EDL_MARS: 420,
+  TSECO: 538,
   // stack (Block 2 / F11 config)
   STACK_M: 5.05e6, SH_M0: 3.55e6, SH_DRY: 0.30e6,
   SH_THRUST: 33 * 2.35e6, SH_BURN: 155.0, SH_ISP: 350,
   SH_THRUST_LDB: 10 * 2.35e6 * 0.55,
-  SHIP_M0: 1.50e6, SHIP_DRY: 0.50e6,
+  SHIP_M0: 1.50e6, SHIP_DRY: 0.10e6, // 100 t dry (SpaceX/Nature 2025); 1.4 kt propellant in this stack model
   SHIP_THRUST: 1.44e7, SHIP_BURN: 379.0, SHIP_ISP: 370,
   DRAG_CD: 1.6, DRAG_A: 64.0,
-  TLI_DV: 3100, TMI_DV: 3650, LOI_DV: 850,
+  TLI_DV: 3100, LOI_DV: 850,
   COAST_MOON_T: 4.05 * 86400,
+  /* Mars EDL (NASA Mars Fact Sheet 2025; Starship Mars-plan figures):
+     surface density 0.016-0.020 kg/m3, scale height 11.0-11.1 km;
+     belly-first area ~450 m2 of the ~520 m2 side-on, Cd ~1.2, CL ~0.5;
+     60 t landing reserve gives the ~160 t entry mass the 2025 plan quotes (>= 200 t
+     full-up; 100 t dry + reserves). */
+  MARS_RHO0: 0.020, MARS_H: 11100,
+  MARS_ENTRY_CDA: 540, MARS_ENTRY_CL: 225,
+  MARS_ENTRY_PROP: 60000,
+  MARS_ENTRY_ALT: 130000,
   // n-body-free planet rates
   J2000: Date.UTC(2000, 0, 1, 12),
   /* real J2000 osculating elements (ecliptic frame, linear mean rates):
@@ -7258,6 +7267,7 @@ G.world = (() => {
   let cloudMesh, earthGroup, moonMesh, marsMesh, spaceSunSprite, spaceSunDisc, spaceLights;
   let sky, padLights = {}, starPts = {};
   const _mq = new THREE.Quaternion(), _myUp = new THREE.Vector3(0, 1, 0);
+  const _pm = new THREE.Vector3(), _qInv = new THREE.Quaternion();
 
   const W = {
     get cam() { return cam; },
@@ -7901,6 +7911,18 @@ G.world = (() => {
       new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.4465, 0.8930, 0.0556).normalize());
     marsMesh.quaternion.copy(marsMesh.userData.qTilt);
     s.add(marsMesh);
+    /* Mars's moons: real mean radii, orbit radii and periods (NASA Mars Fact
+       Sheet). Phobos 11.1 km mean at 9,378 km, 7 h 39 m; Deimos 6.2 km at
+       23,459 km, 30 h 18 m. The epoch phase is arbitrary (no moons ephemeris in
+       this game); size and motion are real, and they orbit in the equator plane. */
+    const moonRock = (name, rad, a, per, col, phase) => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(rad, 20, 14),
+        new THREE.MeshPhongMaterial({ color: col, shininess: 2, specular: 0x111111 }));
+      mesh.name = name; mesh.userData = { a, per, phase };
+      s.add(mesh); return mesh;
+    };
+    W._phobos = moonRock('phobos', 11.1, 9378, 27554, 0x7a736c, 0.7);    // P = 0.31891 d
+    W._deimos = moonRock('deimos', 6.2, 23459, 109075, 0x8a8178, 2.1);   // P = 1.26244 d
     return s;
   }
   function fallbackClouds() {
@@ -8284,7 +8306,9 @@ G.world = (() => {
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     sunSprite.position.copy(sd).multiplyScalar(24000);
-    sunSprite.scale.setScalar(kind === 'moon' ? 222 : 150);
+    /* disc at the real angular size: 0.53 deg from the Moon, 0.350 deg from Mars
+       (2 atan(696000 km / 1.5237 AU)); 24 units at 24 km = one degree */
+    sunSprite.scale.setScalar(kind === 'moon' ? 222 : 146.6);
     sunSprite.material.color.setRGB(kind === 'moon' ? 4 : 2, kind === 'moon' ? 4 : 1.9, kind === 'moon' ? 3.8 : 1.7);
     s.add(sunSprite);
     if (kind === 'mars') s.userData.sunSprite = sunSprite;
@@ -8430,8 +8454,31 @@ G.world = (() => {
       if (moon) moon.scale.setScalar(1);
       if (mars) {
         mars.position.set(0, 0, 0); mars.scale.setScalar(1);
-        /* real axis + sidereal spin (Mars day 24h37m) */
-        mars.quaternion.copy(mars.userData.qTilt).multiply(_mq.setFromAxisAngle(_myUp, -metSec * 7.088e-5));
+        /* real IAU rotation: W = 176.630 deg + 350.89198226 deg/day measured from
+           the J2000 prime meridian (Mars sidereal day 24h37m22.7s). The texture's
+           zero longitude sits at local +X, so the spin is solved from the IAU
+           prime-meridian direction rather than guessed. Prograde, like Earth. */
+        const eps = G.util.deg(23.4392911);
+        const W = G.util.deg(176.630 + 350.89198226 * G.daysSinceJ2000(date));
+        const ra0 = G.util.deg(317.68143), dec0 = G.util.deg(52.88650);
+        const cw = Math.cos(W), sw = Math.sin(W), ca = Math.cos(ra0 + Math.PI / 2), sa = Math.sin(ra0 + Math.PI / 2);
+        const qx = ca * cw - sa * sw * Math.sin(dec0);
+        const qy = sa * cw + ca * sw * Math.sin(dec0);
+        const qz = sw * Math.cos(dec0);
+        /* equatorial J2000 -> ecliptic -> scene, then into the mesh's local frame */
+        _pm.set(qx, qy * Math.cos(eps) + qz * Math.sin(eps), -qy * Math.sin(eps) + qz * Math.cos(eps));
+        _pm.set(_pm.x, _pm.z, -_pm.y);
+        _pm.applyQuaternion(_qInv.copy(mars.userData.qTilt).invert());
+        const spin = Math.atan2(-_pm.z, _pm.x);
+        mars.quaternion.copy(mars.userData.qTilt).multiply(_mq.setFromAxisAngle(_myUp, spin));
+        /* the moons orbit in the equator plane: tilt only, not the daily spin */
+        for (const mm of [W._phobos, W._deimos]) {
+          if (!mm) continue;
+          const ph = mm.userData.phase + metSec * G.util.TAU / mm.userData.per;
+          mm.position.set(Math.cos(ph) * mm.userData.a, 0, Math.sin(ph) * mm.userData.a)
+            .applyQuaternion(mars.userData.qTilt);
+          mm.rotation.y = ph;                  // tidally locked
+        }
       }
       const dv = sE.clone().sub(sM);
       const dd = dv.length(), cap = Math.min(dd, 1.4e6);
@@ -8439,6 +8486,8 @@ G.world = (() => {
       earthGroup.position.copy(dv.normalize().multiplyScalar(cap));
       if (moon) moon.position.copy(earthGroup.position).add(sMoon.clone().divideScalar(1000));
     }
+    /* the moons belong to the Mars-centred frame only */
+    for (const mm of [W._phobos, W._deimos]) if (mm) mm.visible = frame === 'mars';
     /* the dust limb shades with the sun, like the disc it hugs */
     const mLimb = mars && mars.getObjectByName('marsLimb');
     if (mLimb && mLimb.material.uniforms.sunDir)
@@ -11134,7 +11183,8 @@ G.fx = (() => {
           fragmentShader: `varying vec3 vN; varying vec3 vV; uniform float uInt,uTime;
             void main(){ if(uInt<0.01) discard; float f=pow(1.0-abs(dot(normalize(vN),normalize(vV))),2.2);
               float fl = 0.8+0.2*sin(uTime*40.0);
-              gl_FragColor=vec4(mix(vec3(1.0,0.4,0.1),vec3(1.0,0.9,0.75),f)*f*uInt*fl*1.1, f*uInt*fl*0.8); }`,
+              /* hot pink-white sheath: an orange glow vanishes against the orange disc */
+              gl_FragColor=vec4(mix(vec3(1.0,0.45,0.20),vec3(1.0,0.92,0.85),f)*f*uInt*fl*1.6, f*uInt*fl*0.85); }`,
           transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
         }));
         pm.scale.set(6.4, 26, 6.4); pm.position.y = 26; pm.frustumCulled = false;
@@ -11645,6 +11695,7 @@ G.mission = (() => {
   M.start = function (route) {
     M.route = route;
     launchRT = Date.now(); G.launchRealTime = launchRT;
+    _marsHyp = null;   // re-solve the hyperbolic approach for this launch epoch
     /* start the parking orbit on the sunlit side, in the real launch plane */
     let nrm = null;
     if (route === 'moon') {   // lie in the Moon's actual orbital plane
@@ -11950,6 +12001,84 @@ G.mission = (() => {
   /* ========================================================= */
   /* maneuver planning (real geometry)                          */
   /* ========================================================= */
+  /* Mars transfer geometry (shared by the mission and the card) */
+  const marsLam = (t, which) => G.planetLon(new Date(launchRT + t * 1000), which);
+  function marsBodyVel(t, which) {
+    const d0 = G.planetPos(new Date(launchRT + (t - 30) * 1000), which);
+    const d1 = G.planetPos(new Date(launchRT + (t + 30) * 1000), which);
+    return { x: (d1.x - d0.x) / 60, y: (d1.y - d0.y) / 60, z: (d1.z - d0.z) / 60 };
+  }
+  /* Hohmann ellipse from Earth's real radius at departure to Mars's real radius at
+     arrival; the transfer time follows Mars's actual (eccentric) distance */
+  function marsTransferSolve(tDep) {
+    const hoh = G.kepler.hohmannMars();
+    const r1 = G.planetPos(new Date(launchRT + tDep * 1000), 'earth').length();
+    let r2 = cfg.A_MARS, T = hoh.halfT;
+    /* iterate to convergence: with a fixed 5 passes the returned T came from the
+       previous r2, so the ellipse period and the aphelion radius disagreed by
+       minutes (17,000 km at the rendezvous) */
+    for (let k = 0; k < 24; k++) {
+      T = Math.PI * Math.sqrt(((r1 + r2) / 2) ** 3 / cfg.MU_S);
+      const r2n = G.planetPos(new Date(launchRT + (tDep + T) * 1000), 'mars').length();
+      const settled = Math.abs(r2n - r2) < 200;
+      r2 = r2n;
+      if (settled) break;
+    }
+    return { T, r1, r2 };
+  }
+  /* v_infinity at both ends of the transfer ellipse: vector difference between the
+     ship's heliocentric velocity and the planet's (replaces a hardcoded 3 km/s) */
+  function marsVInfAt(tBurn, ts) {
+    const a = (ts.r1 + ts.r2) / 2;
+    const lam0 = marsLam(tBurn, 'earth'), lam1 = marsLam(tBurn + ts.T, 'mars');
+    const vE = marsBodyVel(tBurn, 'earth'), vM = marsBodyVel(tBurn + ts.T, 'mars');
+    const vp = Math.sqrt(cfg.MU_S * (2 / ts.r1 - 1 / a));
+    const va = Math.sqrt(cfg.MU_S * (2 / ts.r2 - 1 / a));
+    /* prograde tangential velocity at perihelion/aphelion of the ellipse */
+    const sx0 = -Math.sin(lam0) * vp, sy0 = Math.cos(lam0) * vp;
+    const sx1 = -Math.sin(lam1) * va, sy1 = Math.cos(lam1) * va;
+    return {
+      dep: Math.hypot(sx0 - vE.x, sy0 - vE.y, -vE.z),
+      arr: Math.hypot(sx1 - vM.x, sy1 - vM.y, -vM.z),
+    };
+  }
+  /* TMI Δv for a departure v_inf: Oberth-style injection from the 250 km parking orbit */
+  function marsTmiDv(vInf) {
+    const rPark = cfg.RE + cfg.PARK_ALT;
+    return Math.sqrt(vInf * vInf + 2 * MU / rPark) - Math.sqrt(MU / rPark);
+  }
+  /* full window solve: the departure whose transfer aphelion direction equals
+     Mars's true direction at arrival, bisected on the synodic scan */
+  function marsWindowSolve(t0) {
+    const BURN_T = 240;
+    const missAt = tDep => {
+      const tB = tDep + BURN_T;
+      const dAng = marsLam(tB + marsTransferSolve(tB).T, 'mars') - marsLam(tB, 'earth') - Math.PI;
+      return Math.atan2(Math.sin(dAng), Math.cos(dAng));
+    };
+    const tStart = t0 + 240 * 60;
+    let pT = tStart, pM = missAt(pT), root = -1;
+    for (let cand = tStart + 43200; cand < tStart + 800 * 86400; cand += 43200) {
+      const mm = missAt(cand);
+      if (Math.sign(mm) !== Math.sign(pM) && Math.abs(mm - pM) < Math.PI) {
+        let lo = pT, hi = cand, mlo = pM;
+        for (let i = 0; i < 45; i++) {
+          const mid = (lo + hi) / 2, m2 = missAt(mid);
+          if (Math.sign(m2) === Math.sign(mlo)) lo = mid; else hi = mid;
+        }
+        root = (lo + hi) / 2; break;
+      }
+      pT = cand; pM = mm;
+    }
+    if (root < 0) root = tStart;
+    const ts = marsTransferSolve(root + BURN_T);
+    const vi = marsVInfAt(root + BURN_T, ts);
+    return { tmi: root, T: ts.T, r1: ts.r1, r2: ts.r2, dv: marsTmiDv(vi.dep), vInfDep: vi.dep, vInfArr: vi.arr,
+      vEntry: Math.sqrt(vi.arr * vi.arr + 2 * cfg.MU_MARS / (cfg.RMARS + 130000)) };
+  }
+  /* launch-screen preview (no side effects) */
+  M.marsPreview = () => marsWindowSolve(3600);
+
   function scheduleManeuvers() {
     const t0 = M.metOrbit0, n = M.orb.n;
     const lamAt = t => M.orb.lam + n * (t - t0);
@@ -12017,58 +12146,19 @@ G.mission = (() => {
       // warp caps
       M.warpCapPhase();
     } else {
-      // MARS
-      const hoh = G.kepler.hohmannMars();
-      const lamE = t => G.planetLon(new Date(launchRT + t * 1000), 'earth');
-      const lamMa = t => G.planetLon(new Date(launchRT + t * 1000), 'mars');
-      /* Hohmann ellipse from Earth's real radius to Mars's real radius at arrival;
-         the transfer time follows Mars's actual (eccentric) distance */
-      const transferSolve = tDep => {
-        const r1 = G.planetPos(new Date(launchRT + tDep * 1000), 'earth').length();
-        let r2 = cfg.A_MARS, T = hoh.halfT;
-        for (let k = 0; k < 5; k++) {
-          T = Math.PI * Math.sqrt(((r1 + r2) / 2) ** 3 / cfg.MU_S);
-          r2 = G.planetPos(new Date(launchRT + (tDep + T) * 1000), 'mars').length();
-        }
-        return { T, r1, r2 };
-      };
-      /* rendezvous condition: Mars's true direction at arrival == the aphelion direction.
-         The transfer starts when the burn ends, so evaluate there. */
-      const BURN_T = 240;
-      const missAt = tDep => {
-        const tB = tDep + BURN_T;
-        const dAng = lamMa(tB + transferSolve(tB).T) - lamE(tB) - Math.PI;
-        return Math.atan2(Math.sin(dAng), Math.cos(dAng));
-      };
-      let Tcoast = hoh.halfT, class_ = 'HOHMANN', dv = cfg.TMI_DV;
-      let tmi = t0 + 240 * 60;
-      {
-        const tStart = t0 + 240 * 60;
-        let pT = tStart, pM = missAt(pT), root = -1;
-        for (let cand = tStart + 43200; cand < tStart + 800 * 86400; cand += 43200) {
-          const mm = missAt(cand);
-          if (Math.sign(mm) !== Math.sign(pM) && Math.abs(mm - pM) < Math.PI) {
-            let lo = pT, hi = cand, mlo = pM;
-            for (let i = 0; i < 45; i++) {
-              const mid = (lo + hi) / 2, m2 = missAt(mid);
-              if (Math.sign(m2) === Math.sign(mlo)) lo = mid; else hi = mid;
-            }
-            root = (lo + hi) / 2; break;
-          }
-          pT = cand; pM = mm;
-        }
-        if (root > 0) tmi = root;
-      }
-      Tcoast = transferSolve(tmi).T;
-      M.tmiT = tmi;
-      schedAt(M.tmiT, () => startBurn('TMI', 240, dv, () => {
+      // MARS: transfer geometry shared with the launch-card preview
+      const plan = marsWindowSolve(t0);
+      const class_ = 'HOHMANN';
+      let Tcoast = plan.T;
+      M.tmiT = plan.tmi; M.tmiDv = plan.dv;
+      schedAt(M.tmiT, () => startBurn('TMI', 240, plan.dv, () => {
         logEvent(M.met, 'TRANS-MARS INJECTION COMPLETE — ' + class_, true);
         M.sayIf('Trans Mars injection complete. Transfer class ' + class_ + '. Cruise time ' + (Tcoast / 86400).toFixed(0) + ' days.');
         M.phase = 'heliCruise';
         M.viewFrame = 'helio';
-        M.depLam = lamE(M.met);
+        M.depLam = marsLam(M.met, 'earth');
         /* Hohmann ellipse from Earth's REAL radius to Mars's REAL radius at arrival */
-        const ts = transferSolve(M.met);
+        const ts = marsTransferSolve(M.met);
         Tcoast = ts.T;
         const r1 = ts.r1, r2 = ts.r2;
         M.cruiseT0 = M.met; M.cruiseT = Tcoast;
@@ -12085,43 +12175,53 @@ G.mission = (() => {
         M.helio.M0 = 0; M.helio.t0 = M.met;
         M.helio.argp = M.depLam;
         /* final 3D touch: Mars sits up to ~7M km off the ecliptic; carry the transfer
-           out of plane so the aphelion meets Mars's real z */
+           out of plane so the aphelion meets Mars's real z. The in-plane radius is
+           scaled by the same factor so the xy aphelion meets Mars's PROJECTED radius
+           (using the full 3D distance in the plane overshot by z²/2r). */
         const pmArr = G.planetPos(new Date(launchRT + (M.met + Tcoast) * 1000), 'mars');
-        M.helioTilt = { zArr: pmArr.z, depLam: M.depLam };
+        M.helioTilt = { zArr: pmArr.z, depLam: M.depLam, rScale: Math.sqrt(Math.max(0, r2 * r2 - pmArr.z * pmArr.z)) / r2 };
+        /* real v_infinity at arrival, and the entry speed it implies at the 130 km
+           interface: v = sqrt(v_inf^2 + 2 mu / r) */
+        M.vInf = marsVInfAt(M.met, { r1, r2, T: Tcoast }).arr;
+        M.entryV = Math.sqrt(M.vInf * M.vInf + 2 * cfg.MU_MARS / (cfg.RMARS + 130000));
         /* far plane must reach the star shell (5.5e5) or the helio sky loses its stars */
         G.world.switchTo('space', 0.02, 6.0e5, false);
         M.buildPlannedLine();
         G.cams.snap();
         M.warpCapPhase();
       }));
-      M.arriveT = tmi + Tcoast; // nominal plan (arrival event must exist before TMI fires)
+      M.arriveT = plan.tmi + Tcoast; // nominal plan (arrival event must exist before TMI fires)
       schedAt(M.arriveT - 24 * 3600, () => { logEvent(M.met, 'MARS ENCOUNTER — 24 HOURS OUT', true); M.sayIf('Mars encounter in 24 hours. Cabin to entry configuration.'); });
       schedAt(M.arriveT, () => {
-        /* v_inf at the SOI: Hohmann-class 3 km/s (the game transfer is schematic;
-           the speed then grows with Mars gravity down to the entry interface) */
-        M.vInf = 3000;
+        /* v_inf and entry speed were derived from the actual transfer at TMI */
+        if (!M.vInf) M.vInf = 3000;
         M.phase = 'marsApproach';
         M.viewFrame = 'mars';
         G.world.switchTo('space', 0.02, 1.4e6, false);
         G.cams.snap();
-        M.edlSched = M.met + 780;   // 600 s approach + 180 s deorbit burn
-        logEvent(M.met, 'MARS SOI ENTRY — RELATIVE SPEED ' + (M.vInf / 1000).toFixed(1) + ' KM/S', true);
+        /* Mars arrival mass: dry ship + the landing reserve (the cruise tanks are
+           nearly empty in the real profile; 60 t is what the EDL can land with).
+           Without this the game's fuel display left a ~390 t ship, whose ballistic
+           coefficient no Mars entry can slow enough for a landing burn. */
+        M.T.prop = cfg.MARS_ENTRY_PROP / (cfg.SHIP_M0 - cfg.SHIP_DRY);
+        M.T.mass = (cfg.SHIP_DRY + M.T.prop * (cfg.SHIP_M0 - cfg.SHIP_DRY)) / 1000;
         M.approachT = M.met;
+        M.entryT = M.met + marsHyper().dur;
+        M.approachDur = marsHyper().dur;
+        M.edlSched = M.entryT;
+        logEvent(M.met, 'MARS SOI ENTRY — RELATIVE SPEED ' + (M.vInf / 1000).toFixed(1) + ' KM/S', true);
         M.sayIf('Entering Mars sphere of influence.');
-        schedAt(M.met + 10 * 60, () => startBurn('DEORBIT', 180, 180, () => {
-          M.phase = 'marsEntry'; M.edlT = M.met; M.landSched = M.met + 205; M.edlSched = M.met;
-          logEvent(M.met, 'ENTRY INTERFACE — 130 KM, ' + (M.T.vel / 1000).toFixed(1) + ' KM/S', true);
+        /* the real hyperbolic coast from the SOI to the entry interface lasts ~43 h
+           at Hohmann-class v_inf; the callouts live on that timeline */
+        schedAt(M.entryT - 6 * 3600, () => { logEvent(M.met, 'MARS ENCOUNTER — 6 HOURS TO THE ENTRY INTERFACE', true); M.sayIf('Six hours to the entry interface.'); });
+        schedAt(M.entryT - 3600, () => { logEvent(M.met, 'MARS ENCOUNTER — 1 HOUR TO THE ENTRY INTERFACE', true); M.sayIf('One hour to the entry interface.'); });
+        schedAt(M.entryT, () => {
+          M.phase = 'marsEntry';
+          entryStart();
+          logEvent(M.met, 'ENTRY INTERFACE — 130 KM, ' + ((M.entryV || 0) / 1000).toFixed(1) + ' KM/S', true);
           G.audio.sfx('entryPlasma'); G.cams.trauma(0.7);
           M.sayIf('Entry interface. Peak heating in ninety seconds.');
-          schedAt(M.met + 35, () => { M.blackout = true; logEvent(M.met, 'ENTRY BLACKOUT — VOX LOST'); });
-          schedAt(M.met + 205, () => {
-            G.world.switchTo('mars', 0.2, 60000); G.rocket.setActive('mars'); G.cams.snap();
-            M.phase = 'marsLanding'; M.landT = M.met; descendStart('mars');
-            logEvent(M.met, 'LANDING BURN — FLIP AND FLARE'); G.audio.sfx('burnStart'); G.cams.trauma(0.6);
-            M.blackout = false;
-            M.sayIf('Landing burn. Flip complete.');
-          });
-        }));
+        });
       });
     }
   }
@@ -12217,7 +12317,7 @@ G.mission = (() => {
       const y = _gyCache + fly + bounce;
       V.pos.set(0, y + 61, 0);
       const nose = (kind === 'moon' || M.phase === 'marsLanded') ? UP : noseEntry();
-      const bel = M.landedBelly || (kind === 'moon' ? G.rocket.bellyAxis : new THREE.Vector3(0, -1, 0));
+      const bel = M.landedBelly || (kind === 'moon' ? G.rocket.bellyAxis : (M.phase === 'marsLanded' ? new THREE.Vector3(0, -1, 0) : bellyEntry()));
       V.quat.copy(G.rocket.attitude(nose, bel));
       if (G.rocket.staged) {
         G.rocket.wrappers[kind].root.visible = false;
@@ -12238,9 +12338,16 @@ G.mission = (() => {
        azimuth (outward from the planet) - overwriting it here made those dead */
     if (G.world.active === 'pad') V.downAz = azRad;
   }
+  /* flip-and-burn: the ship arrives belly-first and pitches tail-down over ~6 s
+     once the landing burn starts (Starship's signature manoeuvre) */
+  function flipK() { return U.smooth(U.clamp((M.met - (M.flipT0 ?? M.met)) / 6, 0, 1)); }
   function noseEntry() {
-    const k = U.clamp((M.met - M.edlT) / 400, 0, 1);
-    return new THREE.Vector3(0, U.lerp(0.62, 1, U.smooth(k)), k > 0.94 ? 0.1 : 0).normalize();
+    const k = flipK();
+    return new THREE.Vector3(0, U.lerp(-0.12, 1, k), U.lerp(1, 0, k)).normalize();
+  }
+  function bellyEntry() {
+    const k = flipK();
+    return new THREE.Vector3(0, U.lerp(-1, 0, k), U.lerp(0, 1, k)).normalize();
   }
 
   /* ========================================================= */
@@ -12380,25 +12487,20 @@ G.mission = (() => {
       }
       case 'marsApproach': approachSim(met); break;
       case 'marsEntry': {
-        const t = met - M.edlT;
-        const edl = [[0, 5800, 130000], [90, 4300, 82000], [160, 2400, 40000], [205, 600, 20000], [250, 700, 3000]];
-        M.T.alt = interp(edl, 2, t); M.T.vel = interp(edl, 1, t);
-        M.T.accel = Math.abs(M.T.vel - interp(edl, 1, Math.max(0, t - 2))) / 2 / 9.80665;
-        M.T.vvel = (M.T.alt - interp(edl, 2, Math.max(0, t - 2))) / 2;   // descending → negative
-        S.plasma = U.sstep(120000, 60000, M.T.alt) * (1 - U.sstep(28000, 12000, M.T.alt));
-        M.view.surfaceAlt = M.T.alt;
-        M.T.targetRange = M.T.alt; M.T.eta = Math.max(0, (M.landSched || 0) - met);
-        M.T.orbits = 0; M.T.dr = 0; M.T.a = 0; M.T.e = 0;
+        entryStep(dt);
         if (G.world.active === 'space') {
           const dkm = M.T.alt / 1000 + cfg.RMARS / 1000;
           /* keep the bearing continuous from the approach (it used to jump at the interface) */
           if (M.entryAng0 === undefined) M.entryAng0 = M.approachAng !== undefined ? M.approachAng : 1.9;
-          /* sweep toward the sub-solar point: the surface stays lit through touchdown */
-          const ang = M.entryAng0 - U.clamp((130000 - M.T.alt) / 130000, 0, 1) * 0.85;
+          /* the real downrange angle walked along the surface (same sense as the
+             approach's sweep, so the bearing does not reverse at the interface) */
+          const ang = M.entryAng0 + ENT.x / cfg.RMARS;
           M.view.downAz = ang + Math.PI / 2;      // keep the planet behind the ship
           const px = Math.cos(ang) * dkm, pz = -Math.sin(ang) * dkm;
           M.view.pos.set(px, 0, pz);
-          const nose = new THREE.Vector3(-Math.sin(ang), 0.08, -Math.cos(ang));
+          const v = Math.max(1, Math.hypot(ENT.vx, ENT.vy));
+          const cx = ENT.vx / v, sy = ENT.vy / v;
+          const nose = new THREE.Vector3(-Math.sin(ang) * cx, sy + 0.10, -Math.cos(ang) * cx).normalize();
           const bel = new THREE.Vector3(-Math.cos(ang), 0, Math.sin(ang));
           M.view.quat.copy(G.rocket.attitude(nose, bel));
           G.rocket.setShip(px, 0, pz, M.view.quat);
@@ -12407,7 +12509,8 @@ G.mission = (() => {
             G.fx.spark(px - nose.x * 0.35, 0, pz - nose.z * 0.35,
               { vx: -nose.x * 3.2, vy: 0.05, vz: -nose.z * 3.2, size: 0.035, grow: 0.09, life: 5, alpha: 0.55, grav: 0, drag: 0.25, col: [1, 0.45, 0.2] });
         }
-        if (t > 200) { S.shipMask.fill(1); S.shipLevel = 0.7; }
+        /* no engines during entry: the plasma is the only glow */
+        S.shipLevel = 0;
         break;
       }
       case 'marsLanding': {
@@ -12459,7 +12562,7 @@ G.mission = (() => {
       ? (G.world.active === 'space' ? 6 : 0.45)
       : M.phase === 'marsApproach' ? (G.world.active === 'space' ? 6 : 0.6)
         : M.phase === 'marsEntry' ? (G.world.active === 'space' ? 2.6 : 0.6)
-          : M.phase === 'marsLanding' ? 0.45
+          : M.phase === 'marsLanding' ? 1.0
             : (M.phase === 'lunarOrbit' || M.phase === 'burn') ? 2.4 : 1;
     G.cams.update(dtRaw, M.view);
     M.T.prop = M.T.prop ?? 1;
@@ -12474,13 +12577,9 @@ G.mission = (() => {
     const tl = M.helioTilt;
     if (!tl) return { x, y, z: 0 };
     const phi = U.wrap2pi(Math.atan2(y, x) - tl.depLam);
-    return { x, y, z: (tl.zArr || 0) * (1 - Math.cos(phi)) / 2 };
-  }
-  function interp(table, col, t) {
-    if (t <= table[0][0]) return table[0][col];
-    for (let i = 1; i < table.length; i++)
-      if (t <= table[i][0]) return U.lerp(table[i - 1][col], table[i][col], U.sstep(table[i - 1][0], table[i][0], t));
-    return table[table.length - 1][col];
+    const w = (1 - Math.cos(phi)) / 2;          // 0 at departure, 1 at arrival
+    const f = 1 + ((tl.rScale || 1) - 1) * w;   // meet Mars's projected radius, not its 3D one
+    return { x: x * f, y: y * f, z: (tl.zArr || 0) * w };
   }
 
   /* booster after staging: drifts away from the ship, flips engines-forward, then leaves */
@@ -12568,14 +12667,18 @@ G.mission = (() => {
      altitude, thrust limited by the ship's engines), steered by a two-point law ---- */
   const DESC = { x: 0, y: 0, vx: 0, vy: 0, tgo: 0, active: false };
   M.desc = DESC;
-  function descendStart(kind) {
+  function descendStart(kind, init) {
     const mars = kind === 'mars';
-    DESC.body = mars ? { mu: cfg.MU_MARS, R: cfg.RMARS } : { mu: cfg.MU_M, R: cfg.RM };
-    DESC.x = mars ? 0 : 300000;
-    DESC.y = mars ? 20000 : 150000;
-    DESC.vx = mars ? -403 : -1612;
-    DESC.vy = mars ? -444 : 0;
-    DESC.tgo = mars ? 90 : 600;
+    DESC.body = mars ? { mu: cfg.MU_MARS, R: cfg.RMARS, atm: true } : { mu: cfg.MU_M, R: cfg.RM };
+    if (init) {
+      DESC.x = init.x; DESC.y = init.y; DESC.vx = init.vx; DESC.vy = init.vy; DESC.tgo = init.tgo;
+    } else {
+      DESC.x = mars ? 0 : 300000;
+      DESC.y = mars ? 20000 : 150000;
+      DESC.vx = mars ? -403 : -1612;
+      DESC.vy = mars ? -444 : 0;
+      DESC.tgo = mars ? 90 : 600;
+    }
     M.descDur = DESC.tgo; M.descT = M.met;
     DESC.active = true;
   }
@@ -12606,6 +12709,11 @@ G.mission = (() => {
     const h2 = Math.max(0, DESC.y);
     M.surfaceAlt = h2; M.view.surfaceAlt = h2;
     M.T.alt = h2;
+    /* dynamic pressure in the Mars atmosphere (the Moon has none) */
+    if (DESC.body && DESC.body.atm) {
+      const rhoA = cfg.MARS_RHO0 * Math.exp(-h2 / cfg.MARS_H);
+      M.T.q = 0.5 * rhoA * (DESC.vx * DESC.vx + DESC.vy * DESC.vy) / 1000;
+    } else M.T.q = 0;
     M.T.vel = Math.hypot(DESC.vx, DESC.vy);
     M.T.vvel = DESC.vy;
     M.T.a = 0; M.T.e = 0; M.T.orbits = 0; M.T.targetRange = 0;
@@ -12616,6 +12724,95 @@ G.mission = (() => {
     if (M._propDesc0 === undefined) M._propDesc0 = M.T.prop ?? 0.2;
     M.T.prop = U.lerp(M._propDesc0, 0.02, U.smooth(p));
     M.T.mass = (cfg.SHIP_DRY + M.T.prop * (cfg.SHIP_M0 - cfg.SHIP_DRY)) / 1000;
+  }
+  /* ---- real Mars entry: 2D lifting entry in the exponential atmosphere ----
+     Same integration style as the descent: drag + Mars gravity + banked lift that
+     tracks an altitude-vs-speed reference. It hands over to the landing burn at
+     ~700 m/s / 5 km, the point where the ship's thrust can stop it. */
+  const ENT = { active: false, done: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, q: 0, heat: 0, peakHeat: 0, peakG: 0, peakQ: 0 };
+  M.ent = ENT;
+  function entryStart() {
+    const v = M.entryV || 5800, gam = -12 * Math.PI / 180;
+    ENT.active = true; ENT.done = false; ENT.t = 0; ENT.x = 0; ENT.y = cfg.MARS_ENTRY_ALT;
+    ENT.vx = v * Math.cos(gam); ENT.vy = v * Math.sin(gam);
+    ENT.q = 0; ENT.heat = 0; ENT.peakHeat = 0; ENT.peakG = 0; ENT.peakQ = 0; ENT.boStart = -1; ENT.boDur = 0;
+    M.edlT = M.met; M.landSched = M.met + 260; M.edlSched = M.met;
+    M.blackout = false; M._blackoutDone = false; M.entryProg = 0; M.T.c3 = 0;
+  }
+  /* reference altitude vs speed: hold high while fast, then a steady descent
+     (a steeper tail leaves the ship in a dive the landing burn can catch) */
+  const entryHRef = v => v > 1200
+    ? 2500 + 50000 * Math.pow(v / 6128, 1.3)
+    : 2500 * Math.pow(v / 1200, 2);
+  /* Sutton-Graves convective flux proxy (W/m2): k sqrt(rho/Rn) v^3, Rn = 4.5 m */
+  const entryHeat = (rho, v) => 1.9e-4 * Math.sqrt(rho / 4.5) * v * v * v;
+  function entryStep(dtSim) {
+    if (!ENT.active) return;
+    const m = Math.max(1, M.T.mass) * 1000;
+    const n = Math.min(300, Math.max(1, Math.ceil(dtSim / 0.05)));
+    const hh = dtSim / n;
+    let aNonGrav = 0;
+    for (let k = 0; k < n; k++) {
+      const r = cfg.RMARS + Math.max(0, ENT.y);
+      const g = cfg.MU_MARS / (r * r);
+      const v = Math.hypot(ENT.vx, ENT.vy);
+      const rho = cfg.MARS_RHO0 * Math.exp(-Math.max(0, ENT.y) / cfg.MARS_H);
+      const q = 0.5 * rho * v * v;
+      ENT.q = q;
+      const D = q * cfg.MARS_ENTRY_CDA, L = q * cfg.MARS_ENTRY_CL;
+      const gam = Math.atan2(ENT.vy, ENT.vx), cg = Math.cos(gam), sg = Math.sin(gam);
+      const gamRef = U.clamp((entryHRef(v) - ENT.y) / 22000 - 0.02, -0.30, 0.03);
+      const needPerp = v * 1.2 * (gamRef - gam) - (v * v / r - g) * cg;
+      const cosSig = U.clamp(needPerp / Math.max(1e-6, L / m), -1, 1);   // bank angle
+      const aD = D / m, aL = (L / m) * cosSig;
+      const ax = -aD * cg - aL * sg, ay = -aD * sg + aL * cg - g;
+      ENT.vx += ax * hh; ENT.vy += ay * hh;
+      ENT.x += ENT.vx * hh; ENT.y += ENT.vy * hh; ENT.t += hh;
+      aNonGrav = Math.hypot(ax, ay + g);
+      ENT.heat = entryHeat(rho, v);
+      ENT.peakHeat = Math.max(ENT.peakHeat, ENT.heat);
+      ENT.peakG = Math.max(ENT.peakG, aNonGrav / 9.80665);
+      ENT.peakQ = Math.max(ENT.peakQ, q);
+      if (ENT.y <= 0) { ENT.y = 0; ENT.active = false; break; }
+      if (v < 700 && ENT.y < 5000) { ENT.active = false; break; }
+    }
+    const v = Math.hypot(ENT.vx, ENT.vy);
+    M.T.alt = ENT.y; M.T.vel = v; M.T.vvel = ENT.vy; M.T.q = ENT.q / 1000;
+    M.T.accel = aNonGrav / 9.80665;
+    M.T.targetRange = ENT.y; M.T.dr = ENT.x;
+    M.T.eta = Math.max(0, (M.landSched || 0) - M.met);
+    M.T.orbits = 0; M.T.a = 0; M.T.e = 0;
+    M.view.surfaceAlt = ENT.y;
+    M.entryProg = U.clamp(ENT.t / 260, 0, 1);
+    /* plasma and blackout follow the real heat flux, not altitude alone
+       (Sutton-Graves is ~46 W/cm2 at the peak of this entry) */
+    S.plasma = U.clamp(ENT.heat / 300000, 0, 1);
+    if (ENT.heat > 100000 && !M._blackoutDone && !M.blackout) {
+      M.blackout = true; ENT.boStart = ENT.t;
+      logEvent(M.met, 'ENTRY BLACKOUT — PEAK HEATING, VOX LOST');
+    }
+    if (M.blackout && ENT.heat < 40000) {
+      M.blackout = false; M._blackoutDone = true;
+      ENT.boDur = ENT.boStart >= 0 ? ENT.t - ENT.boStart : 0;
+      logEvent(M.met, 'BLACKOUT ENDS — SIGNAL REACQUIRED');
+    }
+    if (!ENT.active && !ENT.done) entryHandoff();
+  }
+  function entryHandoff() {
+    ENT.done = true;
+    const aMax = cfg.SHIP_THRUST / (Math.max(1, M.T.mass) * 1000);
+    const g = cfg.MU_MARS / ((cfg.RMARS + ENT.y) ** 2);
+    const vTot = Math.max(1, Math.hypot(ENT.vx, ENT.vy));
+    /* the ZEM/ZEV burn needs time for both the horizontal and vertical error;
+       the vertical suicide-burn time alone is far too short (it crashes) */
+    const tgo = U.clamp(vTot / Math.max(1, aMax - g) * 1.5 + 8, 32, 60);
+    G.world.switchTo('mars', 0.2, 60000); G.rocket.setActive('mars'); G.cams.snap();
+    M.phase = 'marsLanding'; M.landT = M.met; M.flipT0 = M.met;
+    descendStart('mars', { x: 0, y: ENT.y, vx: ENT.vx, vy: ENT.vy, tgo });
+    logEvent(M.met, 'LANDING BURN — FLIP AND FLARE AT ' + Math.round(ENT.y) + ' M', true);
+    G.audio.sfx('burnStart'); G.cams.trauma(0.6);
+    M.blackout = false;
+    M.sayIf('Landing burn. Flip complete.');
   }
   function lunSim(met) {
     const o = M.lunOrb;
@@ -12644,9 +12841,54 @@ G.mission = (() => {
   }
   /* Mars encounter presentation: fly in on the sunlit side from the SOI. Shared by
      the approach phase and the deorbit burn that interrupts it (phase 'burn'). */
+  /* Mars approach: real hyperbolic two-body from the SOI to the entry interface.
+     The trajectory is targeted so the 130 km interface is crossed at -13 deg
+     (the entry corridor); everything else follows from v_inf and Mars's mu. */
+  let _marsHyp = null;
+  function marsHyper() {
+    if (_marsHyp) return _marsHyp;
+    const mu = cfg.MU_MARS, vInf = Math.max(500, M.vInf || 3000);
+    const rE = cfg.RMARS + cfg.MARS_ENTRY_ALT;
+    const gam = -12 * Math.PI / 180;                       // entry corridor
+    const vE = Math.sqrt(vInf * vInf + 2 * mu / rE);
+    const h = rE * vE * Math.cos(gam);                    // angular momentum
+    const e = Math.sqrt(1 + vInf * vInf * h * h / (mu * mu));
+    const rp = h * h / (mu * (1 + e));
+    const aAbs = mu / (vInf * vInf);                      // |a| of the hyperbola
+    const n = Math.sqrt(mu / (aAbs ** 3));
+    const tauAt = r => {                                 // time since periapsis at radius r
+      const H = Math.acosh(Math.max(1, (r / aAbs + 1) / e));
+      return (e * Math.sinh(H) - H) / n;
+    };
+    const tau0 = -tauAt(cfg.SOI_MARS);                    // inbound leg: negative
+    const tauE = -tauAt(rE);
+    _marsHyp = {
+      vInf, rp, e,
+      dur: tauE - tau0,
+      rAt: el => {                                       // radius after el seconds from SOI
+        const tau = tau0 + el;
+        let H = Math.asinh(n * tau / e);
+        for (let i = 0; i < 8; i++) H -= (e * Math.sinh(H) - H - n * tau) / (e * Math.cosh(H) - 1);
+        return aAbs * (e * Math.cosh(H) - 1);
+      },
+      vAt: r => Math.sqrt(vInf * vInf + 2 * mu / Math.max(1, r)),
+      /* flight-path angle on the inbound leg (negative = descending) */
+      gamAt: r => {
+        const H = -Math.acosh(Math.max(1, (r / aAbs + 1) / e));
+        const vr = (mu / h) * e * Math.sinh(H);
+        const vt = (mu / h) * (1 + e * Math.cosh(H));
+        return Math.atan2(vr, vt);
+      },
+    };
+    return _marsHyp;
+  }
+
   function approachSim(met) {
-    const p = U.clamp((met - M.approachT) / 600, 0, 1);
-    const dkm = U.lerp(cfg.SOI_MARS / 1000, 3526, p * p);      // real range: from the Mars SOI
+    const H = marsHyper();
+    const el = U.clamp(met - M.approachT, 0, H.dur);
+    const r = H.rAt(el);
+    const dkm = r / 1000;
+    const p = U.clamp(el / Math.max(1, H.dur), 0, 1);
     const dvis = U.lerp(20000, 3526, p * p);            // rendered range: the planet must read at this beat
     const pMNow = G.planetPos(new Date(launchRT + met * 1000), 'mars');
     const sunAng = Math.atan2(-pMNow.y, -pMNow.x);      // Mars-centric sun bearing
@@ -12662,10 +12904,13 @@ G.mission = (() => {
     G.rocket.setShip(px, 0, pz, M.view.quat);
     if (M.marker) M.marker.visible = false;
     M.view.len = 0.122; M.view.scaleUnits = 1000;
-    M.view.surfaceAlt = (dkm - cfg.RMARS / 1000) * 1000;
-    M.T.alt = M.view.surfaceAlt; M.T.vel = Math.sqrt((M.vInf || 3000) ** 2 + 2 * cfg.MU_MARS / Math.max(1, dkm * 1000)); M.T.vvel = -310;
-    M.T.targetRange = dkm * 1000; M.T.eta = Math.max(0, (M.edlSched || 0) - met);
+    M.view.surfaceAlt = Math.max(0, r - cfg.RMARS);
+    M.T.alt = M.view.surfaceAlt;
+    M.T.vel = H.vAt(r);
+    M.T.vvel = M.T.vel * Math.sin(H.gamAt(r));
+    M.T.targetRange = r; M.T.eta = Math.max(0, (M.edlSched || 0) - met);
     M.T.orbits = 0; M.T.dr = 0; M.T.a = 0; M.T.e = 0;
+    M.T.c3 = M.vInf * M.vInf / 1e6;               // arrival C3 (km²/s²) = v_inf²
     if (!M.burn) M.T.accel = 0;                       // the burn itself owns ACCEL
   }
   const _ray = new THREE.Raycaster(), _down = new THREE.Vector3(0, -1, 0);
@@ -12899,8 +13144,8 @@ G.hud = (() => {
       case 'lunarOrbit': return m.lunOrb ? U.clamp((m.lunOrb.n * (met - m.lunOrb.t0)) / (2 * Math.PI), 0, 1) : 0.5;
       case 'moonDescent': return U.clamp((met - m.descT) / m.descDur, 0, 1);
       case 'heliCruise': return U.clamp((met - m.cruiseT0) / m.cruiseT, 0, 1);
-      case 'marsApproach': return U.clamp((met - m.approachT) / 600, 0, 1);
-      case 'marsEntry': return U.clamp((met - m.edlT) / 265, 0, 1);
+      case 'marsApproach': return U.clamp((met - m.approachT) / (m.approachDur || 600), 0, 1);
+      case 'marsEntry': return m.entryProg !== undefined ? U.clamp(m.entryProg, 0, 1) : U.clamp((met - m.edlT) / 265, 0, 1);
       case 'marsLanding': return U.clamp((met - m.descT) / m.descDur, 0, 1);
       default: return m.finished ? 1 : 0;
     }
@@ -12997,6 +13242,16 @@ G.hud = (() => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
       });
     });
+    /* the Mars card's TMI Δv and entry speed are the real values of today's
+       transfer window, computed with the same solve the mission flies */
+    try {
+      const pv = G.mission.marsPreview && G.mission.marsPreview();
+      if (pv) {
+        const a = $('mars-tmi'), b = $('mars-entry');
+        if (a) a.textContent = (pv.dv / 1000).toFixed(2) + ' km/s';
+        if (b) b.textContent = (pv.vEntry / 1000).toFixed(1) + ' km/s @ 130 km';
+      }
+    } catch (e) { }
     /* launch */
     $('btn-launch').onclick = () => {
       $('btn-launch').disabled = true;
@@ -13890,6 +14145,9 @@ G.main = (() => {
           const gap = Math.hypot(h3.x - pm.x, h3.y - pm.y, h3.z - pm.z);
           ay('mars-rendezvous', gap < 1e8, Math.round(gap / 1000) + 'km');
         }
+        ay('mars-approach-real', (m().approachDur || 0) > 43200, ((m().approachDur || 0) / 3600).toFixed(1) + ' h');
+        ay('mars-entry-integrated', !!(m().ent && m().ent.done),
+          m().ent ? ('peak ' + (m().ent.peakG || 0).toFixed(1) + ' g, ' + Math.round((m().ent.peakQ || 0) / 1000) + ' kPa, ' + Math.round((m().ent.peakHeat || 0) / 1000) + ' kW/m2, blackout ' + Math.round(m().ent.boDur || 0) + ' s, ' + Math.round((m().ent.x || 0) / 1000) + ' km downrange') : 'no entry');
       }
       /* UI wiring: every control drives the state it claims to */
       const uiChecks = {
