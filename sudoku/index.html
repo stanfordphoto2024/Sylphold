@@ -147,6 +147,18 @@
   .hintbar[hidden] { display: none; }
   .hintbar #hintcap { flex: 1; font-weight: 500; }
   .hintbar #hintskip { flex: 0 0 auto; border: 0; background: var(--chip); color: var(--text); font: inherit; font-size: 11px; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+  .rhead { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+  .rhead .rtitle { flex: 1; font-weight: 600; font-size: 11px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+  .rhead .rctl { display: inline-flex; gap: 6px; }
+  .rhead button { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: var(--chip); color: var(--text); font: inherit; font-size: 11px; padding: 4px 10px; cursor: pointer; }
+  .rhead button:hover { background: color-mix(in srgb, var(--chip) 70%, var(--text) 8%); }
+  #reasonVoice { width: 30px; height: 24px; padding: 0; }
+  #reasonVoice svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #reasonVoice .off, #reasonVoice[aria-pressed="false"] .on { display: none; }
+  #reasonVoice[aria-pressed="false"] .off { display: block; }
+  #reasonVoice[aria-pressed="false"] { color: var(--muted); }
+  #reasonVoice[data-state="loading"] { animation: vpulse 1.2s ease-in-out infinite; }
+  @keyframes vpulse { 50% { opacity: .4; } }
   .reason .cases { margin: 4px 0 0; }
   .reason .case { margin: 6px 0 0; padding: 4px 0 0 10px; border-left: 2px solid var(--line); }
   .reason .case.no { border-left-color: var(--err); }
@@ -248,6 +260,9 @@
   .scanslots span.hit { color: var(--text); }
   .scanslots span.lock { background: var(--chip-on); color: var(--chip-on-tx); }
   .scanmsg { padding: 4px 4px 2px; font-size: 12px; line-height: 1.45; color: var(--muted); min-height: 17px; text-align: center; }
+  .scanrow { display: flex; justify-content: center; gap: 6px; margin-top: 2px; }
+  .scanretry { border: 0; background: var(--chip); color: var(--text); font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer; }
+  .scanretry[hidden] { display: none; }
   .loading { opacity: .55; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -268,6 +283,16 @@
   <div class="pad" id="pad"></div>
   <div class="tools" id="tools"></div>
   <div class="reason" id="reason" hidden>
+    <div class="rhead">
+      <span class="rtitle" id="reasontitle">Explanation</span>
+      <span class="rctl">
+        <button id="reasonVoice" type="button" aria-pressed="true" title="Voice on">
+          <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/></svg>
+          <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+        </button>
+        <button id="reasonLang" type="button" title="Switch the explanation to Chinese">中文</button>
+      </span>
+    </div>
     <div class="hintbar" id="hintbar" hidden><span id="hintcap" role="status" aria-live="polite"></span><button id="hintskip" type="button">Skip</button></div>
     <ol id="reasonlist"></ol>
   </div>
@@ -282,6 +307,8 @@
     </div>
     <div class="scanslots" id="scanSlots" aria-hidden="true"></div>
     <div class="scanmsg" id="scanMsg" role="status" aria-live="polite">Align the 9 digits inside the frame.</div>
+    <div class="scanrow"><button class="scanretry" id="scanRetry" type="button" hidden>Try again</button><button class="scanretry" id="scanPhoto" type="button">Use a photo</button></div>
+    <input type="file" id="scanFile" accept="image/*" hidden>
   </div>
 </div>
 <script>
@@ -329,6 +356,14 @@ const unitIndexOf = u => UNITS.indexOf(u);
 const digitsOf = m => { const a = []; for (let d = 1; d <= 9; d++) if (m & BITS[d]) a.push(d); return a; };
 var vnFor = null;
 const vname = v => (vnFor ? vnFor(v) : v);
+const coordZh = i => `第 ${Math.floor(i / 9) + 1} 列第 ${i % 9 + 1} 欄`;
+const unitNameZh = u => {
+  const k = typeof u === 'number' ? u : UNITS.indexOf(u);
+  if (k < 9) return `第 ${k + 1} 列`;
+  if (k < 18) return `第 ${k - 8} 欄`;
+  return `第 ${k - 17} 宮`;
+};
+const digitsStrZh = m => digitsOf(m).join('、');
 const digitsStr = m => digitsOf(m).map(vname).join(',');
 function log(st, tech, why, extra) { if (st && st.explain && st.log) { st.log.push(Object.assign({ tech, why }, extra || {})); st.n = st.log.length; } }
 /* structured actions on the last log entry, so the UI can replay the step */
@@ -338,16 +373,27 @@ function pushAct(st, act) {
   (last.acts || (last.acts = [])).push(act);
 }
 const candStr = (c, i) => '{' + digitsOf(c[i]).map(vname).join(',') + '}';   // candidates of a cell right now
+const candStrZh = (c, i) => '{' + digitsOf(c[i]).join('、') + '}';
 /* why can digit d not sit in cell i?  answered from the position actually used for the step */
 function whyNot(st, c, i, d) {
   const eff = st && st.eff;
-  if (eff && eff[i]) return `${coord(i)} is already ${vname(eff[i])}`;
+  if (eff && eff[i]) return `${coord(i)} already holds ${vname(eff[i])}`;
   if (c[i] && (c[i] & BITS[d])) return null;                       // it actually could take it
-  for (const p of PEERS[i]) if (eff && eff[p] === d) return `${coord(i)} is covered by the ${vname(d)} at ${coord(p)}`;
+  for (const p of PEERS[i]) if (eff && eff[p] === d) return `${coord(i)} sees the ${vname(d)} at ${coord(p)}`;
   if (c[i] && !c[i]) return null;
   const seen = st.src ? st.src[i * 9 + d - 1] : 0;
-  if (seen > 0) return `${coord(i)} lost ${vname(d)} in an earlier step (${seen})`;
-  return `${coord(i)} cannot take ${vname(d)}`;
+  if (seen > 0) return `${coord(i)} lost ${vname(d)} earlier, in step ${seen}`;
+  return `${coord(i)} can\u2019t be ${vname(d)}`;
+}
+function whyNotZh(st, c, i, d) {
+  const eff = st && st.eff;
+  if (eff && eff[i]) return `${coordZh(i)} 已經有 ${eff[i]} 了`;
+  if (c[i] && (c[i] & BITS[d])) return null;
+  for (const p of PEERS[i]) if (eff && eff[p] === d) return `${coordZh(i)} 被 ${coordZh(p)} 的 ${d} 擋住`;
+  if (c[i] && !c[i]) return null;
+  const seen = st.src ? st.src[i * 9 + d - 1] : 0;
+  if (seen > 0) return `${coordZh(i)} 的 ${d} 在第 ${seen} 步就被刪掉了`;
+  return `${coordZh(i)} 不能放 ${d}`;
 }
 /* record which numbered step removed a candidate, so a later step can cite it */
 function eraseMask(c, st, i, mask) {
@@ -514,7 +560,8 @@ function ns(c, st) {
     const d = BITDIGIT[c[i]];
     if (st && st.explain) {
       const why = digitsOf(FULL & ~BITS[d]).map(x => whyNot(st, c, i, x)).filter(Boolean);
-      log(st, 'naked single', `${coord(i)} = ${vname(d)}: every other digit is already ruled out here — ${why.join('; ')}.`);
+      const whyZh = digitsOf(FULL & ~BITS[d]).map(x => whyNotZh(st, c, i, x)).filter(Boolean);
+      log(st, 'naked single', `${coord(i)} has to be ${vname(d)}: every other number is already ruled out here (${why.join('; ')}).`, { whyZh: `${coordZh(i)} 只能是 ${d}，因為其他數字都已經被排除了（${whyZh.join('；')}）。` });
     }
     place(c, st, i, d); return true;
   }
@@ -527,7 +574,8 @@ function hs(c, st) {
     if (n === 1) {
       if (st && st.explain) {
         const others = u.filter(i => i !== hit).map(i => whyNot(st, c, i, d)).filter(Boolean);
-        log(st, 'hidden single', `In ${unitName(u)}, ${vname(d)} still has a home in only one cell: ${coord(hit)}. The other cells of that ${unitName(u).split(' ')[0]} are out — ${others.slice(0, 8).join('; ')}.`, { unit: unitIndexOf(u), cells: u.slice() });
+        const othersZh = u.filter(i => i !== hit).map(i => whyNotZh(st, c, i, d)).filter(Boolean);
+        log(st, 'hidden single', `In ${unitName(u)}, ${vname(d)} can only go in ${coord(hit)}. Every other cell there is ruled out (${others.slice(0, 8).join('; ')}).`, { unit: unitIndexOf(u), cells: u.slice(), whyZh: `${unitNameZh(u)}裡，${d} 只剩下 ${coordZh(hit)} 可以放。其他格子都不行（${othersZh.slice(0, 8).join('；')}）。` });
       }
       place(c, st, hit, d); return true;
     }
@@ -540,7 +588,7 @@ function np(c, st) {
     for (const [a, b] of combos(cells, 2)) if (c[a] === c[b]) {
       const hit = []; for (const i of u) if (i !== a && i !== b && c[i] & c[a]) hit.push([i, digitsStr(c[a] & c[i])]);
       if (hit.length) {
-        log(st, 'naked pair', `${coord(a)} ${candStr(c, a)} and ${coord(b)} ${candStr(c, b)} hold exactly the same two candidates, so those two digits leave the rest of ${unitName(u)} (${hit.map(h => coord(h[0]) + ' -' + h[1]).join('; ')}).`, { unit: unitIndexOf(u), cells: [a, b] });
+        log(st, 'naked pair', `${coord(a)} ${candStr(c, a)} and ${coord(b)} ${candStr(c, b)} have exactly the same two candidates, so those two numbers can\u2019t go anywhere else in ${unitName(u)} (${hit.map(h => coord(h[0]) + ' -' + h[1]).join('; ')}).`, { unit: unitIndexOf(u), cells: [a, b], whyZh: `${coordZh(a)} ${candStrZh(c, a)} 和 ${coordZh(b)} ${candStrZh(c, b)} 剛好都只有同樣兩個候選，所以這兩個數字不能出現在${unitNameZh(u)}的其他格子（${hit.map(h => coordZh(h[0]) + ' 去掉 ' + digitsStrZh(c[a] & c[h[0]])).join('；')}）。` });
         for (const [i] of hit) eraseMask(c, st, i, c[a]);
         return true;
       }
@@ -556,7 +604,12 @@ function nt(c, st) {
       const m = c[t[0]] | c[t[1]] | c[t[2]];
       if (pop(m) === 3) {
         const hit = []; for (const i of u) if (t.indexOf(i) < 0 && c[i] & m) hit.push(coord(i) + ' -' + digitsStr(c[i] & m));
-        if (hit.length) { log(st, 'naked triple', `${t.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} between them hold only ${digitsStr(m)} within ${unitName(u)}, so those digits leave the other cells (${hit.join('; ')}).`, { unit: unitIndexOf(u), cells: t.slice() }); for (const x of u) if (t.indexOf(x) < 0) eraseMask(c, st, x, m); return true; }
+        if (hit.length) {
+          const hitZh = u.filter(i => t.indexOf(i) < 0 && c[i] & m).map(i => coordZh(i) + ' 去掉 ' + digitsStrZh(c[i] & m));
+          log(st, 'naked triple', `${t.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} together only hold ${digitsStr(m)} within ${unitName(u)}, so those numbers leave the other cells (${hit.join('; ')}).`, { unit: unitIndexOf(u), cells: t.slice(), whyZh: `${t.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')} 這三格在${unitNameZh(u)}裡加起來只有 ${digitsStrZh(m)}，所以其他格子不能再有這些數字（${hitZh.join('；')}）。` });
+          for (const x of u) if (t.indexOf(x) < 0) eraseMask(c, st, x, m);
+          return true;
+        }
       }
     }
   }
@@ -570,7 +623,12 @@ function nq(c, st) {
       const m = c[t[0]] | c[t[1]] | c[t[2]] | c[t[3]];
       if (pop(m) === 4) {
         const hit = []; for (const i of u) if (t.indexOf(i) < 0 && c[i] & m) hit.push(coord(i) + ' -' + digitsStr(c[i] & m));
-        if (hit.length) { log(st, 'naked quad', `${t.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} between them hold only ${digitsStr(m)} within ${unitName(u)}, so those digits leave the other cells (${hit.join('; ')}).`, { unit: unitIndexOf(u), cells: t.slice() }); for (const x of u) if (t.indexOf(x) < 0) eraseMask(c, st, x, m); return true; }
+        if (hit.length) {
+          const hitZh = u.filter(i => t.indexOf(i) < 0 && c[i] & m).map(i => coordZh(i) + ' 去掉 ' + digitsStrZh(c[i] & m));
+          log(st, 'naked quad', `${t.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} together only hold ${digitsStr(m)} within ${unitName(u)}, so those numbers leave the other cells (${hit.join('; ')}).`, { unit: unitIndexOf(u), cells: t.slice(), whyZh: `${t.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')} 這四格在${unitNameZh(u)}裡加起來只有 ${digitsStrZh(m)}，所以其他格子不能再有這些數字（${hitZh.join('；')}）。` });
+          for (const x of u) if (t.indexOf(x) < 0) eraseMask(c, st, x, m);
+          return true;
+        }
       }
     }
   }
@@ -586,7 +644,7 @@ function hp(c, st) {
       if (!pair.every(d => cells.some(i => c[i] & BITS[d]))) continue;
       const hit = cells.filter(i => (c[i] & m) !== c[i]);
       if (hit.length) {
-        log(st, 'hidden pair', `In ${unitName(u)}, the digits ${digitsStr(m)} fit nowhere but ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} — every other candidate in those two cells goes (${hit.map(i => coord(i) + ' -' + digitsStr(c[i] & ~m)).join('; ')}).`, { unit: unitIndexOf(u), cells: cells.slice() });
+        log(st, 'hidden pair', `In ${unitName(u)}, ${digitsStr(m)} can only go in ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} \u2014 so every other candidate in those two cells is removed (${hit.map(i => coord(i) + ' -' + digitsStr(c[i] & ~m)).join('; ')}).`, { unit: unitIndexOf(u), cells: cells.slice(), whyZh: `${unitNameZh(u)}裡，${digitsStrZh(m)} 只能放在 ${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}，所以這兩格的其他候選都可以刪掉（${hit.map(i => coordZh(i) + ' 去掉 ' + digitsStrZh(c[i] & ~m)).join('；')}）。` });
         for (const i of hit) eraseMask(c, st, i, FULL & ~m);
         return true;
       }
@@ -605,7 +663,7 @@ function ht(c, st) {
       if (!t.every(d => cells.some(i => c[i] & BITS[d]))) continue;
       const hit = cells.filter(i => (c[i] & m) !== c[i]);
       if (hit.length) {
-        log(st, 'hidden triple', `In ${unitName(u)}, the digits ${digitsStr(m)} fit only in ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} — the remaining candidates there go (${hit.map(i => coord(i) + ' -' + digitsStr(c[i] & ~m)).join('; ')}).`, { unit: unitIndexOf(u), cells: cells.slice() });
+        log(st, 'hidden triple', `In ${unitName(u)}, ${digitsStr(m)} only fit in ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} \u2014 so the remaining candidates in those cells are removed (${hit.map(i => coord(i) + ' -' + digitsStr(c[i] & ~m)).join('; ')}).`, { unit: unitIndexOf(u), cells: cells.slice(), whyZh: `${unitNameZh(u)}裡，${digitsStrZh(m)} 只出現在 ${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}，所以這些格子的其他候選都可以刪掉（${hit.map(i => coordZh(i) + ' 去掉 ' + digitsStrZh(c[i] & ~m)).join('；')}）。` });
         for (const i of hit) eraseMask(c, st, i, FULL & ~m);
         return true;
       }
@@ -625,7 +683,8 @@ function point(c, st) { // digits inside a box confined to one line -> clear the
     const hit = [];
     for (const i of line) if (b.indexOf(i) < 0 && c[i] & bit) hit.push(coord(i));
     if (hit.length) {
-      log(st, 'pointing', `In ${unitName(b)}, every ${vname(d)} sits in ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} — all on one line, so ${vname(d)} leaves the rest of that line (${hit.join(', ')}).`, { unit: unitIndexOf(b), cells: cells.slice(), digit: d });
+      const lineZh = rows.size === 1 ? '列' : '欄';
+      log(st, 'pointing', `In ${unitName(b)}, every ${vname(d)} sits in ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} \u2014 all on one ${rows.size === 1 ? 'row' : 'column'}, so ${vname(d)} can\u2019t go elsewhere in that ${rows.size === 1 ? 'row' : 'column'} (${hit.join(', ')}).`, { unit: unitIndexOf(b), cells: cells.slice(), digit: d, whyZh: `${unitNameZh(b)}裡的 ${d} 全部都在 ${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}，剛好都在同一${lineZh}，所以同一${lineZh}的其他格子都不能放 ${d}（${line.filter(i => b.indexOf(i) < 0 && c[i] & bit).map(coordZh).join('、')}）。` });
       for (const i of hit) eraseMask(c, st, i, bit);
       return true;
     }
@@ -641,7 +700,7 @@ function boxline(c, st) { // digits on a line confined to one box -> clear them 
     const hit = [];
     for (const i of b) if (u.indexOf(i) < 0 && c[i] & bit) hit.push(coord(i));
     if (hit.length) {
-      log(st, 'claiming', `In ${unitName(u)}, ${vname(d)} fits only inside ${unitName(b)} (${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')}), so ${vname(d)} leaves the rest of that box (${hit.join(', ')}).`, { unit: unitIndexOf(u), cells: cells.slice(), digit: d });
+      log(st, 'claiming', `In ${unitName(u)}, ${vname(d)} only fits inside ${unitName(b)} (${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')}), so ${vname(d)} can\u2019t go in the rest of that box (${hit.join(', ')}).`, { unit: unitIndexOf(u), cells: cells.slice(), digit: d, whyZh: `${unitNameZh(u)}裡的 ${d} 只落在 ${unitNameZh(b)}（${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}），所以這個宮的其他格子都不能放 ${d}（${b.filter(i => u.indexOf(i) < 0 && c[i] & bit).map(coordZh).join('、')}）。` });
       for (const i of hit) eraseMask(c, st, i, bit);
       return true;
     }
@@ -659,16 +718,16 @@ function fishX(c, lineUnits, size, st) {
     for (const combo of combos(lines, size)) {
       const tset = new Set(); combo.forEach(o => o.tg.forEach(t => tset.add(t)));
       if (tset.size !== size) continue;
-      const hit = [];
+      const hit = [], hitZh = [];
       for (const tu of tset) for (const i of tu) {
         if (combo.some(o => o.idx.indexOf(i) >= 0)) continue;
-        if (c[i] & bit) hit.push(coord(i));
+        if (c[i] & bit) { hit.push(coord(i)); hitZh.push(coordZh(i)); }
       }
       if (hit.length) {
-        const cross = lineUnits === ROW_UNITS ? 'columns' : 'rows';
+        const name = size === 2 ? 'X-Wing' : size === 3 ? 'Swordfish' : 'Jellyfish';
         log(st, size === 2 ? 'x-wing' : size === 3 ? 'swordfish' : 'jellyfish',
-          `${size === 2 ? 'X-Wing' : size === 3 ? 'Swordfish' : 'Jellyfish'} on ${d}: ${combo.map(o => unitName(o.u) + ' (' + o.idx.map(i => coord(i) + candStr(c, i)).join(' ') + ')').join(' + ')} confine every ${d} to ${[...tset].map(t => unitName(t)).join(', ')} — so ${d} leaves ${hit.join(', ')}.`,
-          { units: combo.map(o => unitIndexOf(o.u)), cells: combo.flatMap(o => o.idx), digit: d });
+          `${name} on ${d}: in ${combo.map(o => unitName(o.u) + ' (' + o.idx.map(i => coord(i) + candStr(c, i)).join(' ') + ')').join(' + ')}, the ${d} can only go in ${[...tset].map(t => unitName(t)).join(', ')} — so ${d} is removed from ${hit.join(', ')}.`,
+          { units: combo.map(o => unitIndexOf(o.u)), cells: combo.flatMap(o => o.idx), digit: d, whyZh: `${name}（${d}）：${combo.map(o => unitNameZh(o.u) + '（' + o.idx.map(i => coordZh(i) + candStrZh(c, i)).join('、') + '）').join('、')} 裡的 ${d} 都集中在 ${[...tset].map(t => unitNameZh(t)).join('、')}，所以 ${d} 不能在 ${hitZh.join('、')}。` });
         for (const i of hit) eraseMask(c, st, i, bit);
         return true;
       }
@@ -692,7 +751,7 @@ function xywing(c, st) {
       for (const x of PEERS[q]) if (x !== p && x !== q && x !== r && PEERS[r].indexOf(x) >= 0 && (c[x] & common)) hit.push(x);
       if (hit.length) {
         const a = digitsStr(sq), b2 = digitsStr(sr), cc = digitsStr(common);
-        log(st, 'xy-wing', `XY-Wing: pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} — at least one wing must hold ${vname(cc)}, so ${vname(cc)} leaves ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: +cc });
+        log(st, 'xy-wing', `XY-Wing: the pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} \u2014 whichever way it goes, at least one wing must hold ${vname(cc)}, so ${vname(cc)} is removed from ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: +cc, whyZh: `XY-Wing：樞紐 ${coordZh(p)} ${candStrZh(c, p)}，兩翼是 ${coordZh(q)} ${candStrZh(c, q)} 和 ${coordZh(r)} ${candStrZh(c, r)}。不管怎麼走，兩翼至少有一個會是 ${cc}，所以 ${cc} 不能在 ${hit.map(coordZh).join('、')}。` });
         for (const x of hit) eraseMask(c, st, x, common);
         return true;
       }
@@ -710,8 +769,7 @@ function xyzwing(c, st) {
       const hit = [];
       for (const x of PEERS[q]) if (x !== p && x !== q && x !== r && PEERS[p].indexOf(x) >= 0 && PEERS[r].indexOf(x) >= 0 && (c[x] & common)) hit.push(x);
       if (hit.length) {
-        const shared = digitsStr(c[p] & c[q]) + '/' + digitsStr(c[p] & c[r]);
-        log(st, 'xyz-wing', `XYZ-Wing: pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} — the three cells together can only hold ${vname(shared.split('/')[0])} once... in fact one of them must be ${vname(digitsStr(common))}, so ${digitsStr(common)} leaves ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: +digitsStr(common) });
+        log(st, 'xyz-wing', `XYZ-Wing: the pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} \u2014 one of these three cells must be ${vname(common)}, so ${digitsStr(common)} is removed from ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: +digitsStr(common), whyZh: `XYZ-Wing：樞紐 ${coordZh(p)} ${candStrZh(c, p)}，兩翼是 ${coordZh(q)} ${candStrZh(c, q)} 和 ${coordZh(r)} ${candStrZh(c, r)}。這三格裡一定有一格是 ${digitsStrZh(common)}，所以 ${digitsStrZh(common)} 不能在 ${hit.map(coordZh).join('、')}。` });
         for (const x of hit) eraseMask(c, st, x, common);
         return true;
       }
@@ -730,7 +788,7 @@ function wwing(c, st) {
     const hit = [];
     for (const x of PEERS[p]) if (x !== q && PEERS[q].indexOf(x) >= 0 && (c[x] & hi)) hit.push(x);
     if (hit.length) {
-      log(st, 'w-wing', `W-Wing ${digitsStr(lo)}/${digitsStr(hi)}: ${coord(p)} ${candStr(c, p)} and ${coord(q)} ${candStr(c, q)} are a strong link on ${digitsStr(lo)} in ${unitName(PEER_UNITS[p].find(u => u.indexOf(q) >= 0))}, so ${digitsStr(hi)} leaves every cell seeing both pairs (${hit.map(coord).join(', ')}).`, { cells: [p, q, ...hit], digit: +hi });
+      log(st, 'w-wing', `W-Wing on ${digitsStr(lo)}/${digitsStr(hi)}: ${coord(p)} ${candStr(c, p)} and ${coord(q)} ${candStr(c, q)} form a strong link on ${digitsStr(lo)} in ${unitName(PEER_UNITS[p].find(u => u.indexOf(q) >= 0))}, so ${digitsStr(hi)} is removed from every cell that sees both (${hit.map(coord).join(', ')}).`, { cells: [p, q, ...hit], digit: +hi, whyZh: `W-Wing（${digitsStrZh(lo)}/${digitsStrZh(hi)}）：${coordZh(p)} 和 ${coordZh(q)} 在 ${unitNameZh(PEER_UNITS[p].find(u => u.indexOf(q) >= 0))} 形成 ${digitsStrZh(lo)} 的強連結，所以同時看到這兩格的 ${hit.map(coordZh).join('、')} 都不能放 ${digitsStrZh(hi)}。` });
       for (const x of hit) eraseMask(c, st, x, hi);
       return true;
     }
@@ -748,7 +806,7 @@ function ur(c, st) { // unique rectangle type 1: three cells share the pair -> t
     const m = c[pure[0]]; if (c[pure[1]] !== m || c[pure[2]] !== m) continue;
     const fourth = quad.find(i => pop(c[i]) > 2);
     if (c[fourth] & m) {
-      log(st, 'unique rectangle', `Unique Rectangle (type 1) on ${digitsStr(m)} in ${quad.filter(i => i !== fourth).map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')}: those three could swap, so the fourth cell ${coord(fourth)} cannot hold ${digitsStr(m)} (removing ${digitsStr(c[fourth] & m)}).`, { cells: quad.slice(), unit: unitIndexOf(ROW_UNITS[Math.floor(fourth / 9)]) });
+      log(st, 'unique rectangle', `Unique Rectangle (type 1) on ${digitsStr(m)}: ${quad.filter(i => i !== fourth).map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')}. If ${coord(fourth)} also kept ${digitsStr(m)}, the puzzle would end up with two solutions, so ${digitsStr(m)} is removed there (${digitsStr(c[fourth] & m)}).`, { cells: quad.slice(), unit: unitIndexOf(ROW_UNITS[Math.floor(fourth / 9)]), whyZh: `唯一矩形（第一型，${digitsStrZh(m)}）：${quad.filter(i => i !== fourth).map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}。如果第四格 ${coordZh(fourth)} 也保留 ${digitsStrZh(m)}，題目就會有兩組解，所以要把 ${digitsStrZh(c[fourth] & m)} 刪掉。` });
       eraseMask(c, st, fourth, m); return true;
     }
   }
@@ -781,7 +839,7 @@ function color(c, st) { // simple colouring: bipartite graph of strong links for
     for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
       if (comp[a] !== comp[b] || col[a] !== col[b] || col[a] < 0) continue;
       if (PEERS[nodes[a]].indexOf(nodes[b]) < 0) continue;
-      log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(nodes[a])} and ${coord(nodes[b])} are the same colour yet see each other, so that colour is false — ${d} leaves every cell of that colour (${nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]).map(coord).join(', ')}).`, { cells: nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]), digit: d });
+      log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(nodes[a])} and ${coord(nodes[b])} get the same colour but see each other, so that colour must be wrong \u2014 ${d} is removed from every cell of it (${nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]).map(coord).join(', ')}).`, { cells: nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]), digit: d, whyZh: `${d} 的著色鏈：${coordZh(nodes[a])} 和 ${coordZh(nodes[b])} 同色卻互相看見，代表這個顏色是錯的，所以這個顏色的每個格子都不能放 ${d}（${nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]).map(coordZh).join('、')}）。` });
       for (let k = 0; k < nodes.length; k++) if (comp[k] === comp[a] && col[k] === col[a]) eraseMask(c, st, nodes[k], bit);
       return true;
     }
@@ -789,7 +847,7 @@ function color(c, st) { // simple colouring: bipartite graph of strong links for
     for (const i of nodes) {
       const seen = {};
       for (const p of PEERS[i]) if (c[p] & bit && idx.has(p) && comp[idx.get(p)] === comp[idx.get(i)]) seen[col[idx.get(p)]] = 1;
-      if (seen[0] && seen[1]) { log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(i)} sees both colours of the chain, so it cannot be ${vname(d)}.`, { cells: [i], digit: d }); eraseMask(c, st, i, bit); return true; }
+      if (seen[0] && seen[1]) { log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(i)} sees both colours, so it can\u2019t be ${vname(d)}.`, { cells: [i], digit: d, whyZh: `${d} 的著色鏈：${coordZh(i)} 同時看到兩種顏色，所以它不能是 ${d}。` }); eraseMask(c, st, i, bit); return true; }
     }
   }
   return false;
@@ -856,11 +914,12 @@ function nextStep(g, opts = {}) {
       // every candidate dies: the board itself must contain a mistake
       const branches = results.slice(0, 2).map(({ d }) => {
         const proof = proveBranch(baseC, baseEff, baseC, i, d, { nodes: 160, steps: 1200, maxDepth: 30 });
-        return { assume: d, ok: false, verdict: proof.verdict ? proof.verdict.why : 'this candidate leads to no solution', proof };
+        return { assume: d, ok: false, verdict: proof.verdict ? proof.verdict.why : 'this candidate leads to no solution', verdictZh: proof.verdict ? proof.verdict.whyZh : '這個候選會導致無解', proof };
       });
       st.log.push({
         tech: 'trial', final: true, cell: i, cands: digitsOf(c[i]), branches,
-        why: `Every candidate of ${coord(i)} ${candStr(c, i)} leads to a contradiction, so there is a mistake on the board.`
+        why: `Every candidate of ${coord(i)} ${candStr(c, i)} leads to a contradiction, so there is a mistake on the board.`,
+        whyZh: `${coordZh(i)} ${candStrZh(c, i)} 的每個候選都會導致矛盾，所以盤面上有填錯的地方。`
       });
       return { cell: -1, digit: 0, steps: st.log, trial: true, stalled: true, branches };
     }
@@ -869,17 +928,20 @@ function nextStep(g, opts = {}) {
       const proof = solvable
         ? proveBranch(baseC, baseEff, baseC, i, d, { branch: false, steps: 4 })
         : proveBranch(baseC, baseEff, baseC, i, d, { nodes: 260, steps: 2600, maxDepth: 30 });
-      let verdict;
-      if (solvable) verdict = 'this candidate completes the grid';
-      else if (proof.verdict && proof.status === 'dead') verdict = proof.verdict.why;
-      else if (tr2.cell !== undefined) verdict = `the exhaustive search cannot get past ${coord(tr2.cell)}, which ends up with no candidate`;
-      else verdict = 'this candidate leads to no solution';
-      return { assume: d, ok: solvable, verdict, proof };
+      let verdict, verdictZh;
+      if (solvable) { verdict = 'this candidate completes the grid'; verdictZh = '這個候選可以完成整個盤面'; }
+      else if (proof.verdict && proof.status === 'dead') { verdict = proof.verdict.why; verdictZh = proof.verdict.whyZh; }
+      else if (tr2.cell !== undefined) { verdict = `the exhaustive search cannot get past ${coord(tr2.cell)}, which ends up with no candidate`; verdictZh = `窮舉搜尋走到 ${coordZh(tr2.cell)} 就卡住，因為那格最後沒有候選數字`; }
+      else { verdict = 'this candidate leads to no solution'; verdictZh = '這個候選會導致無解'; }
+      return { assume: d, ok: solvable, verdict, verdictZh, proof };
     });
     const bad = branches.filter(b => !b.ok).map(b => vname(b.assume));
+    const badZh = branches.filter(b => !b.ok).map(b => b.assume);
+    const good = vname(viable[0].d), goodZh = viable[0].d;
     st.log.push({
       tech: 'trial', final: true, cell: i, cands: digitsOf(c[i]), branches,
-      why: `No pattern applies here, so the candidates of ${coord(i)} ${candStr(c, i)} are followed one by one: ${bad.join(' and ')} ${bad.length > 1 ? 'both lead' : 'leads'} to a contradiction, while ${vname(viable[0].d)} completes the grid. So ${coord(i)} = ${vname(viable[0].d)}.`
+      why: `No pattern applies here, so each candidate in ${coord(i)} ${candStr(c, i)} is tried: ${bad.join(' and ')} ${bad.length > 1 ? 'both lead' : 'leads'} to a contradiction, while ${good} completes the grid. That means ${coord(i)} = ${good}.`,
+      whyZh: `這裡沒有可以直接套用的技巧，所以把 ${coordZh(i)} ${candStrZh(c, i)} 的候選一個一個試：${badZh.join('、')} 都會導致矛盾，只有 ${goodZh} 能完成盤面。因此 ${coordZh(i)} = ${goodZh}。`
     });
     return { cell: i, digit: viable[0].d, steps: st.log, trial: true, branches };
   }
@@ -890,13 +952,15 @@ function nextStep(g, opts = {}) {
 function contradiction(c, st, base) {
   for (let i = 0; i < 81; i++) if (base[i] && !c[i] && !st.eff[i]) {
     const why = digitsOf(base[i]).map(d => whyNot(st, c, i, d)).filter(Boolean);
-    return { why: `${coord(i)} is left with no candidate at all` + (why.length ? ` (${why.join('; ')})` : ''), cell: i };
+    const whyZh = digitsOf(base[i]).map(d => whyNotZh(st, c, i, d)).filter(Boolean);
+    return { why: `${coord(i)} has no candidate left at all` + (why.length ? ` (${why.join('; ')})` : ''), cell: i, whyZh: `${coordZh(i)} 已經沒有任何候選數字` + (whyZh.length ? `（${whyZh.join('；')}）` : '') };
   }
   for (const u of UNITS) for (let d = 1; d <= 9; d++) {
     if (u.some(i => st.eff[i] === d)) continue;
     if (!u.some(i => !st.eff[i] && (c[i] & BITS[d]))) {
       const why = u.filter(i => !st.eff[i] && (base[i] & BITS[d])).map(i => whyNot(st, c, i, d)).filter(Boolean);
-      return { why: `no cell of ${unitName(u)} can take ${vname(d)} any more` + (why.length ? ` (${why.join('; ')})` : ''), unit: unitIndexOf(u), digit: d };
+      const whyZh = u.filter(i => !st.eff[i] && (base[i] & BITS[d])).map(i => whyNotZh(st, c, i, d)).filter(Boolean);
+      return { why: `no cell in ${unitName(u)} can take ${vname(d)} any more` + (why.length ? ` (${why.join('; ')})` : ''), unit: unitIndexOf(u), digit: d, whyZh: `${unitNameZh(u)}裡已經沒有格子能放 ${d}` + (whyZh.length ? `（${whyZh.join('；')}）` : '') };
     }
   }
   return null;
@@ -919,7 +983,7 @@ function proveBranch(c0, eff0, base, cell, digit, opts = {}) {
     nodes++;
     if (nodes > budget.nodes || stepCount >= budget.steps) {
       node.status = 'budget';
-      node.verdict = { why: 'the proof continues deeper than shown' };
+      node.verdict = { why: 'the proof continues deeper than shown', whyZh: '證明還有更深的部分，沒有全部顯示' };
       return 'budget';
     }
     const c = Int32Array.from(cIn);
@@ -928,7 +992,7 @@ function proveBranch(c0, eff0, base, cell, digit, opts = {}) {
       const bad = contradiction(c, st, base);
       if (bad) { node.verdict = bad; node.status = 'dead'; return 'dead'; }
       if (!emptyCells(c).length) { node.status = 'alive'; return 'alive'; }
-      if (stepCount >= budget.steps) { node.status = 'budget'; node.verdict = { why: 'the proof continues deeper than shown' }; return 'budget'; }
+      if (stepCount >= budget.steps) { node.status = 'budget'; node.verdict = { why: 'the proof continues deeper than shown', whyZh: '證明還有更深的部分，沒有全部顯示' }; return 'budget'; }
       let acted = false;
       for (const [fn] of LADDER) {
         const before = Int32Array.from(c);
@@ -936,8 +1000,8 @@ function proveBranch(c0, eff0, base, cell, digit, opts = {}) {
       }
       if (!acted) break;
     }
-    if (!mayBranch) { node.status = 'open'; node.verdict = { why: 'no contradiction follows directly' }; return 'open'; }
-    if (depth >= budget.maxDepth) { node.status = 'budget'; node.verdict = { why: 'the proof goes deeper than shown' }; return 'budget'; }
+    if (!mayBranch) { node.status = 'open'; node.verdict = { why: 'no contradiction follows directly', whyZh: '直接推下去沒有出現矛盾' }; return 'open'; }
+    if (depth >= budget.maxDepth) { node.status = 'budget'; node.verdict = { why: 'the proof goes deeper than shown', whyZh: '證明比顯示的還要深' }; return 'budget'; }
     let bi = -1, bc = 10;
     for (let i = 0; i < 81; i++) if (c[i]) { const n = pop(c[i]); if (n < bc) { bc = n; bi = i; if (n === 2) break; } }
     if (bi < 0) { node.status = 'alive'; return 'alive'; }
@@ -956,7 +1020,7 @@ function proveBranch(c0, eff0, base, cell, digit, opts = {}) {
     if (alive) { node.status = 'alive'; return 'alive'; }
     if (budgetHit) { node.status = 'budget'; return 'budget'; }
     node.status = 'dead';
-    node.verdict = { why: `whichever digit ${coord(bi)} takes, a contradiction follows`, cell: bi, branch: true };
+    node.verdict = { why: `whichever digit ${coord(bi)} takes, a contradiction follows`, whyZh: `${coordZh(bi)} 不管填哪個數字，最後都會矛盾`, cell: bi, branch: true };
     return 'dead';
   }
   const c = Int32Array.from(c0);
@@ -1051,7 +1115,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   const S = {
     tier: 'expert', seed: null, grid: null, sol: null, user: new Int32Array(81), notes: new Int32Array(81),
     hintCells: new Uint8Array(81), sel: -1, notesMode: false, hints: 0, history: [],
-    startMs: 0, elapsed: 0, running: false, finished: false, rating: null, busy: false, palette: true, pkmn: false, icons: 'colour', gen: 0, reason: [],
+    startMs: 0, elapsed: 0, running: false, finished: false, rating: null, busy: false, palette: true, pkmn: false, icons: 'colour', lang: 'en', voiceOn: true, gen: 0, reason: [],
     reasonCell: -1, reasonSeq: 0, demoRun: false, pendingStep: null
   };
 
@@ -1246,12 +1310,13 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   function doHint() {
     if (S.finished || !S.grid) return;
     if (S.demoRun) { finishDemo(); return; }
+    Voice.prime(); Voice.preload(S.lang);
     const step = C.nextStep(boardNow());
     if (!step || step.cell < 0) {
       S.reason = step && step.steps && step.steps.length ? step.steps :
-        [{ tech: 'stuck', why: 'Nothing follows from the current entries — check for a mistake before going on.' }];
+        [{ tech: 'stuck', why: 'Nothing follows from the current entries \u2014 check for a mistake before going on.', whyZh: '從目前的盤面推不出下一步，先檢查有沒有填錯的地方。' }];
       S.reasonCell = -1; S.reasonSeq = (S.reasonSeq || 0) + 1;
-      S.checkMsg = 'Hint: no cell can be deduced yet';
+      S.checkMsg = loc('Hint: no cell can be deduced yet', '提示：目前還推不出任何格子');
       render(); save(); return;
     }
     S.reason = step.steps || []; S.reasonCell = step.cell; S.reasonSeq = (S.reasonSeq || 0) + 1;
@@ -1294,6 +1359,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     S.demoRun = false; S.pendingStep = null;
     fxEl.hidden = true; hintbar.hidden = true; fxClear();
     clearReasonFocus();
+    Voice.cancel();
     if (step) applyHint(step);
   }
   function cancelDemo() {
@@ -1302,8 +1368,43 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     S.demoRun = false; S.pendingStep = null;
     fxEl.hidden = true; hintbar.hidden = true; fxClear();
     clearReasonFocus();
+    Voice.cancel();
   }
   hintskip.addEventListener('click', finishDemo);
+  const reasonLangBtn = document.getElementById('reasonLang');
+  const reasonVoiceBtn = document.getElementById('reasonVoice');
+  const reasonTitleEl = document.getElementById('reasontitle');
+  function renderLangUi() {
+    document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
+    reasonLangBtn.textContent = S.lang === 'zh' ? 'EN' : '\u4e2d\u6587';
+    reasonLangBtn.title = loc('Switch the explanation to Chinese', 'Switch the explanation to English');
+    reasonTitleEl.textContent = loc('Explanation', '\u8a73\u89e3');
+    hintskip.textContent = loc('Skip', '\u8df3\u904e');
+  }
+  function renderVoiceUi(st) {
+    st = st || Voice.status();
+    reasonVoiceBtn.setAttribute('aria-pressed', String(S.voiceOn));
+    reasonVoiceBtn.dataset.state = (st.en === 'loading' || st.zh === 'loading') ? 'loading' : '';
+    const pct = S.lang === 'zh' ? st.zhPct : st.enPct;
+    const loading = S.lang === 'zh' ? st.zh === 'loading' : st.en === 'loading';
+    reasonVoiceBtn.title = !S.voiceOn ? loc('Voice off', '語音關閉')
+      : loading ? loc(`Downloading voice ${pct}%`, `語音下載中 ${pct}%`)
+        : loc('Voice on', '語音開啟');
+  }
+  reasonLangBtn.addEventListener('click', () => {
+    S.lang = S.lang === 'zh' ? 'en' : 'zh';
+    Voice.preload(S.lang);
+    renderLangUi();
+    reasonShown = -1; renderReason();
+    save();
+  });
+  reasonVoiceBtn.addEventListener('click', () => {
+    S.voiceOn = !S.voiceOn;
+    Voice.setMuted(!S.voiceOn);
+    if (!S.voiceOn) Voice.cancel();
+    renderVoiceUi();
+    save();
+  });
   function doCheck() {
     if (!S.grid) return;
     let bad = 0;
@@ -1373,15 +1474,64 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     renderReason();
   }
   const escHtml = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  const mdCoord = t => escHtml(t)
-    .replace(/\br(\d)c(\d)/g, '<code>r$1c$2</code>')
-    .replace(/\{([\d,]+)\}/g, '<code>{$1}</code>');
+  const loc = (en, zh) => S.lang === 'zh' ? zh : en;
+  const pickWhy = o => !o ? '' : (S.lang === 'zh' ? (o.whyZh || o.why || '') : (o.why || ''));
+  const mdCoord = t => {
+    const s = escHtml(t);
+    if (S.lang === 'zh') return s
+      .replace(/\br(\d)c(\d)\b/g, '第 $1 列第 $2 欄')
+      .replace(/\{([\d,\s]+)\}/g, (m, g) => '{' + g.split(',').map(x => x.trim()).join('、') + '}');
+    return s
+      .replace(/\br(\d)c(\d)\b/g, '<code>r$1c$2</code>')
+      .replace(/\{([\d,\s]+)\}/g, (m, g) => '<code>{' + g.split(',').map(x => x.trim()).join(',') + '}</code>');
+  };
   /* ---------------- hint explanation + on-board demo ---------------- */
   let reasonShown = -1, proofCache = [], reasonActive = null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const coordOf = i => 'r' + (Math.floor(i / 9) + 1) + 'c' + (i % 9 + 1);
   const digitsOfMask = m => { const a = []; for (let d = 1; d <= 9; d++) if (m & C.BITS[d]) a.push(d); return a; };
-  const techLabel = t => escHtml(String(t || '')).replace(/^\w/, m => m.toUpperCase());
+  /* turn the on-screen caption into something a voice can read naturally */
+  function speechText(text, lang) {
+    let t = String(text || '');
+    if (lang === 'zh') {
+      t = t.replace(/\br(\d)c(\d)\b/g, '第 $1 列第 $2 欄')
+        .replace(/\bc(\d)\b/g, '第 $1 欄')
+        .replace(/\br(\d)\b/g, '第 $1 列')
+        .replace(/[{}]/g, '')
+        .replace(/\s*=\s*/g, ' 是 ')
+        .replace(/[\u2014\u2013]/g, '，')
+        .replace(/\u2192/g, '，所以')
+        .replace(/\u00b7/g, '，')
+        .replace(/;\s*/g, '；')
+        .replace(/(\d),(\d)/g, '$1、$2')
+        .replace(/[`"\u201c\u201d]/g, '');
+    } else {
+      t = t.replace(/\br(\d)c(\d)\b/g, 'row $1, column $2')
+        .replace(/\bc(\d)\b/g, 'column $1')
+        .replace(/\br(\d)\b/g, 'row $1')
+        .replace(/[{}]/g, '')
+        .replace(/\s*=\s*/g, ' is ')
+        .replace(/[\u2014\u2013]/g, ', ')
+        .replace(/\u2192/g, ', so ')
+        .replace(/\u00b7/g, ', ')
+        .replace(/;\s*/g, '; ')
+        .replace(/(\d),(\d)/g, '$1, $2')
+        .replace(/[`"\u201c\u201d]/g, '');
+    }
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  const TECH_ZH = {
+    'naked single': '唯一餘數', 'hidden single': '唯一解', 'naked pair': '裸對', 'naked triple': '裸三',
+    'naked quad': '裸四', 'hidden pair': '隱對', 'hidden triple': '隱三', pointing: '區塊摒除',
+    claiming: '行列摒除', 'x-wing': 'X-Wing', swordfish: '劍魚', jellyfish: '水母', 'xy-wing': 'XY-Wing',
+    'xyz-wing': 'XYZ-Wing', 'w-wing': 'W-Wing', 'unique rectangle': '唯一矩形', colouring: '著色',
+    trial: '試誤', stuck: '卡住了'
+  };
+  const techLabel = t => {
+    const s = String(t || '');
+    if (S.lang === 'zh') return escHtml(TECH_ZH[s.toLowerCase()] || s);
+    return escHtml(s).replace(/^\w/, m => m.toUpperCase());
+  };
   const shortWhy = (t, n = 150) => { const s = String(t || ''); return s.length > n ? s.slice(0, n - 1).trimEnd() + '\u2026' : s; };
 
   /* proof tree -> readable lines */
@@ -1397,30 +1547,30 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
           else { out.push({ d: d + 1, k: 'assume', a: ch.assume }); walk(ch, d + 1); }
         }
         const groups = new Map();
-        for (const ch of simple) { const k = ch.verdict.why; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(ch.assume); }
-        for (const [why, as] of groups) out.push({ d: d + 1, k: 'dead', v: { why, assumes: as } });
+        for (const ch of simple) { const k = ch.verdict.why; if (!groups.has(k)) groups.set(k, []); groups.get(k).push({ a: ch.assume, v: ch.verdict }); }
+        for (const [why, as] of groups) out.push({ d: d + 1, k: 'dead', v: { why, whyZh: as[0].v.whyZh, assumes: as.map(x => x.a) } });
         return;
       }
       if (node.status === 'dead' && node.verdict) out.push({ d, k: 'dead', v: node.verdict });
       else if (node.status === 'open') out.push({ d, k: 'open' });
       else if (node.status === 'alive') out.push({ d, k: 'alive' });
-      else if (node.status === 'budget') out.push({ d, k: 'note', text: 'The proof continues deeper; the exhaustive search still rules this candidate out.' });
+      else if (node.status === 'budget') out.push({ d, k: 'note', text: 'The proof continues deeper; the exhaustive search still rules this candidate out.', textZh: '證明還有更深的部分；窮舉搜尋仍然排除了這個候選。' });
     };
     walk(root, 0);
     return out;
   }
   function proofLineHtml(l, max) {
     const cls = 'pl d' + Math.min(l.d, 3);
-    if (l.k === 'step') return `<div class="${cls}"><b>${techLabel(l.s.tech)}</b> \u2014 ${mdCoord(max ? shortWhy(l.s.why, max) : l.s.why)}</div>`;
-    if (l.k === 'assume') return `<div class="${cls} assume">If ${mdCoord(coordOf(l.a.cell))} = ${l.a.digit}:</div>`;
-    if (l.k === 'branch') return `<div class="${cls} branch">Case split: ${mdCoord(coordOf(l.b.cell))} can only be {${l.b.cands.join(',')}}.</div>`;
+    if (l.k === 'step') { const w = pickWhy(l.s); return `<div class="${cls}"><b>${techLabel(l.s.tech)}</b> \u2014 ${mdCoord(max ? shortWhy(w, max) : w)}</div>`; }
+    if (l.k === 'assume') return `<div class="${cls} assume">${loc('If', '假設')} ${mdCoord(coordOf(l.a.cell))} = ${l.a.digit}${loc(':', '：')}</div>`;
+    if (l.k === 'branch') return `<div class="${cls} branch">${loc('Case split:', '分情況討論：')} ${mdCoord(coordOf(l.b.cell))} ${loc('can only be', '只能是')} {${l.b.cands.join(loc(',', '、'))}}.</div>`;
     if (l.k === 'dead') {
-      const pre = l.v.assumes ? `${l.v.assumes.map(a => mdCoord(coordOf(a.cell)) + ' = ' + a.digit).join(' or ')}: ` : '';
-      return `<div class="${cls} dead">${pre}${mdCoord(l.v.why)}</div>`;
+      const pre = l.v.assumes ? `${l.v.assumes.map(a => mdCoord(coordOf(a.cell)) + ' = ' + a.digit).join(loc(' or ', ' 或 '))}${loc(': ', '：')}` : '';
+      return `<div class="${cls} dead">${pre}${mdCoord(pickWhy(l.v))}</div>`;
     }
-    if (l.k === 'open') return `<div class="${cls}">No contradiction follows here.</div>`;
-    if (l.k === 'alive') return `<div class="${cls}">The grid completes.</div>`;
-    return `<div class="${cls}">${mdCoord(l.text || (l.v && l.v.why) || '')}</div>`;
+    if (l.k === 'open') return `<div class="${cls}">${loc('No contradiction follows here.', '這裡沒有出現矛盾。')}</div>`;
+    if (l.k === 'alive') return `<div class="${cls}">${loc('The grid completes.', '盤面可以完成。')}</div>`;
+    return `<div class="${cls}">${mdCoord(loc(l.text || '', l.textZh || '') || (l.v ? pickWhy(l.v) : ''))}</div>`;
   }
   /* short form: the opening chain, the first case split, and how each case ends */
   function compactProofLines(node) {
@@ -1430,15 +1580,15 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       out.push({ d: 0, k: 'branch', b: node.branch });
       for (const ch of node.children || []) {
         out.push({ d: 1, k: 'assume', a: ch.assume });
-        if (ch.status === 'dead' && ch.verdict) out.push({ d: 1, k: 'dead', v: { why: ch.verdict.why } });
+        if (ch.status === 'dead' && ch.verdict) out.push({ d: 1, k: 'dead', v: ch.verdict });
         else if (ch.status === 'alive') out.push({ d: 1, k: 'alive' });
-        else if (ch.status === 'budget') out.push({ d: 1, k: 'note', text: 'the proof continues deeper' });
+        else if (ch.status === 'budget') out.push({ d: 1, k: 'note', text: 'the proof continues deeper', textZh: '證明還有更深的部分' });
         else if (ch.branch) out.push({ d: 1, k: 'branch', b: ch.branch });
       }
     } else if (node.status === 'dead' && node.verdict) out.push({ d: 0, k: 'dead', v: node.verdict });
     else if (node.status === 'open') out.push({ d: 0, k: 'open' });
     else if (node.status === 'alive') out.push({ d: 0, k: 'alive' });
-    else if (node.status === 'budget') out.push({ d: 0, k: 'note', text: 'the proof continues deeper; the exhaustive search still rules this candidate out.' });
+    else if (node.status === 'budget') out.push({ d: 0, k: 'note', text: 'the proof continues deeper; the exhaustive search still rules this candidate out.', textZh: '證明還有更深的部分；窮舉搜尋仍然排除了這個候選。' });
     return out;
   }
   function renderCase(b, cell, ci) {
@@ -1449,9 +1599,9 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     const omitted = lines.length;
     const k = lines.length ? proofCache.push(lines) - 1 : -1;
     return `<div class="case ${b.ok ? 'ok' : 'no'}" data-ci="${ci}">
-      <div class="casehead">${b.ok ? '\u2713' : '\u2717'} ${mdCoord(coordOf(cell))} = ${b.assume} <span class="vd">\u2192 ${b.ok ? 'completes the grid' : escHtml(b.verdict || 'leads to a contradiction')}</span></div>
+      <div class="casehead">${b.ok ? '\u2713' : '\u2717'} ${mdCoord(coordOf(cell))} = ${b.assume} <span class="vd">\u2192 ${b.ok ? loc('completes the grid', '可以完成盤面') : escHtml(S.lang === 'zh' ? (b.verdictZh || b.verdict || '會導致矛盾') : (b.verdict || 'leads to a contradiction'))}</span></div>
       ${compact.length ? `<div class="proof">${compact.map(l => proofLineHtml(l, 180)).join('')}</div>` : ''}
-      ${!b.ok && omitted > compact.length ? `<details class="fp" data-k="${k}"><summary>Show the full refutation (${lines.length} lines)</summary><div class="fpbody"></div></details>` : ''}
+      ${!b.ok && omitted > compact.length ? `<details class="fp" data-k="${k}"><summary>${loc(`Show the full refutation (${lines.length} lines)`, `查看完整推翻過程（${lines.length} 行）`)}</summary><div class="fpbody"></div></details>` : ''}
     </div>`;
   }
   function renderReason() {
@@ -1463,7 +1613,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     reasonEl.hidden = false;
     proofCache = [];
     reasonList.innerHTML = S.reason.map((st, ri) => {
-      const head = `<li${st.final ? ' class="final"' : ''} data-ri="${ri}"><b>${techLabel(st.tech)}</b> \u2014 ${mdCoord(st.why)}`;
+      const head = `<li${st.final ? ' class="final"' : ''} data-ri="${ri}"><b>${techLabel(st.tech)}</b> \u2014 ${mdCoord(pickWhy(st))}`;
       if (!st.branches || !st.branches.length) return head + '</li>';
       const cell = st.cell != null ? st.cell : (S.reasonCell >= 0 ? S.reasonCell : 0);
       return head + '<div class="cases">' + st.branches.map((b, ci) => renderCase(b, cell, ci)).join('') + '</div></li>';
@@ -1474,7 +1624,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       if (!body || body.dataset.done) return;
       const lines = proofCache[+det.dataset.k] || [];
       const LIMIT = 1500;
-      body.innerHTML = lines.slice(0, LIMIT).map(l => proofLineHtml(l)).join('') + (lines.length > LIMIT ? `<div class="pl">\u2026 ${lines.length - LIMIT} more lines</div>` : '');
+      body.innerHTML = lines.slice(0, LIMIT).map(l => proofLineHtml(l)).join('') + (lines.length > LIMIT ? `<div class="pl">${loc(`\u2026 ${lines.length - LIMIT} more lines`, `\u2026 還有 ${lines.length - LIMIT} 行`)}</div>` : '');
       body.dataset.done = '1';
     });
   }
@@ -1569,7 +1719,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       ev.push({ t: 'assume', cell: step.cell, digit: b.assume, ok: b.ok, ...at, ms: 430 });
       if (b.ok) {
         for (const s of ((b.proof && b.proof.steps) || []).slice(0, 3)) ev.push({ t: 'step', s, ...at, ms: 360 });
-        ev.push({ t: 'note', text: `No contradiction follows \u2014 ${b.assume} is the one.`, ...at, ms: 620 });
+        ev.push({ t: 'note', text: `No contradiction follows \u2014 ${b.assume} is the one.`, textZh: `沒有出現矛盾，所以就是 ${b.assume}。`, ...at, ms: 620 });
       } else if (b === deep && b.proof) {
         for (const s of (b.proof.steps || []).slice(0, 3)) ev.push({ t: 'step', s, ...at, ms: 400 });
         if (b.proof.branch) {
@@ -1581,10 +1731,10 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
             ev.push({ t: 'clear', ...at, ms: 200 });
           }
           const rest = b.proof.children.length - 2;
-          if (rest > 0) ev.push({ t: 'note', text: `\u2026 ${rest} more cases here, each one ends in a contradiction.`, ...at, ms: 900 });
+          if (rest > 0) ev.push({ t: 'note', text: `\u2026 ${rest} more cases here, each one ends in a contradiction.`, textZh: `\u2026 這裡還有 ${rest} 個情況，每個都會導致矛盾。`, ...at, ms: 900 });
         } else if (b.proof.verdict) ev.push({ t: 'dead', v: b.proof.verdict, ...at, ms: 800 });
       } else {
-        ev.push({ t: 'note', text: `Also impossible: ${shortWhy(b.verdict, 110)}`, ...at, ms: 760 });
+        ev.push({ t: 'note', text: `Also impossible: ${shortWhy(b.verdict, 110)}`, textZh: `也不可能：${shortWhy(b.verdictZh || b.verdict, 110)}`, ...at, ms: 760 });
       }
       if (!b.ok) ev.push({ t: 'refute', cell: step.cell, ...at, ms: 520 });
       ev.push({ t: 'clear', ...at, ms: 260 });
@@ -1592,6 +1742,8 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     ev.push({ t: 'conclude', cell: step.cell, digit: step.digit, ri: finalRi, ms: 1000 });
     return ev;
   }
+  const capCoord = i => loc(coordOf(i), `第 ${Math.floor(i / 9) + 1} 列第 ${i % 9 + 1} 欄`);
+  let lastSpoken = '';
   async function playEvent(ev, run) {
     if (ev.ri != null) setReasonFocus(ev.ri, ev.ci);
     switch (ev.t) {
@@ -1600,13 +1752,15 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
         const c = C.candsFrom(boardNow());
         const ds = ev.cands || (c ? digitsOfMask(c[ev.cell]) : []);
         fxPatch(ev.cell, { cands: Object.fromEntries(ds.map(d => [d, 'on'])) });
-        setCap(`${coordOf(ev.cell)} still has ${ds.length} candidates \u2014 each one is tested in turn.`);
+        setCap(loc(`${coordOf(ev.cell)} still has ${ds.length} candidates \u2014 each one is tested in turn.`,
+          `${capCoord(ev.cell)} 還有 ${ds.length} 個候選數字，會一個一個測試。`));
         break;
       }
       case 'assume':
         fxInit(); fxUnfocus();
         fxPatch(ev.cell, { big: ev.digit, kind: 'trial', cands: null, dead: false, warn: false });
-        setCap(`Assume ${coordOf(ev.cell)} = ${vname(ev.digit)}. What must follow?`);
+        setCap(loc(`Assume ${coordOf(ev.cell)} = ${vname(ev.digit)}. What must follow?`,
+          `假設 ${capCoord(ev.cell)} = ${ev.digit}，接下來會怎樣？`));
         break;
       case 'step': {
         const s = ev.s;
@@ -1618,39 +1772,46 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
           if (a.kind === 'place') fxPatch(a.cell, { big: a.digit, kind: 'placed', cands: null });
           else if (a.kind === 'elim') fxElim(a.cell, a.digits, a.left);
         }
-        setCap(shortWhy(s.why));
+        setCap(shortWhy(pickWhy(s)));
         break;
       }
       case 'branch': {
         fxInit(); fxUnfocus();
         const cur = fxState[ev.b.cell] || fxBlank();
         fxPatch(ev.b.cell, cur.big ? { branch: true } : { branch: true, big: 0, cands: Object.fromEntries(ev.b.cands.map(d => [d, 'on'])) });
-        setCap(`${coordOf(ev.b.cell)} can only be {${ev.b.cands.map(vname).join(', ')}} now, so each case is followed.`);
+        setCap(loc(`${coordOf(ev.b.cell)} can only be {${ev.b.cands.map(vname).join(', ')}} now, so each case is followed.`,
+          `${capCoord(ev.b.cell)} 現在只能是 {${ev.b.cands.join('、')}}，所以每個情況都會試一次。`));
         break;
       }
       case 'dead': {
         const v = ev.v;
         if (v.cell != null) fxPatch(v.cell, { dead: true, warn: false });
         else if (v.unit != null) fxHighlight(v.unit, 'warn');
-        setCap('Contradiction: ' + shortWhy(v.why, 170));
+        setCap(loc('Contradiction: ' + shortWhy(v.why, 170), '矛盾：' + shortWhy(v.whyZh || v.why, 170)));
         break;
       }
-      case 'note': setCap(ev.text); break;
+      case 'note': setCap(loc(ev.text, ev.textZh || ev.text)); break;
       case 'refute':
         fxPatch(ev.cell, { dead: true });
-        setCap(`${coordOf(ev.cell)} cannot be that digit \u2014 the assumption is dead.`);
+        setCap(loc(`${coordOf(ev.cell)} cannot be that digit \u2014 the assumption is dead.`,
+          `${capCoord(ev.cell)} 不能是這個數字，這個假設已經被推翻了。`));
         break;
       case 'conclude':
         fxInit(); fxUnfocus();
         fxPatch(ev.cell, { big: ev.digit, kind: 'placed', cands: null, dead: false, warn: false });
-        setCap(`Therefore ${coordOf(ev.cell)} = ${vname(ev.digit)}.`);
+        setCap(loc(`Therefore ${coordOf(ev.cell)} = ${vname(ev.digit)}.`, `因此 ${capCoord(ev.cell)} = ${ev.digit}。`));
         break;
     }
-    await sleep(ev.ms);
+    const cap = hintcap.textContent;
+    const say = ev.t === 'step' ? pickWhy(ev.s) : ev.t === 'dead' ? pickWhy(ev.v) : cap;
+    const spoken = say && say !== lastSpoken ? Voice.speak(speechText(say, S.lang), S.lang) : null;
+    lastSpoken = say;
+    await Promise.all([sleep(ev.ms), spoken]);
     return run === hintRun;
   }
   async function runDemo(step, run) {
     fxInit();
+    lastSpoken = '';
     hintbar.hidden = false;
     const stack = [];
     for (const ev of demoEvents(step)) {
@@ -1665,12 +1826,486 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   function flash(el) { el.classList.add('pop'); flashQ.push(el); if (flashQ.length > 3) { const old = flashQ.shift(); setTimeout(() => old.classList.remove('pop'), 180); } }
   setInterval(() => { if (S.running) { S.elapsed = performance.now() - S.startMs; render(); } }, 500);
 
+  /* ---------------- neural voice ---------------- */
+  /* Ported from news.html: on-device phonon (English) and Kokoro-82M-zh (Chinese),
+     with the local edge-tts server and the system voice as fallbacks. */
+  const Voice = (() => {
+    const BASE = (new URLSearchParams(location.search).get('tts') || 'http://127.0.0.1:8765').replace(/\/+$/, '');
+    const EN_SERVER_VOICE = 'en-US-AvaMultilingualNeural';
+    const ZH_SERVER_VOICE = 'zh-TW-HsiaoChenNeural';
+    const PHONON = {
+      pkgs: ['https://cdn.jsdelivr.net/npm/phonon-tts@0.8.1/+esm', 'https://esm.sh/phonon-tts@0.8.1'],
+      files: 'https://cdn.jsdelivr.net/npm/phonon-tts@0.8.1',
+      model: 'hf://gradium/phonon-31m-en@8f7a37c94a4c58b04c8287300c53f11d2e208eae',
+      voice: 'Hadley',
+      voiceUrl: 'https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/4SZHfMpw-p46Ywgs.safetensors',
+      temperature: 0.3, seed: 4242424242424242, rate: 24000
+    };
+    const KOKORO = {
+      pkgs: ['https://cdn.jsdelivr.net/npm/@uzen/kokoro-js/+esm', 'https://esm.sh/@uzen/kokoro-js'],
+      transformers: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0/+esm',
+      model: 'onnx-community/Kokoro-82M-v1.1-zh-ONNX',
+      voicePath: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.1-zh-ONNX/resolve/main/voices',
+      voice: 'zf_001', rate: 24000
+    };
+    const phonon = { status: 'off', pct: 0, tts: null, promise: null };
+    const kokoro = { status: 'off', pct: 0, tts: null, promise: null, broken: false };
+    const ttsCache = new Map(), TTS_CACHE_MAX = 16;
+    const speechCache = new Map(), SPEECH_CACHE_MAX = 8;
+    let audioCtx = null, audioEl = null, stopCurrent = null, pendingFinish = null, token = 0, muted = false, notify = null;
+    const started = { en: false, zh: false };
+
+    const hasCJK = s => /[\u3400-\u9fff\uf900-\ufaff]/.test(s);
+    const fire = () => { if (notify) { try { notify(status()); } catch (e) { } } };
+
+    function ctx() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        audioCtx = new Ctx();
+      }
+      return audioCtx;
+    }
+    function prime() {
+      const c = ctx();
+      if (c && c.state === 'suspended') { try { c.resume(); } catch (e) { } }
+    }
+
+    /* ---------- pcm cleanup (same goal as news.html's tidy()) ---------- */
+    function tidyPcm(data, rate) {
+      const f = new Float32Array(data.length);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = Number(data[i]);
+        const safe = Number.isFinite(v) ? v : 0;
+        f[i] = safe;
+        sum += safe;
+      }
+      const mean = f.length ? sum / f.length : 0;
+      let peak = 0;
+      for (let i = 0; i < f.length; i++) { f[i] -= mean; peak = Math.max(peak, Math.abs(f[i])); }
+      const gain = peak > 0.001 ? Math.min(0.85 / peak, 2) : 1;
+      const fade = Math.min(Math.round(rate * 0.012), Math.floor(f.length / 2));
+      for (let i = 0; i < f.length; i++) {
+        const edge = Math.min(i, f.length - 1 - i);
+        const w = fade > 0 && edge < fade ? 0.5 - 0.5 * Math.cos(Math.PI * edge / fade) : 1;
+        f[i] = f[i] * gain * w;
+      }
+      let start = 0, end = f.length;
+      while (start < end && Math.abs(f[start]) < 0.002) start++;
+      while (end > start && Math.abs(f[end - 1]) < 0.002) end--;
+      if (end - start < rate * 0.05) return f;
+      const pad = Math.round(rate * 0.02);
+      start = Math.max(0, start - pad);
+      end = Math.min(f.length, end + pad);
+      return start === 0 && end === f.length ? f : f.slice(start, end);
+    }
+
+    function cachedSpeech(key, job) {
+      const hit = speechCache.get(key);
+      if (hit) return hit;
+      const entry = job()
+        .then(value => { if (!value) speechCache.delete(key); return value; })
+        .catch(() => { speechCache.delete(key); return null; });
+      speechCache.set(key, entry);
+      while (speechCache.size > SPEECH_CACHE_MAX) speechCache.delete(speechCache.keys().next().value);
+      return entry;
+    }
+
+    /* ---------- model cache (IndexedDB), so reloads don't re-download ---------- */
+    const DB = 'sudoku-voice-models', STORE = 'files';
+    let dbP = null;
+    function modelCacheOpen() {
+      if (dbP) return dbP;
+      const open = version => new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB, version);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      dbP = new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) { reject(new Error('no IndexedDB')); return; }
+        open(1).then(db => {
+          if (db.objectStoreNames.contains(STORE)) { resolve(db); return; }
+          const nextVersion = db.version + 1;
+          db.close();
+          return open(nextVersion).then(resolve);
+        }).catch(reject);
+      });
+      return dbP;
+    }
+    function modelCacheGet(key) {
+      return modelCacheOpen().then(db => new Promise((resolve, reject) => {
+        const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      }));
+    }
+    function modelCacheSet(key, entry) {
+      return modelCacheOpen().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).put(entry, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      }));
+    }
+    const modelCache = {
+      async match(key) {
+        try {
+          const entry = await modelCacheGet(String(key));
+          if (!entry) return undefined;
+          return new Response(entry.body, { status: 200, headers: entry.headers });
+        } catch (e) { return undefined; }
+      },
+      async put(key, response) {
+        try {
+          const body = await response.arrayBuffer();
+          if (!body || !body.byteLength) return;
+          const headers = [];
+          response.headers.forEach((value, name) => headers.push([name, value]));
+          await modelCacheSet(String(key), { body, headers, t: Date.now() });
+        } catch (e) { }
+      }
+    };
+
+    /* ---------- English: phonon-31m-en (Hadley) ---------- */
+    function loadPhonon() {
+      if (phonon.promise) return phonon.promise;
+      phonon.status = 'loading'; phonon.pct = 0; fire();
+      phonon.promise = (async () => {
+        let lastError = null;
+        for (const pkg of PHONON.pkgs) {
+          try {
+            const mod = await import(pkg);
+            if (!mod || !mod.PhononTTS) throw new Error('phonon-tts has no PhononTTS');
+            const workerText = await fetch(PHONON.files + '/worker.js').then(res => {
+              if (!res.ok) throw new Error('worker download failed');
+              return res.text();
+            });
+            // file:// pages cannot start a cross-origin worker, so rewrite the
+            // relative imports and boot it from a data: URL instead.
+            const patched = workerText
+              .split("from './").join("from '" + PHONON.files + '/')
+              .split("import('./").join("import('" + PHONON.files + '/')
+              .split("new URL('./").join("new URL('" + PHONON.files + '/');
+            const workerUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(patched);
+            const tts = await mod.PhononTTS.load({
+              model: PHONON.model, lang: 'en', quant: 'q8', device: 'auto', workerUrl, cache: false,
+              wasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm',
+              simdWasmUrl: PHONON.files + '/wasm/phonon_tts_bg.wasm',
+              threadsWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
+              threadsSimdWasmUrl: PHONON.files + '/wasm-threads/phonon_tts_bg.wasm',
+              onProgress: p => {
+                if (p && p.status === 'progress' && p.total) {
+                  phonon.pct = Math.max(phonon.pct, Math.min(99, Math.round(p.loaded / p.total * 100)));
+                  fire();
+                }
+              }
+            });
+            if (!tts || !tts.synth || !tts.addVoice) throw new Error('voice model not initialised');
+            await tts.addVoice(PHONON.voice, PHONON.voiceUrl);
+            phonon.tts = tts; phonon.status = 'ready'; phonon.pct = 100; fire();
+            return tts;
+          } catch (error) { lastError = error; }
+        }
+        phonon.status = 'failed'; fire();
+        throw lastError || new Error('phonon could not load');
+      })();
+      return phonon.promise;
+    }
+
+    function phononSamples(text) {
+      return cachedSpeech('phonon|' + text, async () => {
+        const tts = await loadPhonon();
+        const pcm = await tts.synth(text, { voice: PHONON.voice, temperature: PHONON.temperature, seed: PHONON.seed });
+        const data = (pcm && (pcm.audio || pcm.data || pcm.waveform)) || pcm;
+        if (!data || !data.length) throw new Error('phonon produced no audio');
+        return tidyPcm(data, PHONON.rate);
+      });
+    }
+
+    /* ---------- Chinese: Kokoro-82M v1.1 zh ---------- */
+    function loadKokoro(forceWasm = false) {
+      if (kokoro.promise && !forceWasm) return kokoro.promise;
+      kokoro.status = 'loading'; kokoro.pct = 0; fire();
+      kokoro.promise = (async () => {
+        let lastError = null;
+        for (const pkg of KOKORO.pkgs) {
+          try {
+            const mod = await import(pkg);
+            if (!mod || !mod.KokoroTTS) throw new Error('kokoro-js has no KokoroTTS');
+            try {
+              const tf = await import(KOKORO.transformers);
+              if (tf && tf.env) {
+                tf.env.useCustomCache = true;
+                tf.env.customCache = modelCache;
+                tf.env.useBrowserCache = false;
+              }
+            } catch (e) { }
+            const tts = await mod.KokoroTTS.from_pretrained(KOKORO.model, {
+              dtype: 'q4',
+              device: !forceWasm && navigator.gpu ? 'webgpu' : 'wasm',
+              voicePath: KOKORO.voicePath,
+              progress_callback: p => {
+                if (p && p.status === 'progress' && p.total) {
+                  kokoro.pct = Math.max(kokoro.pct, Math.min(99, Math.round(p.loaded / p.total * 100)));
+                  fire();
+                }
+              }
+            });
+            if (!tts || !tts.generate) throw new Error('Chinese voice model not initialised');
+            kokoro.tts = tts; kokoro.status = 'ready'; kokoro.pct = 100; fire();
+            return tts;
+          } catch (error) { lastError = error; }
+        }
+        kokoro.status = 'failed'; fire();
+        throw lastError || new Error('Kokoro could not load');
+      })();
+      return kokoro.promise;
+    }
+
+    function kokoroSamples(text) {
+      return cachedSpeech('kokoro|' + KOKORO.voice + '|' + text, async () => {
+        let tts;
+        try { tts = await loadKokoro(); }
+        catch (e) { tts = await loadKokoro(true); }
+        const audio = await tts.generate(text, { voice: KOKORO.voice, speed: 1 });
+        const data = (audio && (audio.audio || audio.data || audio.waveform)) || audio;
+        if (!data || !data.length) throw new Error('Kokoro produced no audio');
+        // some GPU/browser combinations output all NaN or silence: mark it broken and fall back
+        let finite = 0, peak = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = Number(data[i]);
+          if (!Number.isFinite(v)) continue;
+          finite++;
+          if (Math.abs(v) > peak) peak = Math.abs(v);
+        }
+        if (!finite || finite < data.length * 0.9 || peak < 1e-4) {
+          kokoro.broken = true; fire();
+          throw new Error('Kokoro audio invalid');
+        }
+        const rate = (audio && audio.sampling_rate) || KOKORO.rate;
+        return { samples: tidyPcm(data, rate), rate };
+      });
+    }
+
+    /* ---------- playback ---------- */
+    function playBuffer(samples, rate) {
+      return new Promise(resolve => {
+        const c = ctx();
+        if (!c) { resolve('unavailable'); return; }
+        if (c.state === 'suspended') { try { c.resume(); } catch (e) { } }
+        let src;
+        try {
+          const buf = c.createBuffer(1, samples.length, rate);
+          buf.getChannelData(0).set(samples);
+          src = c.createBufferSource();
+          src.buffer = buf;
+          src.connect(c.destination);
+        } catch (e) { resolve('unavailable'); return; }
+        let done = false;
+        let watchdog = 0;
+        const fin = r => {
+          if (done) return;
+          done = true;
+          clearTimeout(watchdog);
+          src.onended = null;
+          try { src.stop(); } catch (e) { }
+          if (stopCurrent === stop) stopCurrent = null;
+          resolve(r);
+        };
+        const stop = () => fin('stopped');
+        stopCurrent = stop;
+        src.onended = () => fin('ended');
+        try { src.start(); } catch (e) { fin('error'); return; }
+        // if the context never actually plays (autoplay blocked), don't hang the demo forever
+        watchdog = setTimeout(() => fin('ended'), (samples.length / rate) * 1000 + 4000);
+      });
+    }
+
+    function playServer(text, voice) {
+      return new Promise(resolve => {
+        const controller = new AbortController();
+        if (!audioEl) { audioEl = new Audio(); audioEl.preload = 'auto'; }
+        const audio = audioEl;
+        let url = '', done = false;
+        const fin = r => {
+          if (done) return;
+          done = true;
+          audio.onended = null; audio.onerror = null;
+          try { audio.pause(); } catch (e) { }
+          if (url) URL.revokeObjectURL(url);
+          if (stopCurrent === stop) stopCurrent = null;
+          resolve(r);
+        };
+        const stop = () => { controller.abort(); fin('stopped'); };
+        stopCurrent = stop;
+        fetchTTS(text, voice, controller.signal)
+          .then(blob => {
+            if (done) return;
+            url = URL.createObjectURL(blob);
+            audio.src = url;
+            audio.onended = () => fin('ended');
+            audio.onerror = () => fin('error');
+            return audio.play();
+          })
+          .catch(() => fin('error'));
+      });
+    }
+
+    function fetchTTS(text, voice, signal) {
+      const key = voice + '|' + text;
+      const cached = ttsCache.get(key);
+      if (cached) return Promise.resolve(cached);
+      const url = BASE + '/tts?voice=' + encodeURIComponent(voice) + '&rate=%2B0%25&text=' + encodeURIComponent(text);
+      return fetch(url, { signal })
+        .then(res => { if (!res.ok) throw new Error('TTS HTTP ' + res.status); return res.blob(); })
+        .then(blob => {
+          if (!blob.size) throw new Error('TTS returned no audio');
+          ttsCache.set(key, blob);
+          if (ttsCache.size > TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
+          return blob;
+        });
+    }
+
+    /* ---------- system voice ---------- */
+    function scoreVoice(voice, chinese) {
+      const lang = String(voice.lang || '').replace('_', '-').toLowerCase();
+      let score = 0;
+      if (chinese) {
+        if (lang.startsWith('zh-tw')) score += 60;
+        else if (lang.startsWith('zh')) score += 40;
+        else score -= 40;
+      } else {
+        if (lang.startsWith('en-us')) score += 50;
+        else if (lang.startsWith('en')) score += 30;
+        else score -= 40;
+      }
+      if (/(meijia|美佳|hsiao.?chen|曉臻|hsiao.?yu|曉雨|xiaoxiao|曉曉|ting.?ting|婷婷|sinji|善怡|yu.?shu|雅婷|li.?mu)/i.test(voice.name)) score += 15;
+      if (/(samantha|ava\b|aria\b|jenny|zira|michelle|karen|moira|tessa|victoria|allison|susan|google us english|google uk english female|female|女)/i.test(voice.name)) score += 22;
+      if (/(premium|enhanced|natural|neural|online|網路|進階|增強|siri)/i.test(voice.name)) score += 12;
+      if (/(google).*(國語|中文|普通話|粵語)/i.test(voice.name)) score += 12;
+      if (/(grandma|grandpa|eddy|flo\b|rocko|reed\b|shelley|sandy|jester|bubbles|trinoids|whisper|wobble|zarvox|albert|bahh|bells|boing|bruce|hysterical|junior|kathy|ralph|superstar|bad news|good news|cellos|organ)/i.test(voice.name)) score -= 28;
+      if (/(^|[\s(])(alex|daniel|fred|tom|david|mark|aaron|nathan)([\s)]|$)/i.test(voice.name)) score -= 12;
+      if (/(compact|eloquence|精簡|default)/i.test(voice.name)) score -= 10;
+      if (!voice.localService) score += 2;
+      return score;
+    }
+    function bestSystemVoice(lang) {
+      const pool = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+      if (!pool.length) return null;
+      const chinese = lang === 'zh';
+      return pool.map(v => ({ v, s: scoreVoice(v, chinese) })).sort((a, b) => b.s - a.s)[0].v;
+    }
+    function playSystem(text, lang) {
+      return new Promise(resolve => {
+        if (!('speechSynthesis' in window)) { resolve('unavailable'); return; }
+        const synth = window.speechSynthesis;
+        const u = new SpeechSynthesisUtterance(text);
+        const voice = bestSystemVoice(lang);
+        if (voice) { u.voice = voice; u.lang = voice.lang; }
+        u.rate = 1; u.pitch = 1;
+        let done = false;
+        const fin = r => {
+          if (done) return;
+          done = true;
+          if (stopCurrent === stop) stopCurrent = null;
+          resolve(r);
+        };
+        const stop = () => { synth.cancel(); fin('stopped'); };
+        stopCurrent = stop;
+        u.onend = () => fin('ended');
+        u.onerror = e => fin(e.error === 'interrupted' || e.error === 'canceled' ? 'stopped' : 'error');
+        const busy = synth.speaking || synth.pending;
+        if (busy) synth.cancel();
+        const go = () => { if (done) return; if (synth.paused) synth.resume(); synth.speak(u); };
+        if (busy) setTimeout(go, 50); else go();
+      });
+    }
+
+    /* ---------- the public speak/cancel ---------- */
+    function cancel() {
+      token++;
+      if (pendingFinish) { const f = pendingFinish; pendingFinish = null; f('stopped'); }
+      if (stopCurrent) { const s = stopCurrent; stopCurrent = null; try { s(); } catch (e) { } }
+      if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { } }
+    }
+
+    /* don't freeze the demo while a big model downloads: use the fallback now,
+       keep loading in the background, and switch over once it is ready */
+    const QUICK_WAIT = 1200;
+    async function phononQuick(text) {
+      const ready = await Promise.race([
+        loadPhonon().then(() => true).catch(() => false),
+        new Promise(r => setTimeout(() => r(false), QUICK_WAIT))
+      ]);
+      return ready ? phononSamples(text) : null;
+    }
+    async function kokoroQuick(text) {
+      const ready = await Promise.race([
+        loadKokoro().then(() => true).catch(() => false),
+        new Promise(r => setTimeout(() => r(false), QUICK_WAIT))
+      ]);
+      return ready ? kokoroSamples(text) : null;
+    }
+
+    function speak(text, lang) {
+      const t = String(text || '').trim();
+      if (!t || muted) return Promise.resolve('off');
+      cancel();
+      const mine = token;
+      return new Promise(resolve => {
+        let done = false;
+        const fin = r => {
+          if (done) return;
+          done = true;
+          if (pendingFinish === fin) pendingFinish = null;
+          resolve(r);
+        };
+        pendingFinish = fin;
+        (async () => {
+          const alive = () => mine === token;
+          let r;
+          if (lang === 'zh') {
+            r = kokoro.broken ? 'unavailable' : await kokoroQuick(t).then(a => { if (!alive()) return 'stopped'; return a ? playBuffer(a.samples, a.rate) : 'unavailable'; }).catch(() => 'unavailable');
+            if (alive() && r !== 'ended' && r !== 'stopped') r = await playServer(t, ZH_SERVER_VOICE);
+            if (alive() && r !== 'ended' && r !== 'stopped') r = await playSystem(t, 'zh');
+          } else {
+            r = await phononQuick(t).then(samples => { if (!alive()) return 'stopped'; return samples ? playBuffer(samples, PHONON.rate) : 'unavailable'; }).catch(() => 'unavailable');
+            if (alive() && r !== 'ended' && r !== 'stopped') r = await playServer(t, EN_SERVER_VOICE);
+            if (alive() && r !== 'ended' && r !== 'stopped') r = await playSystem(t, 'en');
+          }
+          fin(r);
+        })().catch(() => fin('error'));
+      });
+    }
+
+    function preload(lang) {
+      const key = lang === 'zh' ? 'zh' : 'en';
+      if (started[key]) return;
+      started[key] = true;
+      if (key === 'zh') loadKokoro().catch(() => { });
+      else loadPhonon().catch(() => { });
+    }
+
+    function status() {
+      return { en: phonon.status, enPct: phonon.pct, zh: kokoro.status, zhPct: kokoro.pct, zhBroken: kokoro.broken, muted };
+    }
+
+    return {
+      speak, cancel, preload, prime, status,
+      setMuted(m) { muted = !!m; },
+      isMuted: () => muted,
+      setNotifier(fn) { notify = fn; }
+    };
+  })();
+
   /* ---------------- persistence ---------------- */
   /* proofs are big trees: keep the text after a reload, drop the trees */
   function compactReason(steps) {
     return (steps || []).map(s => ({
-      tech: s.tech, why: s.why, final: s.final, cell: s.cell,
-      branches: s.branches ? s.branches.map(b => ({ assume: b.assume, ok: b.ok, verdict: b.verdict })) : undefined
+      tech: s.tech, why: s.why, whyZh: s.whyZh, final: s.final, cell: s.cell,
+      branches: s.branches ? s.branches.map(b => ({ assume: b.assume, ok: b.ok, verdict: b.verdict, verdictZh: b.verdictZh })) : undefined
     }));
   }
   function save() {
@@ -1679,7 +2314,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
         tier: S.tier, seed: S.seed, grid: C.toStr(S.grid), user: Array.from(S.user), notes: Array.from(S.notes),
         hintCells: Array.from(S.hintCells), hints: S.hints, elapsed: Math.round(S.elapsed),
         finished: S.finished, rating: S.rating ? { name: S.rating.name || null, sub: S.rating.sub || null } : null,
-        palette: S.palette, pkmn: S.pkmn, icons: S.icons, reason: compactReason(S.reason)
+        palette: S.palette, pkmn: S.pkmn, icons: S.icons, lang: S.lang, voiceOn: S.voiceOn, reason: compactReason(S.reason)
       }));
     } catch (e) { }
   }
@@ -1695,6 +2330,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       S.hints = d.hints || 0; S.elapsed = d.elapsed || 0; S.finished = !!d.finished; S.rating = d.rating || null;
       S.icons = d.icons || (d.pkmn === true ? 'pokemon' : d.palette === false ? 'none' : 'colour');
       S.palette = S.icons === 'colour'; S.pkmn = S.icons === 'pokemon'; S.reason = Array.isArray(d.reason) ? d.reason : []; S.reasonCell = -1; S.reasonSeq = (S.reasonSeq || 0) + 1;
+      S.lang = d.lang === 'zh' ? 'zh' : 'en'; S.voiceOn = d.voiceOn !== false;
       document.body.classList.toggle('palette', S.palette);
       const pb = document.getElementById('btnPalette'); if (pb) pb.setAttribute('aria-pressed', String(S.palette));
       for (const b of chips.children) if (b.dataset) b.setAttribute('aria-pressed', String(b.dataset.t === S.tier));
@@ -1807,7 +2443,8 @@ ${xref}
      system fonts by chamfer distance, so this needs no OCR library and no
      network. */
   const scanEl = $('#scan'), scanVideo = $('#scanVideo'), scanGuide = $('#scanGuide'),
-        scanSlots = $('#scanSlots'), scanMsg = $('#scanMsg'), scanClose = $('#scanClose');
+        scanSlots = $('#scanSlots'), scanMsg = $('#scanMsg'), scanClose = $('#scanClose'),
+        scanRetry = $('#scanRetry'), scanPhoto = $('#scanPhoto'), scanFile = $('#scanFile');
   let scanner = null;
   scanSlots.innerHTML = new Array(9).fill('<span>\u2013</span>').join('');
 
@@ -1975,8 +2612,8 @@ ${xref}
     return out;
   }
   /* keep digit-shaped blobs, group them into one line, need exactly nine */
-  function scanDigits(mask, W, H) {
-    const minH = H * 0.26, keep = [];
+  function scanDigits(mask, W, H, minFrac = 0.26) {
+    const minH = Math.max(10, H * minFrac), keep = [];
     for (const o of components(mask, W, H)) {
       const cw = o.maxX - o.minX + 1, ch = o.maxY - o.minY + 1;
       if (ch < minH || ch > H * 1.02) continue;
@@ -2020,7 +2657,7 @@ ${xref}
       ok: parts.every(p => p.score <= SCORE_OK && p.margin >= MARGIN_OK)
     };
   }
-  function scanReadFrame(img) {
+  function scanReadFrame(img, minFrac) {
     const W = img.width, H = img.height, d = img.data;
     const gray = new Float32Array(W * H);
     for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
@@ -2034,7 +2671,7 @@ ${xref}
     for (const polarity of [0, 1]) {
       const mask = new Uint8Array(W * H);
       for (let i = 0; i < W * H; i++) if (polarity ? gray[i] > cut : gray[i] < cut) mask[i] = 1;
-      const det = scanDigits(mask, W, H);
+      const det = scanDigits(mask, W, H, minFrac);
       res.push({ count: det.count, read: det.items ? scanRead(det.items, W) : null });
     }
     const good = res.filter(r => r.read && r.read.ok).sort((a, b) => a.read.score - b.read.score)[0];
@@ -2063,41 +2700,157 @@ ${xref}
     if (scanner.stream) for (const t of scanner.stream.getTracks()) t.stop();
     scanVideo.srcObject = null;
     scanEl.hidden = true;
+    scanRetry.hidden = true;
     scanner = null;
   }
-  async function openScan() {
+  function scanErrText(e) {
+    const n = (e && e.name) || '';
+    if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError')
+      return 'Camera permission is blocked. Allow camera access for this page, then try again.';
+    if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'No camera was found on this device.';
+    if (n === 'NotReadableError' || n === 'TrackStartError') return 'The camera is busy in another app or tab. Close it, then try again.';
+    if (n === 'OverconstrainedError' || n === 'ConstraintNotSatisfiedError') return 'This camera does not support the requested mode.';
+    if (n === 'TimeoutError') return 'The camera did not answer. Check the browser permission prompt, then try again.';
+    return 'Camera unavailable' + (n ? ` (${n})` : '') + '. Type the seed instead.';
+  }
+  function cameraOnce(cons, ms) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const t = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
+      }, ms);
+      navigator.mediaDevices.getUserMedia(cons).then(stream => {
+        clearTimeout(t);
+        if (settled) { for (const tr of stream.getTracks()) tr.stop(); return; }
+        settled = true; resolve(stream);
+      }, e => { clearTimeout(t); if (!settled) { settled = true; reject(e); } });
+    });
+  }
+  function scanReset() {
+    for (const s of scanSlots.children) { s.textContent = '\u2013'; s.className = ''; }
+    if (scanner) { scanner.hist.length = 0; scanner.miss = 0; }
+  }
+  function openScan() {
     if (scanner) return;
     scanEl.hidden = false;
-    for (const s of scanSlots.children) { s.textContent = '\u2013'; s.className = ''; }
-    const cv = document.createElement('canvas');
+    scanRetry.hidden = true;
+    scanReset();
     scanner = {
-      canvas: cv, ctx: cv.getContext('2d', { willReadFrequently: true }),
-      stream: null, timer: 0, hist: [], miss: 0, done: false,
+      canvas: document.createElement('canvas'), ctx: null,
+      stream: null, timer: 0, hist: [], miss: 0, blank: 0, done: false, starting: false,
       onKey: e => { if (e.key === 'Escape') closeScan(); }
     };
+    scanner.ctx = scanner.canvas.getContext('2d', { willReadFrequently: true });
     addEventListener('keydown', scanner.onKey);
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      scanMsg.textContent = 'Camera is not available here (needs https or localhost). Type the seed instead.';
+    startScanCamera();
+  }
+  const startScanCamera = () => startCamera().catch(() => {
+    if (!scanner) return;
+    scanMsg.textContent = 'Camera unavailable. Type the seed instead.';
+    scanRetry.hidden = false;
+  });
+  /* try the back camera first, then any camera; never leave the window stuck
+     on "Starting camera…" if the browser or the device never answers */
+  async function startCamera() {
+    if (!scanner || scanner.starting || scanner.stream) return;
+    scanRetry.hidden = true;
+    if (window.isSecureContext === false) {
+      scanMsg.textContent = 'The camera needs a secure page (https or localhost). Serve the file locally, or type the seed.';
       return;
     }
-    scanMsg.textContent = 'Starting camera\u2026';
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
-      });
-      if (!scanner) { for (const t of stream.getTracks()) t.stop(); return; }
-      scanner.stream = stream;
-      scanVideo.srcObject = stream;
-      await scanVideo.play();
-      if (!scanner) return;
-      scanMsg.textContent = 'Align the 9 digits inside the frame.';
-      scanner.timer = setInterval(scanTick, 180);
-    } catch (e) {
-      if (scanner && scanner.stream) { for (const t of scanner.stream.getTracks()) t.stop(); scanVideo.srcObject = null; }
-      scanMsg.textContent = 'Camera unavailable (' + ((e && e.name) || 'error') + '). Type the seed instead.';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      scanMsg.textContent = 'This browser cannot open a camera. Type the seed instead.';
+      return;
     }
+    scanner.starting = true;
+    scanMsg.textContent = 'Starting camera\u2026';
+    let stream = null, lastErr = null;
+    const tries = [
+      { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+      { audio: false, video: { facingMode: 'user' } },
+      { audio: false, video: true }
+    ];
+    for (const cons of tries) {
+      if (!scanner) break;
+      try { stream = await cameraOnce(cons, 10000); break; }
+      catch (e) {
+        lastErr = e;
+        const n = (e && e.name) || '';
+        // a simpler mode may help only when the camera itself was found but the mode was not
+        if (!/^(OverconstrainedError|ConstraintNotSatisfiedError|NotFoundError|DevicesNotFoundError|TypeError)$/.test(n)) break;
+      }
+    }
+    if (!scanner) { if (stream) for (const t of stream.getTracks()) t.stop(); return; }
+    scanner.starting = false;
+    if (!stream) {
+      scanMsg.textContent = scanErrText(lastErr);
+      scanRetry.hidden = false;
+      return;
+    }
+    scanner.stream = stream;
+    for (const t of stream.getTracks()) t.addEventListener('ended', () => {
+      if (!scanner || scanner.stream !== stream) return;
+      scanMsg.textContent = 'Camera disconnected.';
+      scanRetry.hidden = false;
+    });
+    scanVideo.srcObject = stream;
+    try { await scanVideo.play(); } catch (e) { }
+    if (!scanner) return;
+    scanMsg.textContent = 'Align the 9 digits inside the frame.';
+    clearInterval(scanner.timer);
+    scanner.timer = setInterval(scanTick, 180);
   }
+  function loadImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(url); resolve(im); };
+      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+      im.src = url;
+    });
+  }
+  /* a still photo has no guide box, so digits can be any size in it: try a
+     few scales and keep the complete 9-digit number read most often */
+  async function scanPhotoFile(file) {
+    if (!scanner) return;
+    clearInterval(scanner.timer); scanner.timer = 0;
+    scanMsg.textContent = 'Reading photo\u2026';
+    let im;
+    try { im = await loadImageFile(file); }
+    catch (e) { scanMsg.textContent = 'That file is not a readable image.'; return; }
+    if (!scanner) return;
+    const cv = scanner.canvas, ctx = scanner.ctx, counts = {};
+    for (const tw of [520, 700, 900, 1100]) {
+      const s = Math.min(1, tw / im.naturalWidth);
+      const W = Math.max(1, Math.round(im.naturalWidth * s)), H = Math.max(1, Math.round(im.naturalHeight * s));
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      ctx.drawImage(im, 0, 0, W, H);
+      let out;
+      try { out = scanReadFrame(ctx.getImageData(0, 0, W, H), 0.03); } catch (e) { continue; }
+      if (!out.read || !out.read.ok) continue;
+      const v = counts[out.read.str] || (counts[out.read.str] = { n: 0, score: 0 });
+      v.n++; v.score += out.read.score;
+    }
+    let best = null;
+    for (const s in counts) {
+      const v = counts[s];
+      if (!best || v.n > best.n || (v.n === best.n && v.score / v.n < best.score)) best = { str: s, n: v.n, score: v.score / v.n };
+    }
+    if (!best) {
+      scanMsg.textContent = 'No complete 9-digit number was read from that photo. Try a closer, sharper picture.';
+      if (scanner && scanner.stream && !scanner.timer) scanner.timer = setInterval(scanTick, 180);
+      return;
+    }
+    for (let k = 0; k < 9; k++) { const sp = scanSlots.children[k]; sp.textContent = best.str[k]; sp.className = 'lock'; }
+    scanSuccess(best.str);
+  }
+  scanPhoto.addEventListener('click', () => scanFile.click());
+  scanFile.addEventListener('change', () => {
+    const f = scanFile.files && scanFile.files[0];
+    scanFile.value = '';
+    if (f) scanPhotoFile(f);
+  });
   function scanSuccess(str) {
     if (!scanner || scanner.done) return;
     scanner.done = true;
@@ -2128,7 +2881,15 @@ ${xref}
   function scanTick() {
     if (!scanner || scanner.done) return;
     const v = scanVideo;
-    if (v.readyState < 2 || !v.videoWidth) return;
+    if (v.readyState < 2 || !v.videoWidth) {
+      if (scanner.stream && ++scanner.blank > 30) {
+        scanMsg.textContent = 'The camera is on but delivers no picture. Try again.';
+        scanRetry.hidden = false;
+        clearInterval(scanner.timer); scanner.timer = 0;
+      }
+      return;
+    }
+    scanner.blank = 0;
     const roi = scanROI(v);
     if (!roi) return;
     const W = Math.max(140, Math.min(520, Math.round(roi.w)));
@@ -2156,8 +2917,16 @@ ${xref}
   $('#seedcam').addEventListener('click', openScan);
   scanClose.addEventListener('click', closeScan);
   scanEl.addEventListener('click', e => { if (e.target === scanEl) closeScan(); });
+  scanRetry.addEventListener('click', () => {
+    if (!scanner) return;
+    clearInterval(scanner.timer); scanner.timer = 0;
+    if (scanner.stream) for (const t of scanner.stream.getTracks()) t.stop();
+    scanner.stream = null; scanVideo.srcObject = null;
+    scanReset();
+    startScanCamera();
+  });
 
-  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, scan: { readFrame: scanReadFrame, classify: classifyGlyph, templates: scanTemplates } };
+  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, classify: classifyGlyph, templates: scanTemplates } };
 
   setIcons(S.icons || 'colour');
   const urlSeed = (() => {
@@ -2169,6 +2938,10 @@ ${xref}
   })();
   if (urlSeed !== null) newPuzzle(urlSeed);
   else if (!restore()) newPuzzle(); else setIcons(S.icons);
+  Voice.setNotifier(renderVoiceUi);
+  Voice.setMuted(!S.voiceOn);
+  renderLangUi();
+  renderVoiceUi();
 })();
 
 </script>
