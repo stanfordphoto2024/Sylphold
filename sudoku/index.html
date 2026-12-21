@@ -245,12 +245,21 @@
   #seedcam svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .scan { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 12px; background: rgba(10,16,24,.5); }
   .scan[hidden] { display: none; }
-  .scancard { width: min(94vw, 400px); background: var(--panel); color: var(--text); border-radius: 14px; padding: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .scancard { width: min(94vw, 400px, 46vh); background: var(--panel); color: var(--text); border-radius: 14px; padding: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
   .scanhead { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 8px; font-size: 13px; font-weight: 600; }
   .scanhead button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; }
-  .scanview { position: relative; border-radius: 9px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+  .scanview { position: relative; border-radius: 9px; overflow: hidden; background: #000; aspect-ratio: 1 / 1.18; }
   .scanview video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .scanguide { position: absolute; left: 6%; right: 6%; top: 37%; height: 26%; border: 1.5px dashed rgba(255,255,255,.9); border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 2000px rgba(0,0,0,.26); }
+  .scanguide { position: absolute; left: 6%; right: 6%; top: 3.5%; height: 10%; border: 1.5px dashed rgba(255,255,255,.9); border-radius: 8px; pointer-events: none; }
+  .gridguide {
+    position: absolute; left: 6%; right: 6%; top: 18%; aspect-ratio: 1; border: 1.5px solid rgba(255,255,255,.9);
+    border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 2000px rgba(0,0,0,.26);
+    background-image:
+      repeating-linear-gradient(to right, rgba(255,255,255,.42) 0 1px, transparent 1px calc(100% / 9)),
+      repeating-linear-gradient(to bottom, rgba(255,255,255,.42) 0 1px, transparent 1px calc(100% / 9)),
+      repeating-linear-gradient(to right, rgba(255,255,255,.92) 0 2px, transparent 2px calc(100% / 3)),
+      repeating-linear-gradient(to bottom, rgba(255,255,255,.92) 0 2px, transparent 2px calc(100% / 3));
+  }
   .scanslots { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; margin: 8px 1px 4px; }
   .scanslots span {
     display: grid; place-items: center; min-height: 30px; border-radius: 5px; background: var(--chip);
@@ -304,9 +313,10 @@
     <div class="scanview">
       <video id="scanVideo" playsinline muted autoplay></video>
       <div class="scanguide" id="scanGuide"></div>
+      <div class="gridguide" id="gridGuide"></div>
     </div>
     <div class="scanslots" id="scanSlots" aria-hidden="true"></div>
-    <div class="scanmsg" id="scanMsg" role="status" aria-live="polite">Align the 9 digits inside the frame.</div>
+    <div class="scanmsg" id="scanMsg" role="status" aria-live="polite">Point at a seed number or a 9&times;9 puzzle.</div>
     <div class="scanrow"><button class="scanretry" id="scanRetry" type="button" hidden>Try again</button><button class="scanretry" id="scanPhoto" type="button">Use a photo</button></div>
     <input type="file" id="scanFile" accept="image/*" hidden>
   </div>
@@ -354,8 +364,9 @@ function unitName(u) {
 }
 const unitIndexOf = u => UNITS.indexOf(u);
 const digitsOf = m => { const a = []; for (let d = 1; d <= 9; d++) if (m & BITS[d]) a.push(d); return a; };
-var vnFor = null;
+var vnFor = null, vnForZh = null;
 const vname = v => (vnFor ? vnFor(v) : v);
+const vnameZ = v => (vnForZh ? vnForZh(v) : v);
 const coordZh = i => `第 ${Math.floor(i / 9) + 1} 列第 ${i % 9 + 1} 欄`;
 const unitNameZh = u => {
   const k = typeof u === 'number' ? u : UNITS.indexOf(u);
@@ -363,7 +374,7 @@ const unitNameZh = u => {
   if (k < 18) return `第 ${k - 8} 欄`;
   return `第 ${k - 17} 宮`;
 };
-const digitsStrZh = m => digitsOf(m).join('、');
+const digitsStrZh = m => digitsOf(m).map(vnameZ).join('、');
 const digitsStr = m => digitsOf(m).map(vname).join(',');
 function log(st, tech, why, extra) { if (st && st.explain && st.log) { st.log.push(Object.assign({ tech, why }, extra || {})); st.n = st.log.length; } }
 /* structured actions on the last log entry, so the UI can replay the step */
@@ -373,7 +384,7 @@ function pushAct(st, act) {
   (last.acts || (last.acts = [])).push(act);
 }
 const candStr = (c, i) => '{' + digitsOf(c[i]).map(vname).join(',') + '}';   // candidates of a cell right now
-const candStrZh = (c, i) => '{' + digitsOf(c[i]).join('、') + '}';
+const candStrZh = (c, i) => '{' + digitsOf(c[i]).map(vnameZ).join('、') + '}';
 /* why can digit d not sit in cell i?  answered from the position actually used for the step */
 function whyNot(st, c, i, d) {
   const eff = st && st.eff;
@@ -387,13 +398,13 @@ function whyNot(st, c, i, d) {
 }
 function whyNotZh(st, c, i, d) {
   const eff = st && st.eff;
-  if (eff && eff[i]) return `${coordZh(i)} 已經有 ${eff[i]} 了`;
+  if (eff && eff[i]) return `${coordZh(i)} 已經有 ${vnameZ(eff[i])} 了`;
   if (c[i] && (c[i] & BITS[d])) return null;
-  for (const p of PEERS[i]) if (eff && eff[p] === d) return `${coordZh(i)} 被 ${coordZh(p)} 的 ${d} 擋住`;
+  for (const p of PEERS[i]) if (eff && eff[p] === d) return `${coordZh(i)} 被 ${coordZh(p)} 的 ${vnameZ(d)} 擋住`;
   if (c[i] && !c[i]) return null;
   const seen = st.src ? st.src[i * 9 + d - 1] : 0;
-  if (seen > 0) return `${coordZh(i)} 的 ${d} 在第 ${seen} 步就被刪掉了`;
-  return `${coordZh(i)} 不能放 ${d}`;
+  if (seen > 0) return `${coordZh(i)} 的 ${vnameZ(d)} 在第 ${seen} 步就被刪掉了`;
+  return `${coordZh(i)} 不能放 ${vnameZ(d)}`;
 }
 /* record which numbered step removed a candidate, so a later step can cite it */
 function eraseMask(c, st, i, mask) {
@@ -561,7 +572,7 @@ function ns(c, st) {
     if (st && st.explain) {
       const why = digitsOf(FULL & ~BITS[d]).map(x => whyNot(st, c, i, x)).filter(Boolean);
       const whyZh = digitsOf(FULL & ~BITS[d]).map(x => whyNotZh(st, c, i, x)).filter(Boolean);
-      log(st, 'naked single', `${coord(i)} has to be ${vname(d)}: every other number is already ruled out here (${why.join('; ')}).`, { whyZh: `${coordZh(i)} 只能是 ${d}，因為其他數字都已經被排除了（${whyZh.join('；')}）。` });
+      log(st, 'naked single', `${coord(i)} has to be ${vname(d)}: every other number is already ruled out here (${why.join('; ')}).`, { whyZh: `${coordZh(i)} 只能是 ${vnameZ(d)}，因為其他數字都已經被排除了（${whyZh.join('；')}）。` });
     }
     place(c, st, i, d); return true;
   }
@@ -575,7 +586,7 @@ function hs(c, st) {
       if (st && st.explain) {
         const others = u.filter(i => i !== hit).map(i => whyNot(st, c, i, d)).filter(Boolean);
         const othersZh = u.filter(i => i !== hit).map(i => whyNotZh(st, c, i, d)).filter(Boolean);
-        log(st, 'hidden single', `In ${unitName(u)}, ${vname(d)} can only go in ${coord(hit)}. Every other cell there is ruled out (${others.slice(0, 8).join('; ')}).`, { unit: unitIndexOf(u), cells: u.slice(), whyZh: `${unitNameZh(u)}裡，${d} 只剩下 ${coordZh(hit)} 可以放。其他格子都不行（${othersZh.slice(0, 8).join('；')}）。` });
+        log(st, 'hidden single', `In ${unitName(u)}, ${vname(d)} can only go in ${coord(hit)}. Every other cell there is ruled out (${others.slice(0, 8).join('; ')}).`, { unit: unitIndexOf(u), cells: u.slice(), whyZh: `${unitNameZh(u)}裡，${vnameZ(d)} 只剩下 ${coordZh(hit)} 可以放。其他格子都不行（${othersZh.slice(0, 8).join('；')}）。` });
       }
       place(c, st, hit, d); return true;
     }
@@ -684,7 +695,7 @@ function point(c, st) { // digits inside a box confined to one line -> clear the
     for (const i of line) if (b.indexOf(i) < 0 && c[i] & bit) hit.push(coord(i));
     if (hit.length) {
       const lineZh = rows.size === 1 ? '列' : '欄';
-      log(st, 'pointing', `In ${unitName(b)}, every ${vname(d)} sits in ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} \u2014 all on one ${rows.size === 1 ? 'row' : 'column'}, so ${vname(d)} can\u2019t go elsewhere in that ${rows.size === 1 ? 'row' : 'column'} (${hit.join(', ')}).`, { unit: unitIndexOf(b), cells: cells.slice(), digit: d, whyZh: `${unitNameZh(b)}裡的 ${d} 全部都在 ${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}，剛好都在同一${lineZh}，所以同一${lineZh}的其他格子都不能放 ${d}（${line.filter(i => b.indexOf(i) < 0 && c[i] & bit).map(coordZh).join('、')}）。` });
+      log(st, 'pointing', `In ${unitName(b)}, every ${vname(d)} sits in ${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')} \u2014 all on one ${rows.size === 1 ? 'row' : 'column'}, so ${vname(d)} can\u2019t go elsewhere in that ${rows.size === 1 ? 'row' : 'column'} (${hit.join(', ')}).`, { unit: unitIndexOf(b), cells: cells.slice(), digit: d, whyZh: `${unitNameZh(b)}裡的 ${vnameZ(d)} 全部都在 ${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}，剛好都在同一${lineZh}，所以同一${lineZh}的其他格子都不能放 ${vnameZ(d)}（${line.filter(i => b.indexOf(i) < 0 && c[i] & bit).map(coordZh).join('、')}）。` });
       for (const i of hit) eraseMask(c, st, i, bit);
       return true;
     }
@@ -700,7 +711,7 @@ function boxline(c, st) { // digits on a line confined to one box -> clear them 
     const hit = [];
     for (const i of b) if (u.indexOf(i) < 0 && c[i] & bit) hit.push(coord(i));
     if (hit.length) {
-      log(st, 'claiming', `In ${unitName(u)}, ${vname(d)} only fits inside ${unitName(b)} (${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')}), so ${vname(d)} can\u2019t go in the rest of that box (${hit.join(', ')}).`, { unit: unitIndexOf(u), cells: cells.slice(), digit: d, whyZh: `${unitNameZh(u)}裡的 ${d} 只落在 ${unitNameZh(b)}（${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}），所以這個宮的其他格子都不能放 ${d}（${b.filter(i => u.indexOf(i) < 0 && c[i] & bit).map(coordZh).join('、')}）。` });
+      log(st, 'claiming', `In ${unitName(u)}, ${vname(d)} only fits inside ${unitName(b)} (${cells.map(i => coord(i) + ' ' + candStr(c, i)).join(' + ')}), so ${vname(d)} can\u2019t go in the rest of that box (${hit.join(', ')}).`, { unit: unitIndexOf(u), cells: cells.slice(), digit: d, whyZh: `${unitNameZh(u)}裡的 ${vnameZ(d)} 只落在${unitNameZh(b)}（${cells.map(i => coordZh(i) + ' ' + candStrZh(c, i)).join('、')}），所以這個宮的其他格子都不能放 ${vnameZ(d)}（${b.filter(i => u.indexOf(i) < 0 && c[i] & bit).map(coordZh).join('、')}）。` });
       for (const i of hit) eraseMask(c, st, i, bit);
       return true;
     }
@@ -725,9 +736,10 @@ function fishX(c, lineUnits, size, st) {
       }
       if (hit.length) {
         const name = size === 2 ? 'X-Wing' : size === 3 ? 'Swordfish' : 'Jellyfish';
+        const nameZh = size === 2 ? 'X-Wing' : size === 3 ? '劍魚' : '水母';
         log(st, size === 2 ? 'x-wing' : size === 3 ? 'swordfish' : 'jellyfish',
-          `${name} on ${d}: in ${combo.map(o => unitName(o.u) + ' (' + o.idx.map(i => coord(i) + candStr(c, i)).join(' ') + ')').join(' + ')}, the ${d} can only go in ${[...tset].map(t => unitName(t)).join(', ')} — so ${d} is removed from ${hit.join(', ')}.`,
-          { units: combo.map(o => unitIndexOf(o.u)), cells: combo.flatMap(o => o.idx), digit: d, whyZh: `${name}（${d}）：${combo.map(o => unitNameZh(o.u) + '（' + o.idx.map(i => coordZh(i) + candStrZh(c, i)).join('、') + '）').join('、')} 裡的 ${d} 都集中在 ${[...tset].map(t => unitNameZh(t)).join('、')}，所以 ${d} 不能在 ${hitZh.join('、')}。` });
+          `${name} on ${vname(d)}: in ${combo.map(o => unitName(o.u) + ' (' + o.idx.map(i => coord(i) + candStr(c, i)).join(' ') + ')').join(' + ')}, the ${vname(d)} can only go in ${[...tset].map(t => unitName(t)).join(', ')} \u2014 so ${vname(d)} is removed from ${hit.join(', ')}.`,
+          { units: combo.map(o => unitIndexOf(o.u)), cells: combo.flatMap(o => o.idx), digit: d, whyZh: `${nameZh}（${vnameZ(d)}）：${combo.map(o => unitNameZh(o.u) + '（' + o.idx.map(i => coordZh(i) + candStrZh(c, i)).join('、') + '）').join('、')}裡的 ${vnameZ(d)} 都集中在 ${[...tset].map(t => unitNameZh(t)).join('、')}，所以 ${hitZh.join('、')} 都不能放 ${vnameZ(d)}。` });
         for (const i of hit) eraseMask(c, st, i, bit);
         return true;
       }
@@ -750,8 +762,8 @@ function xywing(c, st) {
       const hit = [];
       for (const x of PEERS[q]) if (x !== p && x !== q && x !== r && PEERS[r].indexOf(x) >= 0 && (c[x] & common)) hit.push(x);
       if (hit.length) {
-        const a = digitsStr(sq), b2 = digitsStr(sr), cc = digitsStr(common);
-        log(st, 'xy-wing', `XY-Wing: the pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} \u2014 whichever way it goes, at least one wing must hold ${vname(cc)}, so ${vname(cc)} is removed from ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: +cc, whyZh: `XY-Wing：樞紐 ${coordZh(p)} ${candStrZh(c, p)}，兩翼是 ${coordZh(q)} ${candStrZh(c, q)} 和 ${coordZh(r)} ${candStrZh(c, r)}。不管怎麼走，兩翼至少有一個會是 ${cc}，所以 ${cc} 不能在 ${hit.map(coordZh).join('、')}。` });
+        const ccEn = digitsStr(common), ccZh = digitsStrZh(common);
+        log(st, 'xy-wing', `XY-Wing: the pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} \u2014 whichever way it goes, at least one wing must hold ${ccEn}, so ${ccEn} is removed from ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: BITDIGIT[common], whyZh: `XY-Wing：樞紐 ${coordZh(p)} ${candStrZh(c, p)}，兩翼是 ${coordZh(q)} ${candStrZh(c, q)} 和 ${coordZh(r)} ${candStrZh(c, r)}。不管怎麼走，兩翼至少有一個會是 ${ccZh}，所以 ${hit.map(coordZh).join('、')} 都不能放 ${ccZh}。` });
         for (const x of hit) eraseMask(c, st, x, common);
         return true;
       }
@@ -769,7 +781,7 @@ function xyzwing(c, st) {
       const hit = [];
       for (const x of PEERS[q]) if (x !== p && x !== q && x !== r && PEERS[p].indexOf(x) >= 0 && PEERS[r].indexOf(x) >= 0 && (c[x] & common)) hit.push(x);
       if (hit.length) {
-        log(st, 'xyz-wing', `XYZ-Wing: the pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} \u2014 one of these three cells must be ${vname(common)}, so ${digitsStr(common)} is removed from ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: +digitsStr(common), whyZh: `XYZ-Wing：樞紐 ${coordZh(p)} ${candStrZh(c, p)}，兩翼是 ${coordZh(q)} ${candStrZh(c, q)} 和 ${coordZh(r)} ${candStrZh(c, r)}。這三格裡一定有一格是 ${digitsStrZh(common)}，所以 ${digitsStrZh(common)} 不能在 ${hit.map(coordZh).join('、')}。` });
+        log(st, 'xyz-wing', `XYZ-Wing: the pivot ${coord(p)} ${candStr(c, p)} with wings ${coord(q)} ${candStr(c, q)} and ${coord(r)} ${candStr(c, r)} \u2014 one of these three cells must be ${digitsStr(common)}, so ${digitsStr(common)} is removed from ${hit.map(coord).join(', ')}.`, { cells: [p, q, r, ...hit], digit: BITDIGIT[common], whyZh: `XYZ-Wing：樞紐 ${coordZh(p)} ${candStrZh(c, p)}，兩翼是 ${coordZh(q)} ${candStrZh(c, q)} 和 ${coordZh(r)} ${candStrZh(c, r)}。這三格裡一定有一格是 ${digitsStrZh(common)}，所以 ${hit.map(coordZh).join('、')} 都不能放 ${digitsStrZh(common)}。` });
         for (const x of hit) eraseMask(c, st, x, common);
         return true;
       }
@@ -788,7 +800,7 @@ function wwing(c, st) {
     const hit = [];
     for (const x of PEERS[p]) if (x !== q && PEERS[q].indexOf(x) >= 0 && (c[x] & hi)) hit.push(x);
     if (hit.length) {
-      log(st, 'w-wing', `W-Wing on ${digitsStr(lo)}/${digitsStr(hi)}: ${coord(p)} ${candStr(c, p)} and ${coord(q)} ${candStr(c, q)} form a strong link on ${digitsStr(lo)} in ${unitName(PEER_UNITS[p].find(u => u.indexOf(q) >= 0))}, so ${digitsStr(hi)} is removed from every cell that sees both (${hit.map(coord).join(', ')}).`, { cells: [p, q, ...hit], digit: +hi, whyZh: `W-Wing（${digitsStrZh(lo)}/${digitsStrZh(hi)}）：${coordZh(p)} 和 ${coordZh(q)} 在 ${unitNameZh(PEER_UNITS[p].find(u => u.indexOf(q) >= 0))} 形成 ${digitsStrZh(lo)} 的強連結，所以同時看到這兩格的 ${hit.map(coordZh).join('、')} 都不能放 ${digitsStrZh(hi)}。` });
+      log(st, 'w-wing', `W-Wing on ${digitsStr(lo)}/${digitsStr(hi)}: ${coord(p)} ${candStr(c, p)} and ${coord(q)} ${candStr(c, q)} form a strong link on ${digitsStr(lo)} in ${unitName(PEER_UNITS[p].find(u => u.indexOf(q) >= 0))}, so ${digitsStr(hi)} is removed from every cell that sees both (${hit.map(coord).join(', ')}).`, { cells: [p, q, ...hit], digit: BITDIGIT[hi], whyZh: `W-Wing（${digitsStrZh(lo)}/${digitsStrZh(hi)}）：${coordZh(p)} 和 ${coordZh(q)} 在 ${unitNameZh(PEER_UNITS[p].find(u => u.indexOf(q) >= 0))} 形成 ${digitsStrZh(lo)} 的強連結，所以同時看到這兩格的 ${hit.map(coordZh).join('、')} 都不能放 ${digitsStrZh(hi)}。` });
       for (const x of hit) eraseMask(c, st, x, hi);
       return true;
     }
@@ -839,7 +851,7 @@ function color(c, st) { // simple colouring: bipartite graph of strong links for
     for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
       if (comp[a] !== comp[b] || col[a] !== col[b] || col[a] < 0) continue;
       if (PEERS[nodes[a]].indexOf(nodes[b]) < 0) continue;
-      log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(nodes[a])} and ${coord(nodes[b])} get the same colour but see each other, so that colour must be wrong \u2014 ${d} is removed from every cell of it (${nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]).map(coord).join(', ')}).`, { cells: nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]), digit: d, whyZh: `${d} 的著色鏈：${coordZh(nodes[a])} 和 ${coordZh(nodes[b])} 同色卻互相看見，代表這個顏色是錯的，所以這個顏色的每個格子都不能放 ${d}（${nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]).map(coordZh).join('、')}）。` });
+      log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(nodes[a])} and ${coord(nodes[b])} get the same colour but see each other, so that colour must be wrong \u2014 ${vname(d)} is removed from every cell of it (${nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]).map(coord).join(', ')}).`, { cells: nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]), digit: d, whyZh: `${vnameZ(d)} 的著色鏈：${coordZh(nodes[a])} 和 ${coordZh(nodes[b])} 同色卻互相看見，代表這個顏色是錯的，所以這個顏色的每個格子都不能放 ${vnameZ(d)}（${nodes.filter((_, k) => comp[k] === comp[a] && col[k] === col[a]).map(coordZh).join('、')}）。` });
       for (let k = 0; k < nodes.length; k++) if (comp[k] === comp[a] && col[k] === col[a]) eraseMask(c, st, nodes[k], bit);
       return true;
     }
@@ -847,7 +859,7 @@ function color(c, st) { // simple colouring: bipartite graph of strong links for
     for (const i of nodes) {
       const seen = {};
       for (const p of PEERS[i]) if (c[p] & bit && idx.has(p) && comp[idx.get(p)] === comp[idx.get(i)]) seen[col[idx.get(p)]] = 1;
-      if (seen[0] && seen[1]) { log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(i)} sees both colours, so it can\u2019t be ${vname(d)}.`, { cells: [i], digit: d, whyZh: `${d} 的著色鏈：${coordZh(i)} 同時看到兩種顏色，所以它不能是 ${d}。` }); eraseMask(c, st, i, bit); return true; }
+      if (seen[0] && seen[1]) { log(st, 'colouring', `Colour chain on ${vname(d)}: ${coord(i)} sees both colours, so it can\u2019t be ${vname(d)}.`, { cells: [i], digit: d, whyZh: `${vnameZ(d)} 的著色鏈：${coordZh(i)} 同時看到兩種顏色，所以它不能是 ${vnameZ(d)}。` }); eraseMask(c, st, i, bit); return true; }
     }
   }
   return false;
@@ -936,12 +948,12 @@ function nextStep(g, opts = {}) {
       return { assume: d, ok: solvable, verdict, verdictZh, proof };
     });
     const bad = branches.filter(b => !b.ok).map(b => vname(b.assume));
-    const badZh = branches.filter(b => !b.ok).map(b => b.assume);
-    const good = vname(viable[0].d), goodZh = viable[0].d;
+    const badZh = branches.filter(b => !b.ok).map(b => vnameZ(b.assume));
+    const good = vname(viable[0].d), goodZh = vnameZ(viable[0].d);
     st.log.push({
       tech: 'trial', final: true, cell: i, cands: digitsOf(c[i]), branches,
       why: `No pattern applies here, so each candidate in ${coord(i)} ${candStr(c, i)} is tried: ${bad.join(' and ')} ${bad.length > 1 ? 'both lead' : 'leads'} to a contradiction, while ${good} completes the grid. That means ${coord(i)} = ${good}.`,
-      whyZh: `這裡沒有可以直接套用的技巧，所以把 ${coordZh(i)} ${candStrZh(c, i)} 的候選一個一個試：${badZh.join('、')} 都會導致矛盾，只有 ${goodZh} 能完成盤面。因此 ${coordZh(i)} = ${goodZh}。`
+      whyZh: `這裡沒有可以直接套用的技巧，所以把 ${coordZh(i)} ${candStrZh(c, i)} 的候選一個一個試：${badZh.join('、')} ${badZh.length > 1 ? '都' : ''}會導致矛盾，只有 ${goodZh} 能完成盤面。因此 ${coordZh(i)} = ${goodZh}。`
     });
     return { cell: i, digit: viable[0].d, steps: st.log, trial: true, branches };
   }
@@ -960,7 +972,7 @@ function contradiction(c, st, base) {
     if (!u.some(i => !st.eff[i] && (c[i] & BITS[d]))) {
       const why = u.filter(i => !st.eff[i] && (base[i] & BITS[d])).map(i => whyNot(st, c, i, d)).filter(Boolean);
       const whyZh = u.filter(i => !st.eff[i] && (base[i] & BITS[d])).map(i => whyNotZh(st, c, i, d)).filter(Boolean);
-      return { why: `no cell in ${unitName(u)} can take ${vname(d)} any more` + (why.length ? ` (${why.join('; ')})` : ''), unit: unitIndexOf(u), digit: d, whyZh: `${unitNameZh(u)}裡已經沒有格子能放 ${d}` + (whyZh.length ? `（${whyZh.join('；')}）` : '') };
+      return { why: `no cell in ${unitName(u)} can take ${vname(d)} any more` + (why.length ? ` (${why.join('; ')})` : ''), unit: unitIndexOf(u), digit: d, whyZh: `${unitNameZh(u)}裡已經沒有格子能放 ${vnameZ(d)}` + (whyZh.length ? `（${whyZh.join('；')}）` : '') };
     }
   }
   return null;
@@ -1116,7 +1128,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     tier: 'expert', seed: null, grid: null, sol: null, user: new Int32Array(81), notes: new Int32Array(81),
     hintCells: new Uint8Array(81), sel: -1, notesMode: false, hints: 0, history: [],
     startMs: 0, elapsed: 0, running: false, finished: false, rating: null, busy: false, palette: true, pkmn: false, icons: 'colour', lang: 'en', voiceOn: true, gen: 0, reason: [],
-    reasonCell: -1, reasonSeq: 0, demoRun: false, pendingStep: null
+    reasonCell: -1, reasonSeq: 0, reasonBoard: null, demoRun: false, pendingStep: null
   };
 
   /* ---------------- chrome ---------------- */
@@ -1136,6 +1148,22 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
 
   const SETS = (typeof ICONSETS === 'undefined' ? {} : ICONSETS);
   const MODE_LABEL = { pokemon: 'Pok\u00e9mon', digimon: 'Digimon', disney: 'Disney', princess: 'Disney Princess', starwars: 'Star Wars' };
+  /* Chinese names for the character sets (Pok\u00e9mon: official Traditional Chinese
+     names; Digimon: official Bandai Traditional Chinese names). */
+  const NAMES_ZH = {
+    pokemon: { 1: '皮卡丘（節慶）', 2: '小火龍', 3: '伊布（萬聖節）', 4: '妙蛙種子', 5: '快龍', 6: '傑尼龜', 7: '耿鬼', 8: '超夢', 9: '夢幻' },
+    digimon: { 1: '伽樓達獸', 2: '亞古獸', 3: '陸龜獸', 4: '巴魯獸', 5: '海豚獸', 6: '主天使獸', 7: '天女獸', 8: '迪路獸', 9: '比丘獸' }
+  };
+  const charName = (mode, d, lang) => {
+    const cs = SETS[mode];
+    if (!cs) return String(d);
+    const zh = NAMES_ZH[mode];
+    if (lang === 'zh' && zh && zh[d]) return zh[d];
+    return (cs.names && cs.names[d]) || String(d);
+  };
+  const dlabel = d => charName(S.icons, d, S.lang);
+  const den = d => charName(S.icons, d, 'en');
+  const dzh = d => charName(S.icons, d, 'zh');
   const MODES = [['none', 'None'], ['colour', 'Colours'], ...Object.keys(SETS).map(k => [k, MODE_LABEL[k] || k])];
   const TOOLS = [
     ['btnNotes', 'Notes', ICON.notes], ['doErase', 'Erase', ICON.erase], ['doHint', 'Hint', ICON.hint],
@@ -1169,8 +1197,10 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   });
 
   function setIcons(mode) {
-    vnFor = (mode === 'none' || !SETS[mode]) ? null : (v => (SETS[mode].names && SETS[mode].names[v]) || v);
+    const was = S.icons;
     if (!SETS[mode] && mode !== 'colour' && mode !== 'none') mode = 'none';
+    vnFor = SETS[mode] ? (v => charName(mode, v, 'en')) : null;
+    vnForZh = SETS[mode] ? (v => charName(mode, v, 'zh')) : null;
     S.icons = mode; S.palette = mode === 'colour'; S.pkmn = mode === 'pokemon';
     document.body.classList.toggle('palette', S.palette);
     document.body.classList.toggle('iconimg', !!SETS[mode]);
@@ -1179,6 +1209,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     const li = btnIcons.querySelector('i'); if (li) li.textContent = label;
     btnIcons.setAttribute('aria-pressed', String(mode !== 'none'));
     for (const b of iconMenu.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.icon === mode));
+    if (was !== mode) refreshReasonNames();
     if (fxCells && S.demoRun) for (let i = 0; i < 81; i++) fxRenderCell(i);
     if (S.grid) render();
     save();
@@ -1190,7 +1221,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   function buildPad() {
     const cs = SETS[S.icons];
     pad.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d =>
-      `<button data-d="${d}" aria-label="${d} \u2014 9 left"><span>${cs ? `<img class="pk" src="data:${cs.mime || 'image/png'};base64,${cs.png[d]}" alt="${cs.names[d]}">` : d}</span><small>9</small></button>`).join('');
+      `<button data-d="${d}" aria-label="${charName(S.icons, d, S.lang)} \u2014 9 left"><span>${cs ? `<img class="pk" src="data:${cs.mime || 'image/png'};base64,${cs.png[d]}" alt="${charName(S.icons, d, S.lang)}">` : d}</span><small>9</small></button>`).join('');
     padMode[0] = S.icons;
   }
   pad.addEventListener('click', e => { const b = e.target.closest('button'); if (b) input(+b.dataset.d); });
@@ -1261,7 +1292,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     }
     S.sol = C.solveOne(S.grid);
     S.user = new Int32Array(81); S.notes = new Int32Array(81); S.hintCells = new Uint8Array(81);
-    S.history = []; S.hints = 0; S.sel = -1; S.finished = false; S.checkMsg = ''; S.reason = []; S.reasonCell = -1; S.reasonSeq = (S.reasonSeq || 0) + 1;
+    S.history = []; S.hints = 0; S.sel = -1; S.finished = false; S.checkMsg = ''; S.reason = []; S.reasonCell = -1; S.reasonBoard = null; S.reasonSeq = (S.reasonSeq || 0) + 1;
     S.startMs = performance.now(); S.elapsed = 0; S.running = true;
     win.classList.remove('on'); document.body.classList.remove('loading'); S.busy = false; S.gen++;
     render(); save();
@@ -1307,11 +1338,22 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     for (let i = 0; i < 81; i++) if (!b[i] && S.user[i]) b[i] = S.user[i];
     return b;
   }
+  /* the explanation text is generated with the names of the active icon set:
+     when the set changes, rebuild it from the board the hint was computed on */
+  function refreshReasonNames() {
+    if (S.demoRun || !S.reasonBoard || !S.reason || !S.reason.length) return;
+    const step = C.nextStep(S.reasonBoard);
+    if (!step || !step.steps || !step.steps.length) return;
+    S.reason = step.steps; S.reasonCell = step.cell >= 0 ? step.cell : -1;
+    S.reasonSeq = (S.reasonSeq || 0) + 1;
+  }
   function doHint() {
     if (S.finished || !S.grid) return;
     if (S.demoRun) { finishDemo(); return; }
     Voice.prime(); Voice.preload(S.lang);
-    const step = C.nextStep(boardNow());
+    const board = boardNow();
+    S.reasonBoard = board;
+    const step = C.nextStep(board);
     if (!step || step.cell < 0) {
       S.reason = step && step.steps && step.steps.length ? step.steps :
         [{ tech: 'stuck', why: 'Nothing follows from the current entries \u2014 check for a mistake before going on.', whyZh: '從目前的盤面推不出下一步，先檢查有沒有填錯的地方。' }];
@@ -1360,7 +1402,8 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     fxEl.hidden = true; hintbar.hidden = true; fxClear();
     clearReasonFocus();
     Voice.cancel();
-    if (step) applyHint(step);
+    refreshReasonNames();
+    if (step) applyHint(step); else render();
   }
   function cancelDemo() {
     if (!S.demoRun) return;
@@ -1377,7 +1420,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   function renderLangUi() {
     document.documentElement.lang = S.lang === 'zh' ? 'zh-Hant' : 'en';
     reasonLangBtn.textContent = S.lang === 'zh' ? 'EN' : '\u4e2d\u6587';
-    reasonLangBtn.title = loc('Switch the explanation to Chinese', 'Switch the explanation to English');
+    reasonLangBtn.title = loc('Switch the explanation to Chinese', '\u5207\u63db\u70ba\u82f1\u6587\u8aaa\u660e');
     reasonTitleEl.textContent = loc('Explanation', '\u8a73\u89e3');
     hintskip.textContent = loc('Skip', '\u8df3\u904e');
   }
@@ -1395,7 +1438,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     S.lang = S.lang === 'zh' ? 'en' : 'zh';
     Voice.preload(S.lang);
     renderLangUi();
-    reasonShown = -1; renderReason();
+    reasonShown = -1; padMode[0] = null; render();
     save();
   });
   reasonVoiceBtn.addEventListener('click', () => {
@@ -1446,7 +1489,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       else if (selVal && v === selVal) cls += ' same';
       else if (peers && peers.indexOf(i) >= 0) cls += ' peer';
       if (v && !isGiven(i) && S.hintCells[i]) cls += ' hintc';
-      let html = v ? (cs ? `<span><img class="pk" src="data:${cs.mime || 'image/png'};base64,${cs.png[v]}" alt="${cs.names[v]}"></span>` : `<span>${v}</span>`) : '';
+      let html = v ? (cs ? `<span><img class="pk" src="data:${cs.mime || 'image/png'};base64,${cs.png[v]}" alt="${charName(S.icons, v, S.lang)}"></span>` : `<span>${v}</span>`) : '';
       if (!v && S.notes[i]) {
         html = '<div class="notes">';
         for (let d = 1; d <= 9; d++) html += `<span${S.notes[i] & C.BITS[d] ? ` data-d="${d}"` : ''}>${S.notes[i] & C.BITS[d] ? d : ''}</span>`;
@@ -1462,7 +1505,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       const sig = String(rem);
       if (b.dataset.count !== sig) {
         b.dataset.count = sig; b.querySelector('small').textContent = sig;
-        b.setAttribute('aria-label', `${b.dataset.d} — ${sig} left`);
+        b.setAttribute('aria-label', `${charName(S.icons, +b.dataset.d, S.lang)} — ${sig} left`);
       }
     }
     if (padMode[0] !== S.icons) buildPad();
@@ -1478,12 +1521,13 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   const pickWhy = o => !o ? '' : (S.lang === 'zh' ? (o.whyZh || o.why || '') : (o.why || ''));
   const mdCoord = t => {
     const s = escHtml(t);
+    const fmtSet = (g, sep) => g.split(/[,、]\s*/).map(x => x.trim()).filter(Boolean).join(sep);
     if (S.lang === 'zh') return s
       .replace(/\br(\d)c(\d)\b/g, '第 $1 列第 $2 欄')
-      .replace(/\{([\d,\s]+)\}/g, (m, g) => '{' + g.split(',').map(x => x.trim()).join('、') + '}');
+      .replace(/\{([^{}]+)\}/g, (m, g) => '{' + fmtSet(g, '、') + '}');
     return s
       .replace(/\br(\d)c(\d)\b/g, '<code>r$1c$2</code>')
-      .replace(/\{([\d,\s]+)\}/g, (m, g) => '<code>{' + g.split(',').map(x => x.trim()).join(',') + '}</code>');
+      .replace(/\{([^{}]+)\}/g, (m, g) => '<code>{' + fmtSet(g, ',') + '}</code>');
   };
   /* ---------------- hint explanation + on-board demo ---------------- */
   let reasonShown = -1, proofCache = [], reasonActive = null;
@@ -1521,7 +1565,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     return t.replace(/\s+/g, ' ').trim();
   }
   const TECH_ZH = {
-    'naked single': '唯一餘數', 'hidden single': '唯一解', 'naked pair': '裸對', 'naked triple': '裸三',
+    'naked single': '唯一餘數', 'hidden single': '隱性唯一數', 'naked pair': '裸對', 'naked triple': '裸三',
     'naked quad': '裸四', 'hidden pair': '隱對', 'hidden triple': '隱三', pointing: '區塊摒除',
     claiming: '行列摒除', 'x-wing': 'X-Wing', swordfish: '劍魚', jellyfish: '水母', 'xy-wing': 'XY-Wing',
     'xyz-wing': 'XYZ-Wing', 'w-wing': 'W-Wing', 'unique rectangle': '唯一矩形', colouring: '著色',
@@ -1562,10 +1606,10 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   function proofLineHtml(l, max) {
     const cls = 'pl d' + Math.min(l.d, 3);
     if (l.k === 'step') { const w = pickWhy(l.s); return `<div class="${cls}"><b>${techLabel(l.s.tech)}</b> \u2014 ${mdCoord(max ? shortWhy(w, max) : w)}</div>`; }
-    if (l.k === 'assume') return `<div class="${cls} assume">${loc('If', '假設')} ${mdCoord(coordOf(l.a.cell))} = ${l.a.digit}${loc(':', '：')}</div>`;
-    if (l.k === 'branch') return `<div class="${cls} branch">${loc('Case split:', '分情況討論：')} ${mdCoord(coordOf(l.b.cell))} ${loc('can only be', '只能是')} {${l.b.cands.join(loc(',', '、'))}}.</div>`;
+    if (l.k === 'assume') return `<div class="${cls} assume">${loc('If', '假設')} ${mdCoord(coordOf(l.a.cell))} = ${dlabel(l.a.digit)}${loc(':', '：')}</div>`;
+    if (l.k === 'branch') return `<div class="${cls} branch">${loc('Case split:', '分情況討論：')} ${mdCoord(coordOf(l.b.cell))} ${loc('can only be', '只能是')} {${l.b.cands.map(dlabel).join(loc(',', '、'))}}${loc('.', '。')}</div>`;
     if (l.k === 'dead') {
-      const pre = l.v.assumes ? `${l.v.assumes.map(a => mdCoord(coordOf(a.cell)) + ' = ' + a.digit).join(loc(' or ', ' 或 '))}${loc(': ', '：')}` : '';
+      const pre = l.v.assumes ? `${l.v.assumes.map(a => mdCoord(coordOf(a.cell)) + ' = ' + dlabel(a.digit)).join(loc(' or ', ' 或 '))}${loc(': ', '：')}` : '';
       return `<div class="${cls} dead">${pre}${mdCoord(pickWhy(l.v))}</div>`;
     }
     if (l.k === 'open') return `<div class="${cls}">${loc('No contradiction follows here.', '這裡沒有出現矛盾。')}</div>`;
@@ -1599,7 +1643,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     const omitted = lines.length;
     const k = lines.length ? proofCache.push(lines) - 1 : -1;
     return `<div class="case ${b.ok ? 'ok' : 'no'}" data-ci="${ci}">
-      <div class="casehead">${b.ok ? '\u2713' : '\u2717'} ${mdCoord(coordOf(cell))} = ${b.assume} <span class="vd">\u2192 ${b.ok ? loc('completes the grid', '可以完成盤面') : escHtml(S.lang === 'zh' ? (b.verdictZh || b.verdict || '會導致矛盾') : (b.verdict || 'leads to a contradiction'))}</span></div>
+      <div class="casehead">${b.ok ? '\u2713' : '\u2717'} ${mdCoord(coordOf(cell))} = ${dlabel(b.assume)} <span class="vd">\u2192 ${b.ok ? loc('completes the grid', '可以完成盤面') : mdCoord(S.lang === 'zh' ? (b.verdictZh || b.verdict || '會導致矛盾') : (b.verdict || 'leads to a contradiction'))}</span></div>
       ${compact.length ? `<div class="proof">${compact.map(l => proofLineHtml(l, 180)).join('')}</div>` : ''}
       ${!b.ok && omitted > compact.length ? `<details class="fp" data-k="${k}"><summary>${loc(`Show the full refutation (${lines.length} lines)`, `查看完整推翻過程（${lines.length} 行）`)}</summary><div class="fpbody"></div></details>` : ''}
     </div>`;
@@ -1641,7 +1685,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   const iconHtml = d => {
     if (!hasIcon(d)) return String(d);
     const cs = SETS[S.icons];
-    return `<img class="pk" src="data:${cs.mime || 'image/png'};base64,${cs.png[d]}" alt="${(cs.names && cs.names[d]) || d}">`;
+    return `<img class="pk" src="data:${cs.mime || 'image/png'};base64,${cs.png[d]}" alt="${charName(S.icons, d, S.lang)}">`;
   };
   function fxRenderCell(i) {
     const s = fxState[i], el = fxCells[i];
@@ -1719,7 +1763,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       ev.push({ t: 'assume', cell: step.cell, digit: b.assume, ok: b.ok, ...at, ms: 430 });
       if (b.ok) {
         for (const s of ((b.proof && b.proof.steps) || []).slice(0, 3)) ev.push({ t: 'step', s, ...at, ms: 360 });
-        ev.push({ t: 'note', text: `No contradiction follows \u2014 ${b.assume} is the one.`, textZh: `沒有出現矛盾，所以就是 ${b.assume}。`, ...at, ms: 620 });
+        ev.push({ t: 'note', text: `No contradiction follows \u2014 ${den(b.assume)} is the one.`, textZh: `沒有出現矛盾，所以就是 ${dzh(b.assume)}。`, ...at, ms: 620 });
       } else if (b === deep && b.proof) {
         for (const s of (b.proof.steps || []).slice(0, 3)) ev.push({ t: 'step', s, ...at, ms: 400 });
         if (b.proof.branch) {
@@ -1759,8 +1803,8 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       case 'assume':
         fxInit(); fxUnfocus();
         fxPatch(ev.cell, { big: ev.digit, kind: 'trial', cands: null, dead: false, warn: false });
-        setCap(loc(`Assume ${coordOf(ev.cell)} = ${vname(ev.digit)}. What must follow?`,
-          `假設 ${capCoord(ev.cell)} = ${ev.digit}，接下來會怎樣？`));
+        setCap(loc(`Assume ${coordOf(ev.cell)} = ${den(ev.digit)}. What must follow?`,
+          `假設 ${capCoord(ev.cell)} = ${dzh(ev.digit)}，接下來會怎樣？`));
         break;
       case 'step': {
         const s = ev.s;
@@ -1779,8 +1823,8 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
         fxInit(); fxUnfocus();
         const cur = fxState[ev.b.cell] || fxBlank();
         fxPatch(ev.b.cell, cur.big ? { branch: true } : { branch: true, big: 0, cands: Object.fromEntries(ev.b.cands.map(d => [d, 'on'])) });
-        setCap(loc(`${coordOf(ev.b.cell)} can only be {${ev.b.cands.map(vname).join(', ')}} now, so each case is followed.`,
-          `${capCoord(ev.b.cell)} 現在只能是 {${ev.b.cands.join('、')}}，所以每個情況都會試一次。`));
+        setCap(loc(`${coordOf(ev.b.cell)} can only be {${ev.b.cands.map(den).join(', ')}} now, so each case is followed.`,
+          `${capCoord(ev.b.cell)} 現在只能是 {${ev.b.cands.map(dzh).join('、')}}，所以每個情況都會試一次。`));
         break;
       }
       case 'dead': {
@@ -1799,7 +1843,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       case 'conclude':
         fxInit(); fxUnfocus();
         fxPatch(ev.cell, { big: ev.digit, kind: 'placed', cands: null, dead: false, warn: false });
-        setCap(loc(`Therefore ${coordOf(ev.cell)} = ${vname(ev.digit)}.`, `因此 ${capCoord(ev.cell)} = ${ev.digit}。`));
+        setCap(loc(`Therefore ${coordOf(ev.cell)} = ${den(ev.digit)}.`, `因此 ${capCoord(ev.cell)} = ${dzh(ev.digit)}。`));
         break;
     }
     const cap = hintcap.textContent;
@@ -2314,7 +2358,8 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
         tier: S.tier, seed: S.seed, grid: C.toStr(S.grid), user: Array.from(S.user), notes: Array.from(S.notes),
         hintCells: Array.from(S.hintCells), hints: S.hints, elapsed: Math.round(S.elapsed),
         finished: S.finished, rating: S.rating ? { name: S.rating.name || null, sub: S.rating.sub || null } : null,
-        palette: S.palette, pkmn: S.pkmn, icons: S.icons, lang: S.lang, voiceOn: S.voiceOn, reason: compactReason(S.reason)
+        palette: S.palette, pkmn: S.pkmn, icons: S.icons, lang: S.lang, voiceOn: S.voiceOn, reason: compactReason(S.reason),
+        reasonBoard: S.reasonBoard ? C.toStr(S.reasonBoard) : null
       }));
     } catch (e) { }
   }
@@ -2329,7 +2374,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       S.hintCells = Uint8Array.from(d.hintCells || new Array(81).fill(0));
       S.hints = d.hints || 0; S.elapsed = d.elapsed || 0; S.finished = !!d.finished; S.rating = d.rating || null;
       S.icons = d.icons || (d.pkmn === true ? 'pokemon' : d.palette === false ? 'none' : 'colour');
-      S.palette = S.icons === 'colour'; S.pkmn = S.icons === 'pokemon'; S.reason = Array.isArray(d.reason) ? d.reason : []; S.reasonCell = -1; S.reasonSeq = (S.reasonSeq || 0) + 1;
+      S.palette = S.icons === 'colour'; S.pkmn = S.icons === 'pokemon'; S.reason = Array.isArray(d.reason) ? d.reason : []; S.reasonCell = -1; S.reasonBoard = d.reasonBoard && d.reasonBoard.length === 81 ? C.fromStr(d.reasonBoard) : null; S.reasonSeq = (S.reasonSeq || 0) + 1;
       S.lang = d.lang === 'zh' ? 'zh' : 'en'; S.voiceOn = d.voiceOn !== false;
       document.body.classList.toggle('palette', S.palette);
       const pb = document.getElementById('btnPalette'); if (pb) pb.setAttribute('aria-pressed', String(S.palette));
@@ -2442,7 +2487,7 @@ ${xref}
      normalised to a 24x24 bitmap and compared with glyphs rendered from the
      system fonts by chamfer distance, so this needs no OCR library and no
      network. */
-  const scanEl = $('#scan'), scanVideo = $('#scanVideo'), scanGuide = $('#scanGuide'),
+  const scanEl = $('#scan'), scanVideo = $('#scanVideo'), scanGuide = $('#scanGuide'), gridGuide = $('#gridGuide'),
         scanSlots = $('#scanSlots'), scanMsg = $('#scanMsg'), scanClose = $('#scanClose'),
         scanRetry = $('#scanRetry'), scanPhoto = $('#scanPhoto'), scanFile = $('#scanFile');
   let scanner = null;
@@ -2569,7 +2614,7 @@ ${xref}
       scores.push({ d, s });
     }
     scores.sort((a, b) => a.s - b.s);
-    return { d: scores[0].d, score: scores[0].s, margin: scores[1].s - scores[0].s };
+    return { d: scores[0].d, score: scores[0].s, margin: scores[1].s - scores[0].s, second: scores[1].d };
   }
 
   function otsu(gray) {
@@ -2680,9 +2725,207 @@ ${xref}
     return { count: Math.max(res[0].count, res[1].count), read: null, attempt: attempt ? attempt.read : null };
   }
 
+  /* ---------------- whole 9x9 puzzle scanning ----------------
+     The square guide is read as a puzzle: find the grid lattice, erase the
+     lines, classify every cell, and accept it only if it is a valid sudoku
+     with exactly one solution. That validation makes a stray misread digit
+     harmless - it nearly always breaks validity or uniqueness. */
+  function gridBox(mask, W, H) {
+    const comps = components(mask, W, H);
+    let best = null;
+    for (const o of comps) {
+      const w = o.maxX - o.minX + 1, h = o.maxY - o.minY + 1;
+      if (w < W * 0.4 || h < H * 0.4 || w / h < 0.7 || w / h > 1.4) continue;
+      if (o.area / (w * h) > 0.35) continue;             // a lattice is thin lines, not a filled block
+      if (!best || w * h > best.w * best.h) best = { o, x0: o.minX, y0: o.minY, x1: o.maxX, y1: o.maxY, w, h };
+    }
+    if (best) {
+      /* the extreme points along the diagonals are the four corners, even when the grid is tilted */
+      let tl = null, tr = null, bl = null, br = null, stl = 1e9, str = -1e9, sbl = 1e9, sbr = -1e9;
+      for (const p of best.o.pix) {
+        const x = p % W, y = (p / W) | 0, s = x + y, dd = x - y;
+        if (s < stl) { stl = s; tl = { x, y }; }
+        if (s > sbr) { sbr = s; br = { x, y }; }
+        if (dd > str) { str = dd; tr = { x, y }; }
+        if (dd < sbl) { sbl = dd; bl = { x, y }; }
+      }
+      best.corners = { tl, tr, bl, br };
+      return best;
+    }
+    /* broken lines: union the long segments */
+    let x0 = W, y0 = H, x1 = -1, y1 = -1, n = 0;
+    for (const o of comps) {
+      const w = o.maxX - o.minX + 1, h = o.maxY - o.minY + 1;
+      if (w < W * 0.25 && h < H * 0.25) continue;
+      x0 = Math.min(x0, o.minX); y0 = Math.min(y0, o.minY);
+      x1 = Math.max(x1, o.maxX); y1 = Math.max(y1, o.maxY); n++;
+    }
+    if (n < 6) return null;
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (w < W * 0.4 || h < H * 0.4 || w / h < 0.7 || w / h > 1.4) return null;
+    return { x0, y0, x1, y1, w, h, corners: { tl: { x: x0, y: y0 }, tr: { x: x1, y: y0 }, bl: { x: x0, y: y1 }, br: { x: x1, y: y1 } } };
+  }
+  /* ten line positions per axis, snapped to the ink profile near equal spacing */
+  function gridLines(mask, W, H, box, horiz) {
+    const a0 = horiz ? box.y0 : box.x0, a1 = horiz ? box.y1 : box.x1;
+    const b0 = horiz ? box.x0 : box.y0, b1 = horiz ? box.x1 : box.y1;
+    const len = a1 - a0 + 1;
+    const prof = new Float32Array(len);
+    for (let a = a0; a <= a1; a++) {
+      let n = 0;
+      for (let b = b0; b <= b1; b++) if (mask[horiz ? b * W + a : a * W + b]) n++;
+      prof[a - a0] = n;
+    }
+    const sm = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      let s = 0, k = 0;
+      for (let j = Math.max(0, i - 2); j <= Math.min(len - 1, i + 2); j++) { s += prof[j]; k++; }
+      sm[i] = s / k;
+    }
+    const step = (a1 - a0) / 9, out = [];
+    for (let k = 0; k <= 9; k++) {
+      const e = k * (len - 1) / 9;
+      const lo = Math.max(0, Math.round(e - step * 0.35)), hi = Math.min(len - 1, Math.round(e + step * 0.35));
+      let bi = Math.round(e), bv = -1;
+      for (let i = lo; i <= hi; i++) if (sm[i] > bv) { bv = sm[i]; bi = i; }
+      /* a weak line must not drag the boundary onto a digit stroke */
+      if (Math.abs(bi - e) > step * 0.3) bi = Math.round(e);
+      out.push(a0 + bi);
+    }
+    return out;
+  }
+  function readGridCells(mask, W, H, xs, ys) {
+    /* erase the lines we know, so digits that touch them survive as remnants */
+    const clean = Uint8Array.from(mask);
+    const rx = Math.max(1, Math.round((xs[1] - xs[0]) * 0.05));
+    const ry = Math.max(1, Math.round((ys[1] - ys[0]) * 0.05));
+    for (let k = 0; k <= 9; k++) {
+      const x = xs[k], y = ys[k];
+      for (let yy = Math.max(0, ys[0]); yy <= Math.min(H - 1, ys[9]); yy++)
+        for (let xx = Math.max(0, x - rx); xx <= Math.min(W - 1, x + rx); xx++) clean[yy * W + xx] = 0;
+      for (let xx = Math.max(0, xs[0]); xx <= Math.min(W - 1, xs[9]); xx++)
+        for (let yy = Math.max(0, y - ry); yy <= Math.min(H - 1, y + ry); yy++) clean[yy * W + xx] = 0;
+    }
+    const cells = Array.from({ length: 81 }, () => []);
+    for (const o of components(clean, W, H)) {
+      const cx = (o.minX + o.maxX) / 2, cy = (o.minY + o.maxY) / 2;
+      let c = -1, r = -1;
+      for (let k = 0; k < 9; k++) { if (cx >= xs[k] && cx <= xs[k + 1]) { c = k; break; } }
+      for (let k = 0; k < 9; k++) { if (cy >= ys[k] && cy <= ys[k + 1]) { r = k; break; } }
+      if (r < 0 || c < 0) continue;
+      const cw = xs[c + 1] - xs[c], ch = ys[r + 1] - ys[r];
+      const w = o.maxX - o.minX + 1, h = o.maxY - o.minY + 1;
+      if (h < ch * 0.26 || h > ch * 0.96 || w > cw * 0.9) continue;
+      cells[r * 9 + c].push(o);
+    }
+    const g = new Int32Array(81), unsure = [];
+    for (let i = 0; i < 81; i++) {
+      const cs = cells[i];
+      if (!cs.length) continue;
+      const r = (i / 9) | 0, c = i % 9;
+      const cw = xs[c + 1] - xs[c], ch = ys[r + 1] - ys[r];
+      let minX = W, minY = H, maxX = -1, maxY = -1;
+      for (const o of cs) {
+        minX = Math.min(minX, o.minX); minY = Math.min(minY, o.minY);
+        maxX = Math.max(maxX, o.maxX); maxY = Math.max(maxY, o.maxY);
+      }
+      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+      if (bh < ch * 0.26 || bw > cw * 0.9) return null;
+      const bm = new Uint8Array(bw * bh);
+      for (const o of cs) for (const p of o.pix) {
+        const x = p % W - minX, y = ((p / W) | 0) - minY;
+        if (x >= 0 && y >= 0 && x < bw && y < bh) bm[y * bw + x] = 255;
+      }
+      const gl = normalizeGlyph((x, y) => bm[y * bw + x], bw, bh);
+      if (!gl) return null;
+      const rd = classifyGlyph(gl);
+      if (rd.score > SCORE_OK) return null;
+      /* a close call is kept as an alternative: the sudoku rules below decide */
+      if (rd.margin < MARGIN_OK) unsure.push({ cell: i, alt: rd.second });
+      g[i] = rd.d;
+    }
+    return { grid: g, unsure };
+  }
+  /* a grid is only taken when it is a valid sudoku with exactly one solution;
+     ambiguous cells are resolved by trying their few alternatives */
+  function acceptGrid(res) {
+    const good = g => C.clues(g) >= 17 && C.valid(g) && C.countSolutions(g, 2) === 1;
+    const alts = res.unsure.slice(0, 3);
+    let found = null;
+    for (let m = 0; m < (1 << alts.length); m++) {
+      const g = Int32Array.from(res.grid);
+      for (let k = 0; k < alts.length; k++) if (m & (1 << k)) g[alts[k].cell] = alts[k].alt;
+      if (!good(g)) continue;
+      if (found) return null;          // more than one reading fits: do not guess
+      found = g;
+    }
+    return found;
+  }
+  const GRID_N = 600;
+  let gridSrc = null, gridDst = null;
+  /* the four lattice corners -> an affine map onto a square, so tilt, scale
+     and mild perspective all disappear before the cells are read */
+  function rectifyGrid(img, box) {
+    if (!gridSrc) {
+      gridSrc = document.createElement('canvas');
+      gridDst = document.createElement('canvas');
+      gridDst.width = gridDst.height = GRID_N;
+    }
+    gridSrc.width = img.width; gridSrc.height = img.height;
+    gridSrc.getContext('2d').putImageData(img, 0, 0);
+    const dc = gridDst.getContext('2d', { willReadFrequently: true });
+    const { tl, tr, bl } = box.corners;
+    const ax = (tr.x - tl.x) / GRID_N, ay = (tr.y - tl.y) / GRID_N;
+    const bx = (bl.x - tl.x) / GRID_N, by = (bl.y - tl.y) / GRID_N;
+    const det = ax * by - bx * ay;
+    if (!isFinite(det) || Math.abs(det) < 1e-6) return null;
+    const a = by / det, b = -ay / det, c = -bx / det, d = ax / det;
+    dc.setTransform(1, 0, 0, 1, 0, 0);
+    dc.clearRect(0, 0, GRID_N, GRID_N);
+    dc.imageSmoothingEnabled = true;
+    dc.imageSmoothingQuality = 'high';
+    dc.setTransform(a, b, c, d, -(a * tl.x + c * tl.y), -(b * tl.x + d * tl.y));
+    dc.drawImage(gridSrc, 0, 0);
+    dc.setTransform(1, 0, 0, 1, 0, 0);
+    return dc.getImageData(0, 0, GRID_N, GRID_N);
+  }
+  function grayCut(img) {
+    const W = img.width, H = img.height, d = img.data;
+    const gray = new Float32Array(W * H);
+    for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+    const thr = otsu(gray);
+    let sd = 0, nd = 0, sl = 0, nl = 0;
+    for (let i = 0; i < W * H; i++) { const g = gray[i]; if (g <= thr) { sd += g; nd++; } else { sl += g; nl++; } }
+    return { gray, W, H, cut: nd && nl ? (sd / nd + sl / nl) / 2 : thr };
+  }
+  function scanGridFrame(img) {
+    const a = grayCut(img);
+    let box = null;
+    for (const polarity of [0, 1]) {
+      const mask = new Uint8Array(a.W * a.H);
+      for (let i = 0; i < mask.length; i++) if (polarity ? a.gray[i] > a.cut : a.gray[i] < a.cut) mask[i] = 1;
+      box = gridBox(mask, a.W, a.H);
+      if (box) break;
+    }
+    if (!box) return { box: false, grid: null };
+    const rect = rectifyGrid(img, box);
+    if (!rect) return { box: true, grid: null };
+    const b = grayCut(rect);
+    const full = { x0: 0, y0: 0, x1: GRID_N - 1, y1: GRID_N - 1 };
+    for (const polarity of [0, 1]) {
+      const mask = new Uint8Array(b.W * b.H);
+      for (let i = 0; i < mask.length; i++) if (polarity ? b.gray[i] > b.cut : b.gray[i] < b.cut) mask[i] = 1;
+      const xs = gridLines(mask, b.W, b.H, full, false), ys = gridLines(mask, b.W, b.H, full, true);
+      const res = readGridCells(mask, b.W, b.H, xs, ys);
+      const g = res && acceptGrid(res);
+      if (g) return { box: true, grid: g };
+    }
+    return { box: true, grid: null };
+  }
+
   /* the guide box -> the matching rectangle of the video frame (object-fit: cover) */
-  function scanROI(v) {
-    const vr = v.getBoundingClientRect(), gr = scanGuide.getBoundingClientRect();
+  function guideROI(v, el) {
+    const vr = v.getBoundingClientRect(), gr = el.getBoundingClientRect();
     const vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh || !vr.width || !gr.width) return null;
     const s = Math.max(vr.width / vw, vr.height / vh);
@@ -2739,7 +2982,7 @@ ${xref}
     scanReset();
     scanner = {
       canvas: document.createElement('canvas'), ctx: null,
-      stream: null, timer: 0, hist: [], miss: 0, blank: 0, done: false, starting: false,
+      stream: null, timer: 0, hist: [], gridHist: [], miss: 0, blank: 0, done: false, starting: false,
       onKey: e => { if (e.key === 'Escape') closeScan(); }
     };
     scanner.ctx = scanner.canvas.getContext('2d', { willReadFrequently: true });
@@ -2826,8 +3069,14 @@ ${xref}
       const W = Math.max(1, Math.round(im.naturalWidth * s)), H = Math.max(1, Math.round(im.naturalHeight * s));
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       ctx.drawImage(im, 0, 0, W, H);
-      let out;
-      try { out = scanReadFrame(ctx.getImageData(0, 0, W, H), 0.03); } catch (e) { continue; }
+      let img;
+      try { img = ctx.getImageData(0, 0, W, H); } catch (e) { continue; }
+      if (tw >= 900) {
+        const gout = scanGridFrame(img);
+        if (gout.grid) { adoptScannedGrid(gout.grid); return; }
+        if (gout.box) continue;                 // a puzzle is here: its rows are not a seed
+      }
+      const out = scanReadFrame(img, 0.03);
       if (!out.read || !out.read.ok) continue;
       const v = counts[out.read.str] || (counts[out.read.str] = { n: 0, score: 0 });
       v.n++; v.score += out.read.score;
@@ -2878,6 +3127,32 @@ ${xref}
     if (n >= VOTE_NEED && last === best) { scanSuccess(best); return; }
     scanMsg.textContent = `Hold steady \u2014 ${Math.min(n, VOTE_NEED)}/${VOTE_NEED}`;
   }
+  function grabROI(v, roi, maxW) {
+    const W = Math.max(140, Math.min(maxW, Math.round(roi.w)));
+    const H = Math.max(40, Math.round(W * roi.h / roi.w));
+    const cv = scanner.canvas;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    scanner.ctx.drawImage(v, roi.x, roi.y, roi.w, roi.h, 0, 0, W, H);
+    try { return scanner.ctx.getImageData(0, 0, W, H); } catch (e) { return null; }
+  }
+  function adoptScannedGrid(g) {
+    if (!scanner || scanner.done) return;
+    scanner.done = true;
+    closeScan();
+    const sol = C.solveOne(g);
+    if (!sol) return;
+    cancelDemo();
+    S.seed = null;                       // this puzzle did not come from a seed
+    S.grid = g; S.sol = sol;
+    S.rating = C.rate(g);
+    S.user = new Int32Array(81); S.notes = new Int32Array(81); S.hintCells = new Uint8Array(81);
+    S.history = []; S.hints = 0; S.sel = -1; S.finished = false; S.checkMsg = '';
+    S.reason = []; S.reasonCell = -1; S.reasonBoard = null; S.reasonSeq = (S.reasonSeq || 0) + 1;
+    S.startMs = performance.now(); S.elapsed = 0; S.running = true;
+    win.classList.remove('on');
+    S.gen++;
+    render(); save();
+  }
   function scanTick() {
     if (!scanner || scanner.done) return;
     const v = scanVideo;
@@ -2890,15 +3165,29 @@ ${xref}
       return;
     }
     scanner.blank = 0;
-    const roi = scanROI(v);
-    if (!roi) return;
-    const W = Math.max(140, Math.min(520, Math.round(roi.w)));
-    const H = Math.max(40, Math.round(W * roi.h / roi.w));
-    const cv = scanner.canvas;
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    scanner.ctx.drawImage(v, roi.x, roi.y, roi.w, roi.h, 0, 0, W, H);
-    let img;
-    try { img = scanner.ctx.getImageData(0, 0, W, H); } catch (e) { return; }
+    scanner.tick = (scanner.tick || 0) + 1;
+    /* whole puzzle first: while a grid is in view, its rows must not feed the seed reader */
+    let gridInView = false;
+    const groi = guideROI(v, gridGuide), gimg = groi && grabROI(v, groi, 800);
+    if (gimg) {
+      const out = scanGridFrame(gimg);
+      gridInView = out.box;
+      if (out.box) scanner.gridAt = scanner.tick;
+      if (out.grid) {
+        const key = Array.from(out.grid).join('');
+        scanner.gridHist.push(key);
+        if (scanner.gridHist.length > 8) scanner.gridHist.shift();
+        if (scanner.gridHist.filter(k => k === key).length >= 2) { adoptScannedGrid(out.grid); return; }
+        scanMsg.textContent = `Puzzle: ${C.clues(out.grid)} clues \u2014 hold steady\u2026`;
+      } else if (out.box) {
+        scanMsg.textContent = 'Puzzle grid found \u2014 reading the cells\u2026';
+      }
+    }
+    if (gridInView) return;
+    if (scanner.gridAt && scanner.tick - scanner.gridAt < 10) return;   // a grid was just here: do not read its rows as a seed
+    const roi = guideROI(v, scanGuide);
+    const img = roi && grabROI(v, roi, 520);
+    if (!img) return;
     const out = scanReadFrame(img);
     if (out.read) {
       scanner.miss = 0;
@@ -2926,7 +3215,7 @@ ${xref}
     startScanCamera();
   });
 
-  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, classify: classifyGlyph, templates: scanTemplates } };
+  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, readGrid: scanGridFrame, classify: classifyGlyph, templates: scanTemplates } };
 
   setIcons(S.icons || 'colour');
   const urlSeed = (() => {
