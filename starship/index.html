@@ -6919,6 +6919,31 @@ G.tex = (() => {
     }
     return toTex(c, true, 1);
   })();
+  /* high-frequency regolith grain: sampled at two extra scales on the local
+     ground materials so the 1.25 km base-texture tiling does not read as flat
+     paint up close.  Greyscale, linear (used as a multiplier, not albedo). */
+  T.groundDetail = (() => {
+    const S = 512, c = C(S, S), x = c.getContext('2d');
+    const img = x.createImageData(S, S), d = img.data;
+    for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+      const i = (py * S + px) * 4;
+      const n = G.noise.fbm(px * 0.055, py * 0.055, 4) * 0.62
+        + G.noise.fbm(px * 0.21 + 37, py * 0.21, 3) * 0.38;
+      const v = 84 + n * 158;
+      d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+    /* sub-metre pits and pebbles */
+    const rnd = G.util.mulberry(313);
+    for (let i = 0; i < 300; i++) {
+      const cx = rnd() * S, cy = rnd() * S, r = 1 + Math.pow(rnd(), 2.4) * 13;
+      x.fillStyle = `rgba(38,38,38,${0.22 + rnd() * 0.34})`;
+      x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill();
+      x.fillStyle = `rgba(232,232,232,${0.16 + rnd() * 0.28})`;
+      x.beginPath(); x.arc(cx - r * 0.2, cy - r * 0.25, r * 0.72, 0, 7); x.fill();
+    }
+    return toTex(c, false, 1);
+  })();
   /* target reticle for the HUD: thin ring + cardinal ticks, transparent */
   T.reticle = (() => {
     const S = 128, c = C(S, S), x = c.getContext('2d');
@@ -7725,13 +7750,18 @@ G.world = (() => {
     };
     marsMesh = new THREE.Mesh(new THREE.SphereGeometry(cfg.RMARS / 1000, 128, 80), marsMat);
     marsMesh.name = 'mars';
-    /* thin blue-grey dust limb (the real disc has a pale edge, not a hard cut) */
-    const marsLimb = new THREE.Mesh(new THREE.SphereGeometry(cfg.RMARS / 1000 * 1.01, 96, 56), new THREE.ShaderMaterial({
+    /* thin blue-grey dust limb (the real disc has a pale edge, not a hard cut).
+       A 15 km shell with a tight fresnel: the old 1.01R/4th-power shell smeared a
+       ~34 km band, which read as a blur at close approach. */
+    const marsLimb = new THREE.Mesh(new THREE.SphereGeometry(cfg.RMARS / 1000 * 1.0045, 192, 128), new THREE.ShaderMaterial({
+      uniforms: { sunDir: { value: new THREE.Vector3(1, 0, 0) } },
       vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: `varying vec3 vN; varying vec3 vW;
+      fragmentShader: `varying vec3 vN; varying vec3 vW; uniform vec3 sunDir;
         void main(){ vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
-          float f=pow(1.0-abs(dot(N,V)), 4.0);
-          gl_FragColor=vec4(vec3(0.62,0.71,0.85), f*0.30); }`,
+          float f=pow(1.0-abs(dot(N,V)), 6.5);
+          float lit=max(dot(N,sunDir),0.0);
+          vec3 col=mix(vec3(0.44,0.50,0.68), vec3(0.74,0.82,1.0), lit);
+          gl_FragColor=vec4(col, f*(0.14+0.20*lit)); }`,
       transparent: true, depthWrite: false,
     }));
     marsLimb.name = 'marsLimb';
@@ -7985,11 +8015,20 @@ G.world = (() => {
     /* the Mars source texture is very orange: grade the lit surface toward the
        measured InSight/Curiosity ochre (#8F5E3C family) on both terrain sheets */
     const gradeDust = m => {
-      if (kind !== 'mars') return m;
+      const detail = G.tex.groundDetail;
       m.onBeforeCompile = sh => {
-        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        sh.uniforms.uDetail = { value: detail };
+        sh.fragmentShader = 'uniform sampler2D uDetail;\n' + sh.fragmentShader;
+        let inject = `
+          float gd1 = texture2D( uDetail, vUv * 257.0 ).r;
+          float gd2 = texture2D( uDetail, vUv * 41.0 ).r;
+          float gd = mix( gd1, gd2, 0.45 );
+          diffuseColor.rgb *= 0.74 + 0.52 * gd;`;
+        if (kind === 'mars') inject += `
           float gdl = dot(diffuseColor.rgb, vec3(0.2126,0.7152,0.0722));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(gdl)*vec3(1.14,1.04,0.90), 0.65);`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(gdl)*vec3(1.14,1.04,0.90), 0.65);`;
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
+          '#include <map_fragment>' + inject);
       };
       return m;
     };
@@ -8269,6 +8308,10 @@ G.world = (() => {
       earthGroup.position.copy(dv.normalize().multiplyScalar(cap));
       if (moon) moon.position.copy(earthGroup.position).add(sMoon.clone().divideScalar(1000));
     }
+    /* the dust limb shades with the sun, like the disc it hugs */
+    const mLimb = mars && mars.getObjectByName('marsLimb');
+    if (mLimb && mLimb.material.uniforms.sunDir)
+      mLimb.material.uniforms.sunDir.value.copy(spaceLights.sun.position).normalize();
     // moon/mars globes slow spin in their frames
     if (moon && frame !== 'mars') moon.rotation.y = -Math.atan2(pMoon.y, pMoon.x);
     /* thin Mars cloud shell drifts slowly */
@@ -9962,8 +10005,9 @@ G.rocket = (() => {
      0.65 m and RVac 1.15 m.  Widen each bell about its own axis (the ring
      radii and angles come from the plume anchors, so they cannot drift). */
   function widenShipEngines(model) {
+    /* the anchors are metres (plume space); the bell geometry is millimetres */
     const ringOf = (list, s, sy) => ({
-      R: Math.hypot(list[0].x, list[0].z), angs: list.map(a => Math.atan2(a.z, a.x)), s, sy,
+      R: Math.hypot(list[0].x, list[0].z) * 1000, angs: list.map(a => Math.atan2(a.z, a.x)), s, sy,
     });
     /* the RVac nozzle is much longer than the sea-level bell: stretch its
        profile (y is measured from the exit plane, so the exit stays put) */
@@ -10130,66 +10174,54 @@ G.rocket = (() => {
   }
 
   function applyTpsCoverage(model) {
+    const ship = findShip(model);
+    if (!ship) return;
     let tpsMat = null;
     model.traverse(o => {
       if (!tpsMat && o.isMesh && /^ShipSkin/.test(o.name || '') && o.material &&
         /tile_grey|thermal_dark/.test((o.material.name || '').toLowerCase())) tpsMat = o.material;
     });
     if (!tpsMat) tpsMat = detailMaterials().heat;
-    const cuts = [];
-    model.traverse(o => {
-      if (!o.isMesh || !/^ShipSkin/.test(o.name || '') || !o.geometry || !o.material) return;
-      const mn = (o.material.name || '').toLowerCase();
-      if (/tile_grey|thermal_dark/.test(mn)) return;         // already the heat shield
-      if (!/tile_white|steel_bright/.test(mn)) return;
-      cuts.push(o);
-    });
-    for (const o of cuts) {
-      const g = o.geometry, idx = g.index, pos = g.attributes.position;
-      const nor = g.attributes.normal, uv = g.attributes.uv;
-      if (!pos) continue;
-      const keep = [], tps = [];
-      const triN = Math.floor((idx ? idx.count : pos.count) / 3);
-      const read = (dst, id) => {
-        dst.push(pos.getX(id), pos.getY(id), pos.getZ(id));
-        if (nor) dst.push(nor.getX(id), nor.getY(id), nor.getZ(id));
-        if (uv) dst.push(uv.getX(id), uv.getY(id));
-      };
-      for (let t = 0; t < triN; t++) {
-        const ia = idx ? idx.getX(t * 3) : t * 3;
-        const ib = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
-        const ic = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-        const cx = (pos.getX(ia) + pos.getX(ib) + pos.getX(ic)) / 3;
-        const cy = (pos.getY(ia) + pos.getY(ib) + pos.getY(ic)) / 3;
-        const cz = (pos.getZ(ia) + pos.getZ(ib) + pos.getZ(ic)) / 3;
-        const th = Math.atan2(cx, -cz);                       // 0 at the belly
-        const hit = cy > 3200 && Math.abs(th) < tpsHalfArc(cy);
-        if (hit) { read(tps, ia); read(tps, ib); read(tps, ic); }
-        else { read(keep, ia); read(keep, ib); read(keep, ic); }
-      }
-      if (!tps.length) continue;
-      const mkGeo = (arr, hasN, hasU) => {
-        const ng = new THREE.BufferGeometry();
-        const stride = 3 + (hasN ? 3 : 0) + (hasU ? 2 : 0);
-        const p = [], n = [], u = [];
-        for (let i = 0; i < arr.length; i += stride) {
-          p.push(arr[i], arr[i + 1], arr[i + 2]);
-          let k = i + 3;
-          if (hasN) { n.push(arr[k], arr[k + 1], arr[k + 2]); k += 3; }
-          if (hasU) { u.push(arr[k], arr[k + 1]); }
+    else { tpsMat = tpsMat.clone(); tpsMat.name = 'tps_wrap'; }
+    tpsMat.side = THREE.DoubleSide;
+    /* analytic tiled overlay: the barrel arc grows to a full cap over the nose.
+       Building it as a parametric patch (instead of reassigning GLB triangles)
+       keeps the tile boundary a clean curve instead of a triangle staircase. */
+    const Y0 = 3200, Y1 = 52050, ROWS = 90, COLS = 12, TH0 = Math.PI / 2 - 0.015;
+    const rAt = y => y <= REAL_NOSE_BASE ? HULL_R : ogiveR(y - REAL_NOSE_BASE);
+    const nAt = (y, th) => {
+      const s = y - REAL_NOSE_BASE;
+      const ny = y > REAL_NOSE_BASE ? s / Math.sqrt(Math.max(1, OGIVE_RHO * OGIVE_RHO - s * s)) : 0;
+      return new THREE.Vector3(Math.sin(th), ny, -Math.cos(th)).normalize();
+    };
+    for (const side of [-1, 1]) {
+      const pos = [], nor = [], uv = [];
+      for (let j = 0; j <= ROWS; j++) {
+        const y = Y0 + (Y1 - Y0) * (j / ROWS);
+        const r = rAt(y), th1 = Math.min(Math.PI, tpsHalfArc(y) + 0.02);
+        for (let i = 0; i <= COLS; i++) {
+          const th = side * (TH0 + (th1 - TH0) * (i / COLS));
+          const x = Math.sin(th) * r, z = -Math.cos(th) * r, n = nAt(y, th);
+          /* sit 12 mm proud of the skin: tiles are thicker than that anyway */
+          pos.push(x + n.x * 12, y + n.y * 12, z + n.z * 12);
+          nor.push(n.x, n.y, n.z);
+          uv.push(Math.atan2(z, x) * Math.hypot(x, z) / 1000, y / 1000);
         }
-        ng.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-        if (hasN) ng.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
-        if (hasU) ng.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
-        return ng;
-      };
-      const hasN = !!nor, hasU = !!uv;
-      if (keep.length) o.geometry = mkGeo(keep, hasN, hasU);
-      const tm = new THREE.Mesh(mkGeo(tps, !!(nor), hasU), tpsMat);
-      tm.name = (o.name || 'ShipSkin') + '_tpsWrap';
-      tm.position.copy(o.position); tm.quaternion.copy(o.quaternion); tm.scale.copy(o.scale);
-      tm.castShadow = tm.receiveShadow = true;
-      o.parent.add(tm);
+      }
+      const idx = [];
+      for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+        const a = j * (COLS + 1) + i, b = a + 1, c = a + COLS + 1, d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, tpsMat);
+      m.name = 'ShipTpsWrap_' + (side > 0 ? 'P' : 'N');
+      m.castShadow = m.receiveShadow = true;
+      ship.add(m);
     }
   }
 
@@ -10258,8 +10290,8 @@ G.rocket = (() => {
     model.traverse(o => {
       if (!o.isMesh || !/^ShipAftFlap_\d/.test(o.name || '')) return;
       o.geometry = sweptFinGeometry({
-        span: 4200, rootLE: 2150, rootTE: -2050, tipLE: 650, tipTE: -250,
-        rootT: 175, tipT: 45, stations: 5,
+        span: 4300, rootLE: 1900, rootTE: -1500, tipLE: 700, tipTE: -400,
+        rootT: 185, tipT: 46, stations: 5,
       });
     });
   }
@@ -10395,8 +10427,8 @@ G.rocket = (() => {
       grp.position.set(Math.cos(az) * hullR, HY, Math.sin(az) * hullR);
       grp.rotation.y = -az;
       const g = sweptFinGeometry({
-        span: 3500, rootLE: 2000, rootTE: -1800, tipLE: 850, tipTE: -150,
-        rootT: 190, tipT: 38, stations: 5,
+        span: 3800, rootLE: 2100, rootTE: -1900, tipLE: 800, tipTE: -400,
+        rootT: 205, tipT: 44, stations: 5,
       });
       g.translate(-120, 0, 0);
       const m = new THREE.Mesh(g, mesh.material);
