@@ -2807,6 +2807,9 @@
     index: 0,
     storyTotal: 0,
     articleTotal: 0,
+    stories: [],
+    single: false,
+    preparing: false,
     session: 0,
     runner: false,
     cancelCurrent: null,
@@ -2934,12 +2937,19 @@
 
     const seg = cast.queue[cast.index];
     const now = $('#castNow');
-    now.textContent = seg ? segText(seg) : L('準備播報…', 'Standing by…');
+    now.textContent = cast.preparing && seg && seg.kind === 'story'
+      ? L('正在準備主播稿…', 'Preparing the anchor script…')
+      : (seg ? segText(seg) : L('準備播報…', 'Standing by…'));
     now.title = now.textContent;
 
     let count = '';
     if (seg && seg.kind === 'story') count = L(`第 ${seg.n || 1} / ${cast.storyTotal} 則`, `Story ${seg.n || 1} / ${cast.storyTotal}`);
-    else if (seg && seg.kind === 'article') count = L(`主播稿 ${seg.n || 1} / ${cast.articleTotal}`, `Script ${seg.n || 1} / ${cast.articleTotal}`);
+    else if (seg && seg.kind === 'article' && seg.storyId) {
+      count = L(
+        `第 ${seg.storyN || 1} / ${cast.storyTotal} 則・第 ${seg.n || 1} / ${seg.total || 1} 句`,
+        `Story ${seg.storyN || 1} / ${cast.storyTotal} · Line ${seg.n || 1} / ${seg.total || 1}`
+      );
+    } else if (seg && seg.kind === 'article') count = L(`主播稿 ${seg.n || 1} / ${cast.articleTotal}`, `Script ${seg.n || 1} / ${cast.articleTotal}`);
     else if (seg && seg.kind === 'intro') count = L('開場', 'Intro');
     else if (seg && seg.kind === 'outro') count = L('結尾', 'Outro');
     $('#castCount').textContent = count;
@@ -2954,8 +2964,9 @@
     clearHighlight();
     if (!cast.active) return;
     const seg = cast.queue[cast.index];
-    if (!seg || seg.kind !== 'story') return;
-    const el = document.querySelector(`.item[data-id="${seg.id}"]`);
+    const id = seg && (seg.kind === 'story' ? seg.id : seg.storyId);
+    if (!id) return;
+    const el = document.querySelector(`.item[data-id="${id}"]`);
     if (!el) return;
     el.classList.add('now-reading');
     const rect = el.getBoundingClientRect();
@@ -2989,15 +3000,19 @@
   }
 
   /* ---------- 主播稿 ---------- */
-  function segText(seg) {
-    if (!seg) return '';
-    if (seg.kind !== 'story') return seg.text || '';
+  function storyTitleText(seg) {
     const story = state.stories.find(s => s.id === seg.id);
     if (castLang() === 'en') return ((story && story.title) || seg.title || '').trim();
     const el = document.querySelector(`.item[data-id="${seg.id}"] .zh`);
     const shown = el && el.textContent.trim();
     const cached = trCache[seg.title] && trCache[seg.title].v;
     return (shown || cached || (story && story.title) || seg.title || '').trim();
+  }
+
+  function segText(seg) {
+    if (!seg) return '';
+    if (seg.kind !== 'story') return seg.text || '';
+    return storyTitleText(seg);
   }
 
   function speakable(text) {
@@ -3025,7 +3040,14 @@
   function buildQueue(stories) {
     const queue = [{ kind: 'intro', text: introText() }];
     stories.forEach((story, i) => {
-      queue.push({ kind: 'story', id: story.id, title: story.title, n: i + 1 });
+      queue.push({
+        kind: 'story',
+        id: story.id,
+        title: story.title,
+        n: i + 1,
+        // HN 討論頁沒有可改寫的內文，直接唸標題。
+        titleOnly: story.domain === 'news.ycombinator.com'
+      });
     });
     queue.push({ kind: 'outro', text: outroText() });
     return queue;
@@ -3040,15 +3062,47 @@
     if (titles.length) translateTitles(titles);
   }
 
+  /**
+   * 取得一則新聞的主播稿句子。已快取就同步回傳；還沒好就等背景工作。
+   * 暫停／跳則時立刻放手（回傳 null），但背景產生不中斷，恢復播放時再接上。
+   */
+  function waitForStoryLines(seg) {
+    const story = state.stories.find(s => s.id === seg.id) ||
+      { id: seg.id, title: seg.title, url: '', domain: '' };
+    if (!/^https?:/i.test(story.url)) return Promise.resolve([]);
+    const lang = castLang();
+    const key = scriptKey(story, lang);
+    const cached = scriptCacheGet(key);
+    if (cached) return Promise.resolve(splitScript(cleanScript(cached), lang));
+
+    return new Promise(resolve => {
+      let done = false;
+      const settle = value => {
+        if (done) return;
+        done = true;
+        if (cast.cancelCurrent === cancel) cast.cancelCurrent = null;
+        resolve(value);
+      };
+      const cancel = () => settle(null);
+      cast.cancelCurrent = cancel;
+      ensureScript(story, lang)
+        .then(result => settle(splitScript(cleanScript(result.text), lang)))
+        .catch(() => settle([]));
+    });
+  }
+
   /* ---------- 播放控制 ---------- */
-  function beginQueue(queue, { storyTotal = 0, articleTotal = 0 } = {}) {
+  function beginQueue(queue, { storyTotal = 0, articleTotal = 0, stories = [], single = false } = {}) {
     stopCast({ silent: true });
     cast.queue = queue;
     cast.storyTotal = storyTotal;
     cast.articleTotal = articleTotal;
+    cast.stories = stories;
+    cast.single = single;
     cast.index = 0;
     cast.active = true;
     cast.playing = true;
+    cast.preparing = false;
     cast.session++;
     primeAudio();
     renderCast();
@@ -3059,18 +3113,24 @@
 
   function startCast(stories, { single = false } = {}) {
     if (!stories.length) return;
+    // 按下播報前就先把整份清單的主播稿排進背景，依清單順序產生。
+    pregenerateScripts(stories, { prioritize: true });
     if (single) {
       const story = stories[0];
-      beginQueue([{ kind: 'story', id: story.id, title: story.title, n: 1 }], { storyTotal: 1 });
+      beginQueue(
+        [{ kind: 'story', id: story.id, title: story.title, n: 1, titleOnly: story.domain === 'news.ycombinator.com' }],
+        { storyTotal: 1, stories: [story], single: true }
+      );
     } else {
       pretranslateStories(stories);
-      beginQueue(buildQueue(stories), { storyTotal: stories.length });
+      beginQueue(buildQueue(stories), { storyTotal: stories.length, stories });
     }
   }
 
   function stopCast({ silent = false } = {}) {
     cast.active = false;
     cast.playing = false;
+    cast.preparing = false;
     cast.session++;
     if (cast.cancelCurrent) cast.cancelCurrent();
     cast.cancelCurrent = null;
@@ -3078,6 +3138,8 @@
     if (cast.audio) { try { cast.audio.pause(); } catch { /* ignore */ } }
     cast.queue = [];
     cast.index = 0;
+    cast.stories = [];
+    cast.single = false;
     clearHighlight();
     clearScriptLine();
     if (!silent) renderCast();
@@ -3086,6 +3148,7 @@
   function pauseCast() {
     if (!cast.active || !cast.playing) return;
     cast.playing = false;
+    cast.preparing = false;
     if (cast.cancelCurrent) cast.cancelCurrent();
     renderCast();
   }
@@ -3106,11 +3169,40 @@
     else resumeCast();
   }
 
+  /** 佇列中每一則新聞的起點；主播稿展開後仍以「則」為單位跳轉。 */
+  function storyPositions() {
+    const positions = [];
+    let lastKey = null;
+    cast.queue.forEach((seg, i) => {
+      const key = seg.kind === 'story' ? 's:' + seg.id : (seg.storyId ? 's:' + seg.storyId : null);
+      if (!key || key === lastKey) return;
+      positions.push({ key, index: i });
+      lastKey = key;
+    });
+    return positions;
+  }
+
   function skipCast(delta) {
     if (!cast.active) return;
     const playing = cast.playing;
     if (cast.cancelCurrent) cast.cancelCurrent();
-    cast.index = clamp(cast.index + delta, 0, Math.max(0, cast.queue.length - 1));
+    const positions = storyPositions();
+    if (positions.length) {
+      if (delta > 0) {
+        const next = positions.find(p => p.index > cast.index);
+        cast.index = next ? next.index : cast.queue.length - 1;
+      } else if (delta < 0) {
+        let pos = -1;
+        positions.forEach((p, i) => { if (p.index <= cast.index) pos = i; });
+        const seg = cast.queue[cast.index];
+        // 句子唸到一半按「上一則」先回到本則開頭；已在本則開頭才跳到上一則。
+        const atStoryStart = pos < 0 || cast.index === positions[pos].index || (seg && seg.storyId && seg.n === 1);
+        if (pos >= 0 && !atStoryStart) cast.index = positions[pos].index;
+        else cast.index = pos > 0 ? positions[pos - 1].index : 0;
+      }
+    } else {
+      cast.index = clamp(cast.index + delta, 0, Math.max(0, cast.queue.length - 1));
+    }
     cast.playing = playing;
     renderCast();
     syncHighlight();
@@ -3121,10 +3213,21 @@
   function finishCast() {
     cast.active = false;
     cast.playing = false;
+    cast.preparing = false;
     cast.session++;
+    cast.stories = [];
+    cast.single = false;
     clearHighlight();
     clearScriptLine();
     renderCast();
+  }
+
+  /** 句與句之間只留很短的停頓；換一則新聞才稍長。 */
+  function segmentGap(prev, next) {
+    if (!prev || !next) return 0;
+    if (prev.storyId && next.storyId && prev.storyId === next.storyId) return 40;
+    if (prev.kind === 'article' && next.kind === 'article') return 80;
+    return 220;
   }
 
   async function runQueue() {
@@ -3134,6 +3237,30 @@
     try {
       while (cast.active && cast.playing && session === cast.session && cast.index < cast.queue.length) {
         const seg = cast.queue[cast.index];
+
+        // 先拿到這則的主播稿，再換成一句一句唸；暫停時才能從當前那句接續。
+        if (seg && seg.kind === 'story') {
+          let lines = [];
+          if (!seg.titleOnly) {
+            cast.preparing = true;
+            renderCast();
+            lines = await waitForStoryLines(seg);
+            cast.preparing = false;
+            if (session !== cast.session || !cast.active) break;
+            if (lines === null) break; // 被暫停／跳則／重新開始打斷，交給下一輪接手
+            if (cast.queue[cast.index] !== seg) break;
+            if (!cast.playing) break;
+          }
+          const replacement = lines.length
+            ? lines.map((text, i) => ({
+                kind: 'article', text, n: i + 1, total: lines.length,
+                storyId: seg.id, storyN: seg.n
+              }))
+            : [{ kind: 'article', text: storyTitleText(seg), n: 1, total: 1, storyId: seg.id, storyN: seg.n, titleOnly: true }];
+          cast.queue.splice(cast.index, 1, ...replacement);
+          continue;
+        }
+
         renderCast();
         syncHighlight();
         syncScriptLine();
@@ -3141,14 +3268,17 @@
         if (session !== cast.session || !cast.active) break;
         if (!cast.playing) break;
         if (result === 'ended' || result === 'error') {
+          const prev = cast.queue[cast.index];
           cast.index++;
-          if (cast.index < cast.queue.length) await sleep(280);
+          const gap = segmentGap(prev, cast.queue[cast.index]);
+          if (gap) await sleep(gap);
         } else {
           break;
         }
       }
     } finally {
       cast.runner = false;
+      cast.preparing = false;
     }
     // 暫停／跳則／換語音時，舊的播放可能還沒收尾；若狀態仍是「要播」，就接手繼續。
     if (cast.active && cast.playing && cast.index < cast.queue.length) runQueue();
@@ -3206,7 +3336,9 @@
         audio.src = audioUrl;
         audio.onended = () => finish('ended');
         audio.onerror = () => finish('error');
-        audio.play().catch(err => finish(err && err.name === 'NotAllowedError' ? 'error' : 'stopped'));
+        audio.play()
+          .then(() => prefetchNext())
+          .catch(err => finish(err && err.name === 'NotAllowedError' ? 'error' : 'stopped'));
       }).catch(() => finish('error'));
     });
   }
@@ -3302,7 +3434,112 @@
       const w = fade > 0 && edge < fade ? 0.5 - 0.5 * Math.cos(Math.PI * edge / fade) : 1;
       f[i] = f[i] * gain * w;
     }
-    return f;
+    // 去掉頭尾的靜音，只留一點呼吸空間：兩句之間才不會多出一段空白。
+    let start = 0, end = f.length;
+    while (start < end && Math.abs(f[start]) < 0.002) start++;
+    while (end > start && Math.abs(f[end - 1]) < 0.002) end--;
+    if (end - start < rate * 0.05) return f; // 幾乎整段都是靜音：保留原樣讓上層判斷
+    const pad = Math.round(rate * 0.02);
+    start = Math.max(0, start - pad);
+    end = Math.min(f.length, end + pad);
+    return start === 0 && end === f.length ? f : f.slice(start, end);
+  }
+
+  /* ---------- 預先合成 ---------- */
+  /* 目前這句在播時，下一句先在背景合成好，兩句之間就不會空等模型。 */
+  const speechCache = new Map();
+  const SPEECH_CACHE_MAX = 4;
+
+  function cachedSpeech(key, job) {
+    const hit = speechCache.get(key);
+    if (hit) return hit;
+    const entry = job()
+      .then(value => {
+        if (!value) speechCache.delete(key);
+        return value;
+      })
+      .catch(() => {
+        speechCache.delete(key);
+        return null;
+      });
+    speechCache.set(key, entry);
+    while (speechCache.size > SPEECH_CACHE_MAX) speechCache.delete(speechCache.keys().next().value);
+    return entry;
+  }
+
+  function phononSamples(text) {
+    return cachedSpeech('phonon|' + text, async () => {
+      const tts = await loadPhonon();
+      const pcm = await tts.synth(text, { voice: PHONON.voice, temperature: PHONON.temperature, seed: PHONON.seed });
+      const data = (pcm && (pcm.audio || pcm.data || pcm.waveform)) || pcm;
+      if (!data || !data.length) throw new Error('phonon 沒有音訊');
+      return tidyPcm(data, PHONON.rate);
+    });
+  }
+
+  function kokoroSamples(text) {
+    const rate = castRate();
+    return cachedSpeech('kokoro|' + KOKORO.voice + '|' + rate + '|' + text, async () => {
+      let tts;
+      try {
+        tts = await loadKokoro();
+      } catch {
+        // WebGPU 初始化失敗時，改用 wasm 再試一次。
+        tts = await loadKokoro(true);
+      }
+      const audio = await tts.generate(text, { voice: KOKORO.voice, speed: rate });
+      const data = (audio && (audio.audio || audio.data || audio.waveform)) || audio;
+      if (!data || !data.length) throw new Error('Kokoro 沒有音訊');
+      // 某些 GPU／瀏覽器組合會讓模型輸出全 NaN 或全靜音：標記壞掉，改用備援語音。
+      let finite = 0, peak = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = Number(data[i]);
+        if (!Number.isFinite(v)) continue;
+        finite++;
+        if (Math.abs(v) > peak) peak = Math.abs(v);
+      }
+      if (!finite || finite < data.length * 0.9 || peak < 1e-4) {
+        kokoroState.broken = true;
+        updateEngineBadge();
+        throw new Error('Kokoro 音訊無效');
+      }
+      const rate = (audio && audio.sampling_rate) || KOKORO.rate;
+      return { samples: tidyPcm(data, rate), rate };
+    });
+  }
+
+  function prefetchText(text) {
+    const t = speakable(text);
+    if (!t) return;
+    if (isMostlyLatin(t)) {
+      if (phononState.status !== 'failed') phononSamples(t);
+      else if (cast.engine === 'neural') fetchTTS(t, undefined, EN_FALLBACK_VOICE).catch(() => {});
+    } else if (!kokoroState.broken && kokoroState.status !== 'failed') {
+      kokoroSamples(t);
+    } else if (cast.engine === 'neural') {
+      fetchTTS(t, undefined, NEURAL_ZH_VOICES[0].id).catch(() => {});
+    }
+  }
+
+  /** 目前這句開始播放後，先合成下一句（含下一則的第一句）。 */
+  function prefetchNext() {
+    if (!cast.playing) return;
+    const next = cast.queue[cast.index + 1];
+    if (!next) return;
+    if (next.kind === 'article') { prefetchText(segText(next)); return; }
+    if (next.kind === 'story' && !next.titleOnly) {
+      const story = state.stories.find(s => s.id === next.id) ||
+        { id: next.id, title: next.title, url: '', domain: '' };
+      if (!/^https?:/i.test(story.url)) return;
+      const cached = scriptCacheGet(scriptKey(story, castLang()));
+      if (!cached) {
+        // 下一則的稿子還沒好：趁這句還在播時先開始產生。
+        ensureScript(story, castLang()).catch(() => {});
+        return;
+      }
+      const lines = splitScript(cleanScript(cached), castLang());
+      if (lines.length) prefetchText(lines[0]);
+    }
   }
 
   function speakPhonon(text, session) {
@@ -3323,33 +3560,16 @@
       cast.cancelCurrent = cancel;
 
       (async () => {
-        let tts;
-        try {
-          tts = await loadPhonon();
-        } catch {
-          finish('unavailable');
-          return;
-        }
         if (done || session !== cast.session || !cast.playing) { finish('stopped'); return; }
-
-        let pcm;
-        try {
-          pcm = await tts.synth(text, { voice: PHONON.voice, temperature: PHONON.temperature, seed: PHONON.seed });
-        } catch {
-          finish('unavailable');
-          return;
-        }
+        const samples = await phononSamples(text);
         if (done || session !== cast.session || !cast.playing) { finish('stopped'); return; }
-
-        const data = (pcm && (pcm.audio || pcm.data || pcm.waveform)) || pcm;
-        if (!data || !data.length) { finish('unavailable'); return; }
+        if (!samples) { finish('unavailable'); return; }
 
         const ctx = phononAudioCtx();
         if (!ctx) { finish('unavailable'); return; }
         if (ctx.state === 'suspended') { try { ctx.resume(); } catch { /* ignore */ } }
 
         try {
-          const samples = tidyPcm(data, PHONON.rate);
           const buffer = ctx.createBuffer(1, samples.length, PHONON.rate);
           buffer.getChannelData(0).set(samples);
           source = ctx.createBufferSource();
@@ -3360,7 +3580,8 @@
           return;
         }
         source.onended = () => finish('ended');
-        try { source.start(); } catch { finish('error'); }
+        try { source.start(); } catch { finish('error'); return; }
+        prefetchNext();
       })();
     });
   }
@@ -3507,55 +3728,17 @@
       cast.cancelCurrent = cancel;
 
       (async () => {
-        let tts;
-        try {
-          tts = await loadKokoro();
-        } catch {
-          // WebGPU 初始化失敗時，改用 wasm 再試一次。
-          try {
-            tts = await loadKokoro(true);
-          } catch {
-            finish('unavailable');
-            return;
-          }
-        }
         if (done || session !== cast.session || !cast.playing) { finish('stopped'); return; }
-
-        let audio;
-        try {
-          audio = await tts.generate(text, { voice: KOKORO.voice, speed: castRate() });
-        } catch {
-          finish('error');
-          return;
-        }
+        const audio = await kokoroSamples(text);
         if (done || session !== cast.session || !cast.playing) { finish('stopped'); return; }
-
-        const data = (audio && (audio.audio || audio.data || audio.waveform)) || audio;
-        if (!data || !data.length) { finish('unavailable'); return; }
-        // 某些 GPU／瀏覽器組合會讓模型輸出全 NaN 或全靜音：這種音訊不能播，
-        // 標記為壞掉，讓上層改用曉臻（本機神經語音）或系統語音。
-        let finite = 0, peak = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = Number(data[i]);
-          if (!Number.isFinite(v)) continue;
-          finite++;
-          if (Math.abs(v) > peak) peak = Math.abs(v);
-        }
-        if (!finite || finite < data.length * 0.9 || peak < 1e-4) {
-          kokoroState.broken = true;
-          updateEngineBadge();
-          finish('unavailable');
-          return;
-        }
-        const rate = (audio && audio.sampling_rate) || KOKORO.rate;
+        if (!audio) { finish('unavailable'); return; }
 
         const ctx = phononAudioCtx();
         if (!ctx) { finish('unavailable'); return; }
         if (ctx.state === 'suspended') { try { ctx.resume(); } catch { /* ignore */ } }
         try {
-          const samples = tidyPcm(data, rate);
-          const buffer = ctx.createBuffer(1, samples.length, rate);
-          buffer.getChannelData(0).set(samples);
+          const buffer = ctx.createBuffer(1, audio.samples.length, audio.rate);
+          buffer.getChannelData(0).set(audio.samples);
           source = ctx.createBufferSource();
           source.buffer = buffer;
           source.connect(ctx.destination);
@@ -3564,7 +3747,8 @@
           return;
         }
         source.onended = () => finish('ended');
-        try { source.start(); } catch { finish('error'); }
+        try { source.start(); } catch { finish('error'); return; }
+        prefetchNext();
       })();
     });
   }
@@ -3600,6 +3784,7 @@
         if (session !== cast.session || !cast.playing) { finish('stopped'); return; }
         if (synth.paused) synth.resume();
         synth.speak(utterance);
+        prefetchNext();
       };
       // Chrome 在 cancel 後立刻 speak 會吃掉語句，稍等一拍；第一次則維持在使用者手勢內。
       if (busy) setTimeout(go, 50); else go();
@@ -3645,6 +3830,33 @@
     runQueue();
   }
 
+  /** 換語言時重建主播台佇列：同一則新聞改用新語言的稿子，從頭念。 */
+  function restartCastForLang() {
+    if (!cast.active) return;
+    if (!cast.stories.length) { restartSegment(); return; }
+    const seg = cast.queue[cast.index];
+    const currentId = seg && (seg.storyId || (seg.kind === 'story' ? seg.id : ''));
+    const only = cast.single ? cast.stories[0] : null;
+    const queue = only
+      ? [{ kind: 'story', id: only.id, title: only.title, n: 1, titleOnly: only.domain === 'news.ycombinator.com' }]
+      : buildQueue(cast.stories);
+    let index = 0;
+    if (seg && seg.kind === 'outro') index = queue.length - 1;
+    else if (currentId) {
+      const at = queue.findIndex(s => s.kind === 'story' && s.id === currentId);
+      if (at >= 0) index = at;
+    }
+    const playing = cast.playing;
+    if (cast.cancelCurrent) cast.cancelCurrent();
+    cast.queue = queue;
+    cast.index = index;
+    cast.playing = playing;
+    cast.preparing = false;
+    renderCast();
+    syncHighlight();
+    if (playing) runQueue();
+  }
+
   function renderLangSwitch() {
     // 顯示「可切換過去」的語言：英文介面顯示中文，中文介面顯示 EN
     const label = castLang() === 'en' ? '中文 ⇄' : 'EN ⇄';
@@ -3683,7 +3895,7 @@
       });
       return;
     }
-    restartSegment();
+    restartCastForLang();
   }
 
   const FOOTER_HTML = {
@@ -4231,14 +4443,30 @@ ${article}`;
     pregenTimer = setTimeout(() => pregenerateScripts(visibleStories()), 1500);
   }
 
-  function pregenerateScripts(stories) {
+  function pregenerateScripts(stories, { prioritize = false } = {}) {
     const lang = castLang();
+    const wanted = [];
+    const seen = new Set();
     for (const story of stories) {
       if (!story || !/^https?:/i.test(story.url) || story.domain === 'news.ycombinator.com') continue;
       const key = scriptKey(story, lang);
-      if (pregen.queued.has(key) || pregen.done.has(key) || scriptCacheGet(key)) continue;
-      pregen.queue.push({ story, lang, key });
-      pregen.queued.add(key);
+      if (seen.has(key) || pregen.done.has(key) || scriptCacheGet(key)) continue;
+      seen.add(key);
+      wanted.push({ story, lang, key });
+    }
+    if (wanted.length && prioritize) {
+      // 按下播報時，把這份清單依序排到最前面，其餘背景工作留在後面。
+      const wantedKeys = new Set(wanted.map(job => job.key));
+      const existing = new Map(pregen.queue.map(job => [job.key, job]));
+      pregen.queue = wanted.map(job => existing.get(job.key) || job);
+      pregen.queue.push(...[...existing.values()].filter(job => !wantedKeys.has(job.key)));
+      wanted.forEach(job => pregen.queued.add(job.key));
+    } else {
+      for (const job of wanted) {
+        if (pregen.queued.has(job.key)) continue;
+        pregen.queue.push(job);
+        pregen.queued.add(job.key);
+      }
     }
     runPregeneration();
   }
@@ -4285,6 +4513,7 @@ ${article}`;
     clearScriptLine();
     const seg = cast.queue[cast.index];
     if (!cast.active || !seg || seg.kind !== 'article') return;
+    if (seg.storyId || $('#scriptOverlay').hidden) return;
     const el = document.querySelector(`.script-line[data-n="${seg.n}"]`);
     if (!el) return;
     el.classList.add('now');
