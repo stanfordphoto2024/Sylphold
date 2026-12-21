@@ -7775,10 +7775,10 @@ G.world = (() => {
       s.add(sun, sun.target);
       /* polar-ish sun: still low enough for long shadows, high enough that the
          cratered surface is readable (a 5 deg sun left 90% of the frame unlit) */
-      s.add(new THREE.AmbientLight(0x0b0f14, 0.15));
+      s.add(new THREE.AmbientLight(0x52565c, 0.70));
       /* camera-side fill: a trace of earthshine keeps the lander silhouette
          legible. Grazing (1 deg) so it lights the ship's side, not the ground. */
-      const mrim = new THREE.DirectionalLight(0xb8c0cc, 0.45); mrim.position.set(-1300, 60, 1500); s.add(mrim);
+      const mrim = new THREE.DirectionalLight(0xb8c0cc, 0.55); mrim.position.set(-1300, 60, 1500); s.add(mrim);
       /* landing-burn key light: from the ground the ship's underside faces away
          from the sun, so the powered descent was a black frame without it */
       const burn = new THREE.PointLight(0xffb070, 0, 1500, 2); burn.name = 'LandingBurnLight';
@@ -7822,10 +7822,10 @@ G.world = (() => {
         fragmentShader: `varying vec3 vP; uniform vec3 sunDir; uniform float uDusk;
           void main(){ vec3 d=normalize(vP); float h=clamp(d.y,0.0,1.0);
             /* butterscotch dust sky: horizon #C29A6F, zenith #B18B6C, not saturated orange */
-            vec3 low=vec3(0.72,0.57,0.42), high=mix(vec3(0.70,0.57,0.44),vec3(0.60,0.49,0.39),pow(h,0.55));
+            vec3 low=vec3(0.66,0.53,0.41), high=mix(vec3(0.70,0.57,0.44),vec3(0.60,0.49,0.39),pow(h,0.55));
             vec3 col=mix(low,high,pow(h,0.40));
             /* gentle haze lift just above the horizon (a hard bright band reads as a wall) */
-            col *= 1.0 + 0.05*exp(-pow((h-0.02)*9.0,2.0));
+            col *= 1.0 + 0.02*exp(-pow((h-0.02)*9.0,2.0));
             /* dusk desaturates the dust toward pale mauve-grey (the sun glow below stays blue) */
             col = mix(col, vec3(dot(col, vec3(0.30,0.59,0.11)))*vec3(0.94,0.90,0.90), uDusk*0.45);
             float sd=max(0.0,dot(d,normalize(sunDir)));
@@ -7883,12 +7883,12 @@ G.world = (() => {
     tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;   // seamless tiling of a non-tiling canvas
     tex.repeat.set(24, 24);
     const bump = (kind === 'moon' ? G.tex.moonGround : G.tex.marsGround).clone(); bump.needsUpdate = true;
-    bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(160, 160);
+    bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(24, 24);
     /* 30 km far plane: the local horizon must be terrain, not the edge of a 12 km sheet */
     const SIZE = 30000, SEG = 240;
     // displacement from texture luminance (sample canvas)
     const cv = tex.image, ctx2 = cv.getContext('2d'), img = ctx2.getImageData(0, 0, cv.width, cv.height).data;
-    const amp = kind === 'moon' ? 190 : 120;
+    const amp = kind === 'moon' ? 190 : 90;
     const DISP = 12000;                              // displacement period, independent of plane size
     /* mirrored (triangle-wave) lookup: continuous at the period boundary where the
        crater canvas is not seamless */
@@ -7904,11 +7904,12 @@ G.world = (() => {
     const FIELD = [];
     const addCrater = r => {
       let cx = 0, cz = 0, n = 0;
+      const clear = r * (kind === 'mars' ? 3 : 2) + (kind === 'mars' ? 260 : 120);
       do { cx = (crnd() - 0.5) * 13000; cz = (crnd() - 0.5) * 13000; }
-      while (Math.hypot(cx, cz) < r * 2 + 120 && ++n < 8);
+      while (Math.hypot(cx, cz) < clear && ++n < 8);
       FIELD.push([cx, cz, r]);
     };
-    for (let i = 0; i < 5; i++) addCrater(180 + crnd() * 620);
+    for (let i = 0; i < 9; i++) addCrater(180 + crnd() * 620);
     for (let i = 0; i < 240; i++) addCrater(Math.min(200, 2.0 * Math.pow(1 - crnd() * 0.996, -1 / 2.2)));
     /* dense local population: regolith is cratered at every scale, and a sparse
        field leaves the foreground slopes as smooth low-poly planes */
@@ -7922,7 +7923,7 @@ G.world = (() => {
         const c = FIELD[k], dx = gx - c[0], dz = gz - c[1], r = c[2];
         const q = Math.sqrt(dx * dx + dz * dz) / r;
         if (q > 2.2) continue;
-        const depth = r * 0.18;
+        const depth = r * (kind === 'mars' ? 0.12 : 0.18);
         h += depth * 0.30 * Math.exp(-Math.pow((q - 1) / 0.55, 2))
           + (q < 1 ? -depth * (1 - q * q) : depth * 0.06 * Math.exp(-Math.pow((q - 1) / 1.0, 2)));
       }
@@ -7936,7 +7937,7 @@ G.world = (() => {
       const edge = U.sstep(1.0, 0.55, d);
       /* the sheets are coarse at distance (125 m/vertex far): full relief up
          close, gentle rolling far out so the sunlit horizon is not a sawtooth */
-      const relief = 0.25 + 0.75 * U.sstep(0.35, 0.06, d);
+      const relief = 0.32 + 0.68 * U.sstep(0.35, 0.06, d);
       const ampT = amp * relief;
       let h = (lum - 0.5) * ampT * edge + (kind === 'moon' ? -Math.pow(lum, 3) * 60 * relief * edge : 0);
       for (const [cxx, czz, cr, cd] of CRATERS) {
@@ -7988,18 +7989,18 @@ G.world = (() => {
       m.onBeforeCompile = sh => {
         sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
           float gdl = dot(diffuseColor.rgb, vec3(0.2126,0.7152,0.0722));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(gdl)*vec3(1.14,1.04,0.90), 0.55);`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(gdl)*vec3(1.14,1.04,0.90), 0.65);`);
       };
       return m;
     };
-    const mat = gradeDust(new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: kind === 'moon' ? 1.2 : 2.2, roughness: kind === 'moon' ? 0.96 : 0.92, metalness: 0.0, color: kind === 'moon' ? 0xbcb4a8 : 0xb59a7a, envMapIntensity: kind === 'moon' ? 0.35 : 0.7 }));
+    const mat = gradeDust(new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: kind === 'moon' ? 2.0 : 2.2, roughness: kind === 'moon' ? 1.0 : 0.92, metalness: 0.0, color: kind === 'moon' ? 0xa6a096 : 0x968b6f, envMapIntensity: kind === 'moon' ? 0.35 : 0.7 }));
     const ground = new THREE.Mesh(geo, mat);
     ground.receiveShadow = true; ground.name = 'groundFar';
     s.add(ground);
     /* 3.2 km near sheet (~10 m/vertex): the 30 km plane is 125 m/vertex and cannot
        resolve a foreground crater. Same texture, world-consistent UVs, one extra
        draw call. It is the canonical 'ground' (raycasts land here). */
-    const NSIZE = 3200, NSEG = G.util.isMobile() ? 224 : 320;
+    const NSIZE = 3200, NSEG = G.util.isMobile() ? 256 : 384;
     const ngeo = new THREE.PlaneGeometry(NSIZE, NSIZE, NSEG, NSEG);
     ngeo.rotateX(-Math.PI / 2);
     const npos = ngeo.attributes.position, nuv = ngeo.attributes.uv;
@@ -8014,7 +8015,28 @@ G.world = (() => {
       nuv.setXY(i, (nx + SIZE / 2) / SIZE, (SIZE / 2 - nz) / SIZE);
     }
     ngeo.computeVertexNormals();
-    const nmat = gradeDust(new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: kind === 'moon' ? 1.0 : 1.8, roughness: mat.roughness, metalness: 0.0, color: mat.color.clone(), envMapIntensity: mat.envMapIntensity, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    /* soften the near-sheet shading: an ~8 m grid still shows hard facet creases */
+    {
+      const nn = ngeo.attributes.normal, cnt = NSEG + 1;
+      for (let it = 0; it < 2; it++) {
+        const src = nn.array.slice();
+        for (let iy = 0; iy < cnt; iy++) for (let ix = 0; ix < cnt; ix++) {
+          const i = (iy * cnt + ix) * 3;
+          let nr = src[i] * 2, ng = src[i + 1] * 2, nb = src[i + 2] * 2, w = 2;
+          for (let s2 = 0; s2 < 4; s2++) {
+            const dx = s2 === 0 ? 1 : s2 === 1 ? -1 : 0, dy = s2 === 2 ? 1 : s2 === 3 ? -1 : 0;
+            const jx = ix + dx, jy = iy + dy;
+            if (jx < 0 || jy < 0 || jx >= cnt || jy >= cnt) continue;
+            const j = (jy * cnt + jx) * 3;
+            nr += src[j]; ng += src[j + 1]; nb += src[j + 2]; w++;
+          }
+          const l = Math.hypot(nr, ng, nb) || 1;
+          nn.array[i] = nr / l; nn.array[i + 1] = ng / l; nn.array[i + 2] = nb / l;
+        }
+      }
+      nn.needsUpdate = true;
+    }
+    const nmat = gradeDust(new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: kind === 'moon' ? 1.6 : 1.8, roughness: mat.roughness, metalness: 0.0, color: mat.color.clone(), envMapIntensity: mat.envMapIntensity, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     const nearGround = new THREE.Mesh(ngeo, nmat);
     nearGround.receiveShadow = true; nearGround.name = 'ground';
     s.add(nearGround);
@@ -8048,14 +8070,14 @@ G.world = (() => {
     rocks.castShadow = true; rocks.receiveShadow = true;
     rocks.name = 'rocks';
     s.add(rocks);
-    /* near-field boulders around the landing zone: the 9.6 km scatter leaves the
-       hero foreground empty (flat-frame flags) */
-    const NEAR_N = 140;
+    /* near-field boulders and pebbles around the landing zone: the 9.6 km scatter
+       leaves the hero foreground empty (flat-frame flags) */
+    const NEAR_N = 420;
     const nearRocks = new THREE.InstancedMesh(rockGeo, rockMat, NEAR_N);
     const nrnd = G.util.mulberry(kind === 'moon' ? 151 : 152);
     for (let i = 0; i < NEAR_N; i++) {
       const big = i < 6;
-      const a = nrnd() * U.TAU, rr = big ? 60 + nrnd() * 220 : 18 + Math.pow(nrnd(), 0.7) * 190;
+      const a = nrnd() * U.TAU, rr = big ? 60 + nrnd() * 220 : 8 + Math.pow(nrnd(), 0.8) * 230;
       const px = Math.cos(a) * rr, pz = Math.sin(a) * rr;
       const gsz = big ? 3.5 + nrnd() * 3.0 : rockSize(nrnd()) * 1.25;
       const py = dispAt(px, pz) - gsz * 0.3;
@@ -8104,7 +8126,7 @@ G.world = (() => {
 
   /* ---------- switch scenes with fade ---------- */
   /* per-scene exposure: a black-sky scene needs more, a blown-sky scene less */
-  const EXPO = { pad: 0.60, space: 1.18, moon: 2.6, mars: 1.02 };
+  const EXPO = { pad: 0.60, space: 1.18, moon: 2.4, mars: 1.02 };
   let fadeCb = null;
   W.switchTo = function (name, near, far, fade = true) {
     const doSwitch = () => {
@@ -8112,7 +8134,8 @@ G.world = (() => {
       renderPass.scene = scenes[name];
       if (EXPO[name] !== undefined) renderer.toneMappingExposure = EXPO[name];
       cam.near = near; cam.far = far; cam.updateProjectionMatrix();
-      bloomPass.strength = name === 'pad' ? 0.5 : (name === 'space' ? 0.34 : 0.24);
+      bloomPass.strength = name === 'pad' ? 0.5 : (name === 'space' ? 0.34 : 0.18);
+      bloomPass.threshold = (name === 'moon' || name === 'mars') ? 0.92 : 0.80;
     };
     if (!fade) { doSwitch(); return; }
     /* headless / deterministic stepping: real timers never fire inside a
@@ -9749,11 +9772,18 @@ G.rocket = (() => {
     /* tile field: the same hex lattice as the bump, charcoal tiles with a few
        lighter replacement tiles and near-black gaps */
     const tps = canvasTex(256, (x, S) => {
-      x.fillStyle = '#0a0b0c'; x.fillRect(0, 0, S, S);
+      x.fillStyle = '#101113'; x.fillRect(0, 0, S, S);
       const r = S / 11, hh = r * Math.sqrt(3);
+      /* decorrelated per-tile hash: sin(row*A + col*B) is constant along
+         diagonal lines, which painted chevron chains over the whole hull */
+      const rnd = i => {
+        let n = (Math.imul(i, 1103515245) + 12345) & 0x7fffffff;
+        n ^= n >>> 13; n = Math.imul(n, 1274126177) & 0x7fffffff;
+        return ((n >>> 8) & 0xffff) / 0xffff;
+      };
       for (let row = -1; row < 9; row++) for (let col = -1; col < 9; col++) {
-        const h = Math.abs(Math.sin(row * 12.9898 + col * 78.233)) % 1;
-        const v = h > 0.93 ? 74 + h * 30 : 22 + h * 26;   // a few grey replacements
+        const h = rnd((row + 2) * 32 + (col + 2));
+        const v = h > 0.965 ? 54 + h * 24 : 26 + h * 12;   // rare lighter replacements
         const cx = col * r * 1.5, cy = row * hh + (col % 2 ? hh / 2 : 0);
         x.fillStyle = `rgb(${v | 0},${(v + 1) | 0},${(v + 2) | 0})`;
         x.beginPath();
@@ -9805,7 +9835,7 @@ G.rocket = (() => {
         '#include <normal_fragment_maps>',
         `#ifdef USE_BUMPMAP
         float aaFw = max( length( dFdx( vUv ) ), length( dFdy( vUv ) ) ) * 256.0;
-        normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd() * ( 1.0 - smoothstep( 0.6, 4.0, aaFw ) ), faceDirection );
+        normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd() * ( 1.0 - smoothstep( 0.5, 2.5, aaFw ) ), faceDirection );
         #endif`);
       if (fadeMap) shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
@@ -9813,7 +9843,7 @@ G.rocket = (() => {
         vec4 sampledDiffuseColor = texture2D( map, vUv );
         float aaMapFw = max( length( dFdx( vUv ) ), length( dFdy( vUv ) ) ) * 256.0;
         vec3 aaMean = vec3( dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) );
-        sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, aaMean, smoothstep( 0.6, 4.0, aaMapFw ) * 0.6 );
+        sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, aaMean, smoothstep( 0.8, 4.0, aaMapFw ) );
         diffuseColor *= sampledDiffuseColor;
         #endif`);
     };
@@ -9909,6 +9939,25 @@ G.rocket = (() => {
     });
   }
 
+  /* the booster wall is a two-row tube: its exported normals are averaged
+     between the wall and the rim faces at each end, so the whole 65 m wall
+     shades like a barrel (nested contour arcs).  Replace them with true radial
+     normals, outward on the outer wall and inward on the inner one. */
+  function fixHullNormals(model) {
+    model.traverse(o => {
+      if (!o.isMesh || !/^StackBoosterSkin/.test(o.name || '') || !o.geometry) return;
+      const g = o.geometry = o.geometry.clone();
+      const p = g.attributes.position, n = g.attributes.normal;
+      if (!p || !n) return;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z) || 1;
+        const s = r > 4470 ? 1 : -1;             // outer wall / inner wall
+        n.setXYZ(i, x / r * s, 0, z / r * s);
+      }
+      n.needsUpdate = true;
+    });
+  }
+
   /* the six ship bells are modelled at 0.39/0.70 m exit radius; Raptor is
      0.65 m and RVac 1.15 m.  Widen each bell about its own axis (the ring
      radii and angles come from the plume anchors, so they cannot drift). */
@@ -9916,7 +9965,9 @@ G.rocket = (() => {
     const ringOf = (list, s, sy) => ({
       R: Math.hypot(list[0].x, list[0].z), angs: list.map(a => Math.atan2(a.z, a.x)), s, sy,
     });
-    const rings = [ringOf(R.anchors.shipSL, 1.65, 1.3), ringOf(R.anchors.shipVAC, 1.6, 1.3)];
+    /* the RVac nozzle is much longer than the sea-level bell: stretch its
+       profile (y is measured from the exit plane, so the exit stays put) */
+    const rings = [ringOf(R.anchors.shipSL, 1.65, 1.45), ringOf(R.anchors.shipVAC, 1.6, 2.05)];
     model.traverse(o => {
       if (!o.isMesh || !/^ShipEngines/.test(o.name || '')) return;
       const g = o.geometry = o.geometry.clone();
@@ -9975,6 +10026,389 @@ G.rocket = (() => {
       m.color.setHex(0x94999e); m.metalness = 0.8; m.roughness = 0.45;
       m.needsUpdate = true;
     });
+  }
+
+  /* ---------- Block 2 detail pass ----------
+     The shipped GLB is a simplified stand-in: stub-box flaps, a solid 0.9 m
+     interstage, plate grid fins and no external plumbing.  Everything below is
+     rebuilt in JS in the GLB's millimetre space (ROOT carries 0.001), so the
+     result stages, scales and shades exactly like the authored geometry:
+       - swept thin forward/aft flaps instead of tapered stub boxes
+       - tiled nose wrap + full heat-shield arc on the ship skin
+       - 1.8 m vented hot-stage ring with COPV bottles behind the vents
+       - real waffle grid-fin geometry at the correct 2.5 m chord
+       - raceways, chine fairings, catch pins, QD plates, nose RCS pods
+       - longer RVac bells with manifold rings and gimbal actuators        */
+  let det = null;
+  function detailMaterials() {
+    if (det) return det;
+    const T = surfaceTextures();
+    const std = o => new THREE.MeshStandardMaterial(o);
+    det = {
+      steel: std({ color: 0xc9cdd1, metalness: 0.88, roughness: 0.34, envMapIntensity: 1.25 }),
+      steelDark: std({ color: 0x73777c, metalness: 0.82, roughness: 0.5, envMapIntensity: 0.9 }),
+      gunmetal: std({ color: 0x4b4e52, metalness: 0.85, roughness: 0.45, envMapIntensity: 0.8 }),
+      heat: std({ color: 0xffffff, metalness: 0.04, roughness: 0.93, map: T.tps, bumpMap: T.hex, bumpScale: 0.03, envMapIntensity: 0.35 }),
+      composite: std({ color: 0x2a2c2f, metalness: 0.35, roughness: 0.55, envMapIntensity: 0.6 }),
+    };
+    aaBump(det.heat, true);
+    return det;
+  }
+
+  /* merge a list of boxes ({x,y,z,sx,sy,sz,q?}) into one BufferGeometry */
+  function mergeBoxes(boxes) {
+    const base = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+    const bp = base.attributes.position, bn = base.attributes.normal, bu = base.attributes.uv;
+    const pos = [], nor = [], uv = [];
+    const v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const b of boxes) {
+      for (let i = 0; i < bp.count; i++) {
+        v.set(bp.getX(i), bp.getY(i), bp.getZ(i));
+        n.set(bn.getX(i), bn.getY(i), bn.getZ(i));
+        if (b.q) { v.applyQuaternion(b.q); n.applyQuaternion(b.q); }
+        pos.push(v.x * b.sx + b.x, v.y * b.sy + b.y, v.z * b.sz + b.z);
+        nor.push(n.x, n.y, n.z);
+        uv.push(bu.getX(i), bu.getY(i));
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    return g;
+  }
+
+  /* thin swept fin: span along +X, chord along Y, thickness along Z.
+     The section is a six-point airfoil; every station interpolates chord,
+     leading/trailing edge sweep and thickness, so the silhouette is a real
+     swept planform instead of a scaled box. */
+  function sweptFinGeometry(o) {
+    const st = o.stations || 5, N = 6, secs = [];
+    for (let i = 0; i <= st; i++) {
+      const f = i / st, e = f * f * (3 - 2 * f);
+      const le = o.rootLE + (o.tipLE - o.rootLE) * e;
+      const te = o.rootTE + (o.tipTE - o.rootTE) * e;
+      const t = o.rootT + (o.tipT - o.rootT) * e;
+      const c = te - le;
+      secs.push({
+        x: o.span * f,
+        pts: [[le, 0], [le + 0.18 * c, t], [te - 0.12 * c, 0.7 * t],
+              [te, 0], [te - 0.12 * c, -0.7 * t], [le + 0.18 * c, -t]],
+      });
+    }
+    const pos = [], uv = [];
+    const push = (s, k) => { pos.push(s.x, s.pts[k][0], s.pts[k][1]); uv.push(s.x / o.span, k / N); };
+    for (let i = 0; i < st; i++) {
+      const a = secs[i], b = secs[i + 1];
+      for (let k = 0; k < N; k++) {
+        const k2 = (k + 1) % N;
+        push(a, k); push(b, k); push(b, k2);
+        push(a, k); push(b, k2); push(a, k2);
+      }
+    }
+    for (const [s, flip] of [[secs[0], true], [secs[st], false]]) {
+      for (let k = 0; k < N; k++) {
+        const k2 = (k + 1) % N;
+        if (flip) { push(s, 0); push(s, k2); push(s, k); }
+        else { push(s, 0); push(s, k); push(s, k2); }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();
+    return g;
+  }
+
+  /* TPS arc: ~190 deg around the barrel, growing to a full tiled cap over the
+     nose.  The shipped skin only tiles the -Z half, which leaves the nose and
+     the leeward shoulder bare steel. */
+  function tpsHalfArc(y) {
+    if (y <= REAL_NOSE_BASE) return Math.PI * 0.53;
+    const f = THREE.MathUtils.smoothstep(y, REAL_NOSE_BASE + 3500, REAL_NOSE_BASE + 11000);
+    return Math.PI * (0.53 + 0.47 * f);
+  }
+
+  function applyTpsCoverage(model) {
+    let tpsMat = null;
+    model.traverse(o => {
+      if (!tpsMat && o.isMesh && /^ShipSkin/.test(o.name || '') && o.material &&
+        /tile_grey|thermal_dark/.test((o.material.name || '').toLowerCase())) tpsMat = o.material;
+    });
+    if (!tpsMat) tpsMat = detailMaterials().heat;
+    const cuts = [];
+    model.traverse(o => {
+      if (!o.isMesh || !/^ShipSkin/.test(o.name || '') || !o.geometry || !o.material) return;
+      const mn = (o.material.name || '').toLowerCase();
+      if (/tile_grey|thermal_dark/.test(mn)) return;         // already the heat shield
+      if (!/tile_white|steel_bright/.test(mn)) return;
+      cuts.push(o);
+    });
+    for (const o of cuts) {
+      const g = o.geometry, idx = g.index, pos = g.attributes.position;
+      const nor = g.attributes.normal, uv = g.attributes.uv;
+      if (!pos) continue;
+      const keep = [], tps = [];
+      const triN = Math.floor((idx ? idx.count : pos.count) / 3);
+      const read = (dst, id) => {
+        dst.push(pos.getX(id), pos.getY(id), pos.getZ(id));
+        if (nor) dst.push(nor.getX(id), nor.getY(id), nor.getZ(id));
+        if (uv) dst.push(uv.getX(id), uv.getY(id));
+      };
+      for (let t = 0; t < triN; t++) {
+        const ia = idx ? idx.getX(t * 3) : t * 3;
+        const ib = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const ic = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        const cx = (pos.getX(ia) + pos.getX(ib) + pos.getX(ic)) / 3;
+        const cy = (pos.getY(ia) + pos.getY(ib) + pos.getY(ic)) / 3;
+        const cz = (pos.getZ(ia) + pos.getZ(ib) + pos.getZ(ic)) / 3;
+        const th = Math.atan2(cx, -cz);                       // 0 at the belly
+        const hit = cy > 3200 && Math.abs(th) < tpsHalfArc(cy);
+        if (hit) { read(tps, ia); read(tps, ib); read(tps, ic); }
+        else { read(keep, ia); read(keep, ib); read(keep, ic); }
+      }
+      if (!tps.length) continue;
+      const mkGeo = (arr, hasN, hasU) => {
+        const ng = new THREE.BufferGeometry();
+        const stride = 3 + (hasN ? 3 : 0) + (hasU ? 2 : 0);
+        const p = [], n = [], u = [];
+        for (let i = 0; i < arr.length; i += stride) {
+          p.push(arr[i], arr[i + 1], arr[i + 2]);
+          let k = i + 3;
+          if (hasN) { n.push(arr[k], arr[k + 1], arr[k + 2]); k += 3; }
+          if (hasU) { u.push(arr[k], arr[k + 1]); }
+        }
+        ng.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+        if (hasN) ng.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+        if (hasU) ng.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+        return ng;
+      };
+      const hasN = !!nor, hasU = !!uv;
+      if (keep.length) o.geometry = mkGeo(keep, hasN, hasU);
+      const tm = new THREE.Mesh(mkGeo(tps, !!(nor), hasU), tpsMat);
+      tm.name = (o.name || 'ShipSkin') + '_tpsWrap';
+      tm.position.copy(o.position); tm.quaternion.copy(o.quaternion); tm.scale.copy(o.scale);
+      tm.castShadow = tm.receiveShadow = true;
+      o.parent.add(tm);
+    }
+  }
+
+  /* 1.8 m vented hot-stage ring (the GLB ships a solid 0.9 m tube) */
+  function buildVentedInterstage(model) {
+    let mesh = null;
+    model.traverse(o => { if (!mesh && o.isMesh && /^StackInterstage_01/.test(o.name || '')) mesh = o; });
+    if (!mesh || !mesh.parent) return;
+    const M = detailMaterials();
+    const grp = new THREE.Group(); grp.name = 'HotStageVentedRing';
+    const Y0 = 70100, Y1 = 71900, R = 4590, yMid = (Y0 + Y1) / 2;
+    const band = (yc, h) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(R, R, h, 48, 1, true), M.steelDark);
+      m.position.y = yc; m.castShadow = m.receiveShadow = true; grp.add(m);
+    };
+    band(Y1 - 130, 260); band(Y0 + 130, 260);
+    const boxes = [], cols = 14, postH = Y1 - Y0 - 520;
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < cols; i++) {
+      const a = i / cols * Math.PI * 2;
+      const q = new THREE.Quaternion().setFromAxisAngle(up, -a);
+      boxes.push({ x: Math.cos(a) * (R - 55), y: yMid, z: Math.sin(a) * (R - 55), sx: 150, sy: postH, sz: 190, q });
+      if (i < cols - 1) {
+        const a2 = (i + 0.5) / cols * Math.PI * 2;
+        const q2 = new THREE.Quaternion().setFromAxisAngle(up, -a2)
+          .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (i % 2 ? 1 : -1) * 0.72));
+        boxes.push({ x: Math.cos(a2) * (R - 55), y: yMid, z: Math.sin(a2) * (R - 55), sx: 65, sy: postH * 0.92, sz: 65, q: q2 });
+      }
+    }
+    const frame = new THREE.Mesh(mergeBoxes(boxes), M.steelDark);
+    frame.castShadow = frame.receiveShadow = true; grp.add(frame);
+    /* COPV bottles behind the vents: the pressure vessels the solid ring hid */
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + i * Math.PI / 2;
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(240, 620, 4, 10), M.composite);
+      m.position.set(Math.cos(a) * 3980, yMid, Math.sin(a) * 3980);
+      m.castShadow = true; grp.add(m);
+    }
+    mesh.visible = false;
+    mesh.parent.add(grp);
+  }
+
+  /* real waffle grid fins: 2.5 m chord (was 3.46 m), open cells, thin frame */
+  function reshapeGridFins(model) {
+    const M = detailMaterials();
+    model.traverse(o => {
+      if (!o.isMesh || !/^GridFin_\d/.test(o.name || '') || !o.geometry) return;
+      const SPAN = 4600, CH = 2500, TH = 90, boxes = [];
+      boxes.push({ x: SPAN / 2, y: 0, z: -CH / 2 + 55, sx: SPAN, sy: TH * 1.5, sz: 110 });
+      boxes.push({ x: SPAN / 2, y: 0, z: CH / 2 - 55, sx: SPAN, sy: TH * 1.5, sz: 110 });
+      boxes.push({ x: 55, y: 0, z: 0, sx: 110, sy: TH * 1.5, sz: CH });
+      boxes.push({ x: SPAN - 55, y: 0, z: 0, sx: 110, sy: TH * 1.5, sz: CH });
+      const NS = 11, NC = 6;
+      for (let i = 1; i < NS; i++) boxes.push({ x: SPAN * i / NS, y: 0, z: 0, sx: 42, sy: TH, sz: CH - 90 });
+      for (let j = 1; j < NC; j++) boxes.push({ x: SPAN / 2, y: 0, z: -CH / 2 + CH * j / NC, sx: SPAN - 90, sy: TH, sz: 42 });
+      o.geometry = mergeBoxes(boxes);
+      const m = o.material = o.material.clone();
+      m.name = 'gridfin_frame'; m.map = null; m.alphaTest = 0; m.side = THREE.FrontSide;
+      m.color.setHex(0x9aa0a5); m.metalness = 0.85; m.roughness = 0.4;
+      m.needsUpdate = true;
+    });
+  }
+
+  /* aft flaps: same swept generator, in the pivot's local frame */
+  function reshapeAftFlaps(model) {
+    model.traverse(o => {
+      if (!o.isMesh || !/^ShipAftFlap_\d/.test(o.name || '')) return;
+      o.geometry = sweptFinGeometry({
+        span: 4200, rootLE: 2150, rootTE: -2050, tipLE: 650, tipTE: -250,
+        rootT: 175, tipT: 45, stations: 5,
+      });
+    });
+  }
+
+  /* raceways + chine fairings, catch pins, QD plates, nose RCS pods */
+  function addHullDetails(model) {
+    const M = detailMaterials();
+    const ship = findShip(model);
+    const up = new THREE.Vector3(0, 1, 0);
+    const radialQ = a => new THREE.Quaternion().setFromAxisAngle(up, -a);
+    const box = (parent, mat, x, y, z, sx, sy, sz, name, q) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      m.position.set(x, y, z);
+      if (q) m.quaternion.copy(q);
+      m.castShadow = m.receiveShadow = true;
+      if (name) m.name = name;
+      parent.add(m); return m;
+    };
+    const rod = (parent, mat, a, b, r, name) => {
+      const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(up, d.normalize());
+      m.castShadow = true;
+      if (name) m.name = name;
+      parent.add(m); return m;
+    };
+    const taperGeo = (g, s0, s1) => {
+      const p = g.attributes.position;
+      let y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < p.count; i++) { y0 = Math.min(y0, p.getY(i)); y1 = Math.max(y1, p.getY(i)); }
+      for (let i = 0; i < p.count; i++) {
+        const t = (p.getY(i) - y0) / Math.max(1e-6, y1 - y0), s = s0 + (s1 - s0) * t;
+        p.setX(i, p.getX(i) * s); p.setZ(i, p.getZ(i) * s);
+      }
+      p.needsUpdate = true; g.computeVertexNormals();
+      return g;
+    };
+    const A = Math.PI / 2;                       // leeward (+Z) azimuth
+
+    /* ship raceway: long conduit + clamps + chine fairing into the nose */
+    if (ship) {
+      const R = 4500, q = radialQ(A);
+      box(ship, M.steelDark, Math.cos(A) * (R + 55), 19500, Math.sin(A) * (R + 55), 105, 33000, 150, 'ShipRaceway', q);
+      for (let y = 4000; y <= 36000; y += 3000)
+        box(ship, M.gunmetal, Math.cos(A) * (R + 85), y, Math.sin(A) * (R + 85), 120, 130, 240, 'ShipRacewayClamp', q);
+      const ch = taperGeo(new THREE.BoxGeometry(150, 7000, 430), 1, 0.22);
+      ch.translate(0, 3500, 0);
+      box(ship, M.steelDark, Math.cos(A) * (R + 40), 31200, Math.sin(A) * (R + 40), 1, 1, 1, 'ShipChine', q).geometry = ch;
+      /* ship quick-disconnect plate */
+      box(ship, M.steelDark, Math.cos(A) * (R + 70), 6800, Math.sin(A) * (R + 70), 140, 1150, 1500, 'ShipQDPlate', q);
+      for (let i = -1; i <= 1; i++)
+        box(ship, M.gunmetal, Math.cos(A) * (R + 150), 6800 + i * 380, Math.sin(A) * (R + 150), 90, 220, 300, 'ShipQDConn', q);
+      /* nose RCS pods on both flanks, with thruster nozzles */
+      for (const side of [-1, 1]) {
+        const a = side > 0 ? 0 : Math.PI, y = 46800;
+        const r = ogiveR(y - REAL_NOSE_BASE) + 110;
+        const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+        box(ship, M.steelDark, dir.x * r, y, dir.z * r, 240, 900, 420, 'ShipRcsPod', radialQ(a));
+        for (let i = -1; i <= 1; i++) {
+          const nz = new THREE.Mesh(new THREE.CylinderGeometry(55, 75, 130, 10), M.gunmetal);
+          nz.position.set(dir.x * (r + 150), y + i * 260, dir.z * (r + 150));
+          nz.quaternion.setFromUnitVectors(up, dir);
+          ship.add(nz);
+        }
+      }
+    }
+
+    /* booster raceway, catch pins, booster QD plate */
+    const R = 4500, q = radialQ(A);
+    box(model, M.steelDark, Math.cos(A) * (R + 70), 34500, Math.sin(A) * (R + 70), 130, 56000, 280, 'BoosterRaceway', q);
+    for (let y = 7000; y <= 62000; y += 5000)
+      box(model, M.gunmetal, Math.cos(A) * (R + 100), y, Math.sin(A) * (R + 100), 130, 160, 380, 'BoosterRacewayClamp', q);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2, dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      box(model, M.steelDark, dir.x * (R + 35), 69000, dir.z * (R + 35), 120, 620, 620, 'CatchPinBase', radialQ(a));
+      rod(model, M.steel, new THREE.Vector3(dir.x * R, 69000, dir.z * R),
+        new THREE.Vector3(dir.x * (R + 620), 69000, dir.z * (R + 620)), 165, 'CatchPin');
+    }
+    box(model, M.steelDark, Math.cos(A) * (R + 70), 64200, Math.sin(A) * (R + 70), 120, 850, 1150, 'BoosterQDPlate', q);
+    for (let i = -1; i <= 1; i++)
+      box(model, M.gunmetal, Math.cos(A) * (R + 140), 64200 + i * 300, Math.sin(A) * (R + 140), 80, 180, 260, 'BoosterQDConn', q);
+  }
+
+  /* manifold rings + gimbal actuators around the ship engines */
+  function detailEngines(model) {
+    const M = detailMaterials();
+    let eng = null;
+    model.traverse(o => { if (!eng && o.isMesh && /^ShipEngines_01/.test(o.name || '')) eng = o; });
+    if (!eng || !eng.parent) return;
+    const grp = new THREE.Group(); grp.name = 'ShipEngineDetail';
+    const up = new THREE.Vector3(0, 1, 0);
+    const rod = (a, b, r) => {
+      const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), M.steelDark);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(up, d.normalize());
+      grp.add(m);
+    };
+    const ring = (r, a, y, rr, tube) => {
+      const t = new THREE.Mesh(new THREE.TorusGeometry(rr, tube, 6, 20), M.gunmetal);
+      t.rotation.x = Math.PI / 2;
+      t.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      grp.add(t);
+    };
+    for (const an of R.anchors.shipSL) {
+      const r = Math.hypot(an.x, an.z) * 1000, a = Math.atan2(an.z, an.x);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ring(r, a, 2050, 300, 40);
+      rod(new THREE.Vector3(ca * (r + 260), 2550, sa * (r + 260)), new THREE.Vector3(ca * (r + 130), 1750, sa * (r + 130)), 34);
+      rod(new THREE.Vector3(ca * (r - 180), 2500, sa * (r - 180)), new THREE.Vector3(ca * (r - 60), 1700, sa * (r - 60)), 30);
+    }
+    for (const an of R.anchors.shipVAC) {
+      const r = Math.hypot(an.x, an.z) * 1000, a = Math.atan2(an.z, an.x);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ring(r, a, 2300, 380, 46);
+      rod(new THREE.Vector3(ca * (r + 300), 2800, sa * (r + 300)), new THREE.Vector3(ca * (r + 150), 1950, sa * (r + 150)), 36);
+    }
+    eng.parent.add(grp);
+  }
+
+  /* forward flaps: real swept thin planform at the leeward +-70 deg stations,
+     rooted on the actual ogive radius instead of the fixed 4.5 m cylinder */
+  function buildForwardFlaps(model, flaps) {
+    let mesh = null;
+    model.traverse(o => { if (!mesh && o.isMesh && /^ShipFlaperons/.test(o.name || '')) mesh = o; });
+    if (!mesh || !mesh.parent) return;
+    const HY = 44200, hullR = ogiveR(HY - REAL_NOSE_BASE) + 40;
+    const made = [];
+    for (const side of [-1, 1]) {
+      const az = Math.PI / 2 - side * 1.222;     // +-70 deg across the leeward arc
+      const grp = new THREE.Group();
+      grp.position.set(Math.cos(az) * hullR, HY, Math.sin(az) * hullR);
+      grp.rotation.y = -az;
+      const g = sweptFinGeometry({
+        span: 3500, rootLE: 2000, rootTE: -1800, tipLE: 850, tipTE: -150,
+        rootT: 190, tipT: 38, stations: 5,
+      });
+      g.translate(-120, 0, 0);
+      const m = new THREE.Mesh(g, mesh.material);
+      m.castShadow = m.receiveShadow = true;
+      grp.add(m); mesh.parent.add(grp);
+      made.push({
+        pivot: grp, base: grp.quaternion.clone(), sign: side,
+        axis: new THREE.Vector3(-Math.sin(az), 0, Math.cos(az)),
+      });
+    }
+    flaps.forward = made;
+    mesh.visible = false;
   }
 
   /* Fallback vehicle when rocket_stack.glb cannot be loaded/parsed (the design
@@ -10124,6 +10558,14 @@ G.rocket = (() => {
         o.material.color.setHex(0x34373b);
         o.material.metalness = 0.7; o.material.roughness = 0.55;
         o.material.envMapIntensity = 0.45;
+        /* the wall sits millimetres inside the skin in a scene with a 40 km far
+           plane: without a depth offset it still wins the depth test and paints
+           the whole barrel */
+        if (/^ShipInnerWall/.test(n)) {
+          o.material.polygonOffset = true;
+          o.material.polygonOffsetFactor = 2;
+          o.material.polygonOffsetUnits = 8;
+        }
         o.material.needsUpdate = true;
       }
       /* the bottom cap + 3 m band of the ship skin: dark engine-bay rim, not a
@@ -10162,85 +10604,28 @@ G.rocket = (() => {
     return flaps;
   }
 
-  /* the forward flaps ship as one merged mesh: split by triangle centroid so each
-     side can hinge at the hull radius (the mesh is authored in mm, thin in Z) */
-  function splitForwardFlaps(root, flaps) {
-    let mesh = null;
-    root.traverse(o => { if (!mesh && o.isMesh && /^ShipFlaperons/.test(o.name || '')) mesh = o; });
-    if (!mesh || !mesh.geometry) return false;
-    const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
-    if (!pos) return false;
-    const idx = g.index, triN = Math.floor((idx ? idx.count : pos.count) / 3);
-    const sides = { 1: { p: [], n: [], u: [] }, '-1': { p: [], n: [], u: [] } };
-    const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
-    for (let t = 0; t < triN; t++) {
-      const ia = idx ? idx.getX(t * 3) : t * 3, ib = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, ic = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-      va.fromBufferAttribute(pos, ia); vb.fromBufferAttribute(pos, ib); vc.fromBufferAttribute(pos, ic);
-      const S = sides[((va.x + vb.x + vc.x) / 3) < 0 ? '-1' : '1'];
-      for (const id of [ia, ib, ic]) {
-        S.p.push(pos.getX(id), pos.getY(id), pos.getZ(id));
-        if (nor) S.n.push(nor.getX(id), nor.getY(id), nor.getZ(id));
-        if (uv) S.u.push(uv.getX(id), uv.getY(id));
-      }
-    }
-    const HX = 4500, FWD_SPREAD = 1.222;   // forward flaps: +-70 deg across the leeward side
-    const made = [];
-    for (const side of [-1, 1]) {
-      const S = sides[String(side)];
-      if (!S.p.length) return false;
-      const bb = new THREE.Box3();
-      const v3 = new THREE.Vector3();
-      for (let i = 0; i < S.p.length; i += 3) bb.expandByPoint(v3.set(S.p[i], S.p[i + 1], S.p[i + 2]));
-      const HY = (bb.min.y + bb.max.y) / 2;
-      const ng = new THREE.BufferGeometry();
-      ng.setAttribute('position', new THREE.Float32BufferAttribute(S.p, 3));
-      if (S.n.length) ng.setAttribute('normal', new THREE.Float32BufferAttribute(S.n, 3));
-      if (S.u.length) ng.setAttribute('uv', new THREE.Float32BufferAttribute(S.u, 2));
-      ng.translate(-side * HX, -HY, 0);
-      /* the shipped boxes are stubs: taper them into fin-like blades, taller
-         at the hull and thinner toward the tip, so the forward flaps read */
-      const xOut = side > 0 ? bb.max.x - HX : -bb.min.x - HX;   // tip distance from the hinge
-      const pp = ng.attributes.position;
-      for (let i = 0; i < pp.count; i++) {
-        const f = THREE.MathUtils.clamp(pp.getX(i) * side / Math.max(1, xOut), 0, 1);
-        pp.setY(i, pp.getY(i) * (2.1 - 0.9 * f));
-        pp.setZ(i, pp.getZ(i) * (1.0 - 0.45 * f));
-        pp.setX(i, pp.getX(i) * 1.1);
-      }
-      pp.needsUpdate = true;
-      ng.computeVertexNormals();
-      const grp = new THREE.Group();
-      /* Block 2 forward flaps sit leeward (~140 deg apart), not at +-X */
-      const az = Math.PI / 2 - side * FWD_SPREAD;
-      grp.position.set(Math.cos(az) * HX, HY, Math.sin(az) * HX);
-      grp.rotation.y = -az + (side > 0 ? 0 : Math.PI);
-      const nm = new THREE.Mesh(ng, mesh.material);
-      nm.castShadow = true; nm.receiveShadow = true;
-      grp.add(nm); mesh.parent.add(grp);
-      made.push({
-        pivot: grp, base: grp.quaternion.clone(), sign: side,
-        axis: new THREE.Vector3(-Math.sin(az), 0, Math.cos(az)),   // hinge along the tangent
-      });
-    }
-    flaps.forward = made;
-    mesh.visible = false;
-    return true;
-  }
-
   function makeWrapper(name, sceneName, scale) {
     const root = new THREE.Group();
     root.scale.setScalar(scale);
     const model = stackGLB.scene.clone(true);
-    if (!R.fallback) { reshapeShip(model); fixInnerWall(model); }   // real Block 2 proportions (GLB only)
+    if (!R.fallback) { reshapeShip(model); fixInnerWall(model); fixHullNormals(model); }   // real Block 2 proportions (GLB only)
     upgradeMaterials(model);
     realismPass(model);
     ensureUVs(model);
     widenShipEngines(model);
+    detailEngines(model);
     realignAftFlaps(model);
+    if (!R.fallback) {                    // GLB-only remodelling pass (mm space)
+      applyTpsCoverage(model);            // heat-shield arc + tiled nose wrap
+      buildVentedInterstage(model);       // 1.8 m vented hot-stage ring + COPVs
+      reshapeGridFins(model);             // true waffle lattice, 2.5 m chord
+      addHullDetails(model);              // raceways, chines, pins, QD plates, RCS pods
+      reshapeAftFlaps(model);             // swept aft-flap planform
+    }
     if (envRT) model.traverse(o => { if (o.isMesh) o.material.envMap = envRT.texture; });
     root.add(model);
     const flaps = hingeInfo(model);
-    splitForwardFlaps(model, flaps);
+    buildForwardFlaps(model, flaps);
     const shipNode = new THREE.Object3D(); shipNode.name = 'shipSplit';
     const wrap = { root, model, flaps, shipNode, sceneName, scale };
     wrappers[name] = wrap;
