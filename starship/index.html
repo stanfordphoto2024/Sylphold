@@ -6619,6 +6619,38 @@ G.tex = (() => {
     x.putImageData(img, 0, 0);
     return toTex(c, false);
   })();
+  /* cumulus puff: alphaMap density (green channel) painted from overlapping
+     puffs with a flat base - the satellite cloud JPEG read as grey smoke */
+  T.cumulus = (() => {
+    const W2 = 256, H2 = 128, c = C(W2, H2), x = c.getContext('2d');
+    x.fillStyle = '#000'; x.fillRect(0, 0, W2, H2);
+    x.globalCompositeOperation = 'lighter';
+    const rnd = G.util.mulberry(31);
+    for (let i = 0; i < 34; i++) {
+      const px = 34 + rnd() * (W2 - 68);
+      /* stack puffs in a dome: more towards the base, none below the flat bottom */
+      const dome = Math.pow(rnd(), 0.55);
+      const py = 96 - dome * 52 - rnd() * 10;
+      const r = 12 + rnd() * 26 * (1.15 - dome * 0.4);
+      const g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.5)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0.26)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill();
+    }
+    x.globalCompositeOperation = 'source-over';
+    /* flat base + feathered border, written into the green channel */
+    const img = x.getImageData(0, 0, W2, H2), d = img.data;
+    for (let py = 0; py < H2; py++) for (let px = 0; px < W2; px++) {
+      const i = (py * W2 + px) * 4;
+      const base = 1 - G.util.sstep(88, 104, py);
+      const edge = Math.min(1, Math.min(px, W2 - 1 - px) / 26, Math.min(py, H2 - 1 - py) / 20);
+      const v = Math.round(d[i + 1] * base * edge);
+      d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+    return toTex(c, false);
+  })();
   /* plume: bright core fading */
   T.plume = (() => {
     const c = C(128, 512), x = c.getContext('2d');
@@ -6803,12 +6835,20 @@ G.tex = (() => {
       const nx = px / S * 8, ny = py / S * 8;
       let h = G.noise.fbm(nx, ny, 5) * 0.55 + G.noise.fbm(nx * 4, ny * 4, 3) * 0.2;
       const isLand = T.landF(xm, zm) > 0;
-      const sand = 0.55 + h * 0.5;
-      let r = 176 * sand + 30, g = 158 * sand + 30, b = 108 * sand + 22;
+      /* coastal-plain palette (USACE aerial + dune photos): pale warm sand,
+         dark olive scrub, grey mudflat - a mostly tan plain, not a green lawn */
+      const sand = 0.80 + h * 0.40;
+      let r = 176 * sand, g = 164 * sand, b = 137 * sand;
+      /* fine mottling + dry-grass patches: without them the 19.5 m/texel sheet
+         reads as one flat tan wash in the mid-ground */
+      const fine = G.noise.fbm(nx * 40 + 7, ny * 40, 3) - 0.5;
+      r += fine * 24; g += fine * 21; b += fine * 15;
+      const dry = G.noise.fbm(nx * 16 + 80, ny * 16 + 20, 3);
+      if (dry > 0.60) { const t = Math.min(1, (dry - 0.60) * 1.6); r = G.util.lerp(r, 158, t); g = G.util.lerp(g, 142, t); b = G.util.lerp(b, 104, t); }
       const scrub = G.noise.fbm(nx * 7 + 40, ny * 7, 4);
-      if (scrub > 0.58) { const t = (scrub - 0.58) * 2.4; r = G.util.lerp(r, 96, t); g = G.util.lerp(g, 112, t); b = G.util.lerp(b, 62, t); }
-      if (isLand && G.realScrub && G.realScrub(xm, zm)) { r = G.util.lerp(r, 94, 0.5); g = G.util.lerp(g, 110, 0.5); b = G.util.lerp(b, 62, 0.5); }
-      if (isLand && G.realWet && G.realWet(xm, zm)) { r = G.util.lerp(r, 72, 0.5); g = G.util.lerp(g, 88, 0.5); b = G.util.lerp(b, 70, 0.5); }
+      if (scrub > 0.56) { const t = Math.min(1, (scrub - 0.56) * 3.0); r = G.util.lerp(r, 80, t); g = G.util.lerp(g, 88, t); b = G.util.lerp(b, 60, t); }
+      if (isLand && G.realScrub && G.realScrub(xm, zm)) { r = G.util.lerp(r, 78, 0.6); g = G.util.lerp(g, 86, 0.6); b = G.util.lerp(b, 56, 0.6); }
+      if (isLand && G.realWet && G.realWet(xm, zm)) { r = G.util.lerp(r, 104, 0.5); g = G.util.lerp(g, 102, 0.5); b = G.util.lerp(b, 90, 0.5); }
       if (!isLand) { r = 30; g = 50; b = 66; }
       if (isLand) {
         /* wet beach + foam along the real OSM shoreline */
@@ -6847,8 +6887,13 @@ G.tex = (() => {
       const i = (py * S + px) * 4;
       const xm = (px / S - 0.5) * RANGE, zm = (0.5 - py / S) * RANGE;
       const isLand = T.landF(xm, zm) > 0;
+      /* same coastal-plain family as the near sheet: tan base, darker scrub
+         mottling, so the 10 km seam and the horizon do not step in color */
       const n = G.noise.fbm(px * 0.05, py * 0.05, 3);
-      d[i] = 150 + n * 50; d[i + 1] = 136 + n * 46; d[i + 2] = 92 + n * 30;
+      let r = 168 + n * 36, g = 156 + n * 32, b = 130 + n * 24;
+      const patch = G.noise.fbm(px * 0.012 + 9, py * 0.012, 4);
+      if (patch > 0.56) { const t = Math.min(1, (patch - 0.56) * 2.6); r = G.util.lerp(r, 92, t); g = G.util.lerp(g, 98, t); b = G.util.lerp(b, 70, t); }
+      d[i] = r; d[i + 1] = g; d[i + 2] = b;
       /* no far terrain under the near mesh: the two were coplanar and z-fought */
       const underNear = Math.abs(xm) < hole && Math.abs(zm) < hole;
       d[i + 3] = isLand && !underNear ? 255 : 0;
@@ -7259,7 +7304,7 @@ G.world = (() => {
     renderPass.camera = cam;
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(renderPass);
-    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.62, 0.78, 0.80);
+    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.62, 0.78, 0.95);
     composer.addPass(bloomPass);
     fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
     fxaaPass.material.uniforms.resolution.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
@@ -7372,14 +7417,88 @@ G.world = (() => {
     s.add(m); return m;
   };
 
+  /* ---------- pad sky dome (hand-written) ----------
+     THREE.Sky/Preetham gave a pale washed zenith in daylight and a cold grey
+     horizon at golden hour. This dome is an analytic gradient keyed to the real
+     Starbase palette: the midday zenith blue sampled from the tank-farm photo,
+     the humid Gulf haze at the horizon, and a warm Mie glow that pools at the
+     horizon as the sun drops. Colors are authored as sRGB hex (decoded in the
+     shader), so each row can be read straight against the references. */
+  const SKY_KEYS = [
+    /* alt(deg)  zenith    horizon   ground    sun glow  glow */
+    [-18, 0x020409, 0x070d15, 0x04060a, 0x000000, 0.00],
+    [-9,  0x040a12, 0x0e1822, 0x06090e, 0x241a12, 0.15],
+    [-4,  0x0a1622, 0x2c2c30, 0x0c1014, 0x4a2a18, 0.40],
+    [-1,  0x142436, 0x8a5340, 0x1a1a1c, 0xd07038, 0.70],
+    [1.5, 0x1d3048, 0xc9764a, 0x2e2620, 0xff9a55, 0.90],
+    [4,   0x24405c, 0xd89a6a, 0x3e332a, 0xffb878, 0.90],
+    [10,  0x35577a, 0xe0b58c, 0x554838, 0xffd2a2, 0.80],
+    [20,  0x2c5d8e, 0xd3d2c4, 0x6a6152, 0xffe8c8, 0.55],
+    [35,  0x1a5f9e, 0xcfe0ea, 0x827a69, 0xfff3e0, 0.40],
+    [60,  0x0f5fa6, 0xd2e2ee, 0x8a8172, 0xfff8ee, 0.32],
+    [90,  0x0c5aa2, 0xd4e4f0, 0x8f8778, 0xfffaf2, 0.30],
+  ];
+  function padSkyPalette(altDeg) {
+    const K = SKY_KEYS;
+    let a = K[0], b = K[K.length - 1];
+    if (altDeg <= K[0][0]) b = a;
+    else if (altDeg >= K[K.length - 1][0]) a = b;
+    else for (let i = 1; i < K.length; i++) if (altDeg <= K[i][0]) { a = K[i - 1]; b = K[i]; break; }
+    const t = a === b ? 0 : (altDeg - a[0]) / (b[0] - a[0]);
+    const mix = i => new THREE.Color(a[i]).lerp(new THREE.Color(b[i]), t);
+    return { zenith: mix(1), horizon: mix(2), ground: mix(3), sun: mix(4), glow: a[5] + (b[5] - a[5]) * t };
+  }
+  function padSkyMaterial() {
+    return new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: {
+        uSunDir: { value: new THREE.Vector3(1, 0.4, 0) },
+        uZenith: { value: new THREE.Color(0x0f5fa6) },
+        uHorizon: { value: new THREE.Color(0xd2e2ee) },
+        uGround: { value: new THREE.Color(0x8a8172) },
+        uSunCol: { value: new THREE.Color(0xfff8ee) },
+        uGlow: { value: 0.32 },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        varying vec3 vDir;
+        uniform vec3 uSunDir, uZenith, uHorizon, uGround, uSunCol;
+        uniform float uGlow;
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = d.y;
+          /* horizon-compressed gradient: haze stays in the bottom ~12 deg */
+          float t = pow(clamp(h, 0.0, 1.0), 0.42);
+          vec3 col = mix(uHorizon, uZenith, t);
+          col = mix(col, uGround, smoothstep(0.0, -0.08, h));
+          /* Mie glow around the sun, pooled along the horizon at low sun */
+          float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
+          float low = 1.0 - clamp(uSunDir.y * 2.5, 0.0, 1.0);
+          float glow = exp(-ang * 3.0) * 0.35 + exp(-ang * 12.0) * 0.65;
+          glow *= 1.0 + low * 1.8 * exp(-abs(h) * 5.0);
+          col += uSunCol * glow * uGlow;
+          /* 8-bit output bands badly across a smooth dome: dither */
+          float dth = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          col += (dth - 0.5) / 255.0;
+          gl_FragColor = vec4(col, 1.0);
+          #include <encodings_fragment>
+        }`,
+    });
+  }
+
   /* ---------- PAD SCENE (meters) ---------- */
   let padStars = null, padGalaxy = null;
   function padScene() {
     const s = new THREE.Scene();
     s.background = new THREE.Color(0x0a1420);
     // sky dome
-    sky = new THREE.Sky();
-    sky.scale.setScalar(9000);
+    sky = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), padSkyMaterial());
+    sky.frustumCulled = false;
     sky.renderOrder = -3;          // background first: the water layer draws over it
     s.add(sky);
     // sun
@@ -7418,8 +7537,10 @@ G.world = (() => {
     s.add(padLights.moon);
     padLights.hemi = new THREE.HemisphereLight(0x9db8d6, 0x8a7a58, 0.6);
     s.add(padLights.hemi);
-    padLights.floodA = new THREE.PointLight(0xcfe6ff, 0, 900, 1.6); padLights.floodA.position.set(60, 90, -60);
-    padLights.floodB = new THREE.PointLight(0xcfe6ff, 0, 900, 1.6); padLights.floodB.position.set(-60, 90, 60);
+    /* work lights: short range so the plain outside the pad stays dark at night
+       (at 900 m they lit the whole visible coastal plain like noon) */
+    padLights.floodA = new THREE.PointLight(0xcfe6ff, 0, 260, 1.6); padLights.floodA.position.set(60, 90, -60);
+    padLights.floodB = new THREE.PointLight(0xcfe6ff, 0, 260, 1.6); padLights.floodB.position.set(-60, 90, 60);
     s.add(padLights.floodA, padLights.floodB);
     padLights.rim = new THREE.DirectionalLight(0x7fb4ff, 0.9);    /* cool separation behind the stack */
     padLights.fill = new THREE.DirectionalLight(0xffd2a0, 0.35);  /* weak warm fill, opposite the key */
@@ -7466,16 +7587,17 @@ G.world = (() => {
       const lowSun = U.clamp(Math.sin(Math.max(alt, 0)) * 4, 0, 1);
       padLights.sunDisc.position.copy(sp); padLights.sunHalo.position.copy(sp);
       padLights.sunDisc.visible = padLights.sunHalo.visible = showSun;
-      padLights.sunDisc.material.opacity = showSun ? U.lerp(0.8, 1.0, lowSun) : 0;
+      padLights.sunDisc.material.opacity = showSun ? U.lerp(0.44, 0.52, lowSun) : 0;
       /* the corona used to be 450-950 units wide (7.8 deg at r=7000): a saturated
          white ball 7x the real 0.53 deg disc. Keep it as a faint bloom ring. */
-      padLights.sunHalo.material.opacity = showSun ? U.lerp(0.05, 0.16, lowSun) : 0;
+      padLights.sunHalo.material.opacity = showSun ? U.lerp(0.03, 0.08, lowSun) : 0;
       padLights.sunHalo.material.color.setHSL(0.09 - 0.03 * lowSun, 0.8, 0.7);
-      padLights.sunHalo.scale.setScalar(U.lerp(130, 240, lowSun));
+      padLights.sunHalo.scale.setScalar(U.lerp(110, 180, lowSun));
     }
-    const up = U.clamp(Math.sin(alt) * 2 + 0.05, 0, 1);
+    const up = U.clamp(Math.sin(alt) * 2.4 + 0.08, 0, 1);
     const warm = U.sstep(14 * Math.PI / 180, 1 * Math.PI / 180, Math.max(alt, 0));
-    sun.color.setHSL(0.075 - 0.05 * warm, 0.60 + 0.25 * warm, 0.58);
+    /* near-white at noon, warm orange at golden hour (was orange all day) */
+    sun.color.setHSL(0.10 - 0.025 * warm, 0.12 + 0.60 * warm, 0.62);
     sun.intensity = 2.9 * up;
     padLights.hemi.intensity = 0.12 + 0.45 * up;
     if (padLights.rim) padLights.rim.intensity = 1.1 * up;
@@ -7486,18 +7608,25 @@ G.world = (() => {
     /* a bright daytime/golden sky physically washes the stars out — only show them at night */
     if (padStars) padStars.visible = nightish;
     if (padGalaxy) padGalaxy.visible = nightish;
-    padLights.floodA.intensity = nightish ? 5.0 : 0;
-    padLights.floodB.intensity = nightish ? 5.0 : 0;
-    // Sky shader
-    const sd = { phi: U.clamp(alt, -0.25, 1.4), theta: az, rayleigh: 0.62 + 0.85 * (1 - up), turbidity: 2.6, mieCoefficient: 0.0016, mieDirectionalG: 0.58 };
-    /* the visual sun and the shadow-casting light must be the same direction */
-    sky.material.uniforms.sunPosition.value.copy(sunDirV);
-    sky.material.uniforms.rayleigh.value = sd.rayleigh;
-    sky.material.uniforms.turbidity.value = sd.turbidity;
-    sky.material.uniforms.mieCoefficient.value = sd.mieCoefficient;
-    sky.material.uniforms.mieDirectionalG.value = sd.mieDirectionalG;
-    const fogHue = up > 0.15 ? 0.085 : 0.58;   /* sun up: warm dust haze · night: cold blue */
-    scenes.pad.fog = new THREE.FogExp2(new THREE.Color().setHSL(fogHue, 0.42, 0.10 + 0.30 * up).getHex(), 1.8e-5 + 1.2e-5 * (1 - up));
+    padLights.floodA.intensity = nightish ? 8.0 : 0;
+    padLights.floodB.intensity = nightish ? 8.0 : 0;
+    /* sky dome palette + fog: keyed to the real sun altitude */
+    const pal = padSkyPalette(alt * 180 / Math.PI);
+    if (sky && sky.material.uniforms) {
+      const su = sky.material.uniforms;
+      su.uSunDir.value.copy(sunDirV);
+      su.uZenith.value.copy(pal.zenith);
+      su.uHorizon.value.copy(pal.horizon);
+      su.uGround.value.copy(pal.ground);
+      su.uSunCol.value.copy(pal.sun);
+      su.uGlow.value = pal.glow;
+    }
+    /* the fog IS the horizon: the 320 km ground ring and the water dissolve
+       into the sky color at eye level (was a warm tan band under a pale sky).
+       The pad materials are ACES-tone-mapped while the dome is not, so the
+       fog color is pre-compensated to land on the dome after tone mapping. */
+    const fogCol = pal.horizon.clone().multiplyScalar(2.4);
+    scenes.pad.fog = new THREE.FogExp2(fogCol, 1.4e-5 + 1.0e-5 * (1 - up));
     return { alt, az };
   };
   W.padLights = () => padLights;
@@ -8174,7 +8303,9 @@ G.world = (() => {
       if (EXPO[name] !== undefined) renderer.toneMappingExposure = EXPO[name];
       cam.near = near; cam.far = far; cam.updateProjectionMatrix();
       bloomPass.strength = name === 'pad' ? 0.5 : (name === 'space' ? 0.34 : 0.18);
-      bloomPass.threshold = (name === 'moon' || name === 'mars') ? 0.92 : 0.80;
+      /* the pad sky horizon is legitimately bright (0.9): a 0.80 threshold
+         bloomed the whole horizon into a giant white sun dome */
+      bloomPass.threshold = name === 'pad' ? 0.95 : ((name === 'moon' || name === 'mars') ? 0.92 : 0.80);
     };
     if (!fade) { doSwitch(); return; }
     /* headless / deterministic stepping: real timers never fire inside a
@@ -8418,19 +8549,36 @@ G.env = (() => {
     return E;
   };
 
-  /* pad env is rebuilt from the live Sky shader whenever the lighting mode changes */
+  /* pad env is rebuilt from the live hand-written sky dome whenever the
+     lighting mode changes: same palette, painted as an equirect and PMREM'd */
   E.padEnvFromSky = function (skyMesh) {
     if (!pmrem) return null;
-    const s = new THREE.Scene();
-    const clone = new THREE.Sky();
-    clone.scale.setScalar(4000);
-    Object.assign(clone.material.uniforms, {});
-    for (const k in skyMesh.material.uniforms) {
-      if (clone.material.uniforms[k]) clone.material.uniforms[k].value = skyMesh.material.uniforms[k].value;
-    }
-    s.add(clone);
+    const u = skyMesh && skyMesh.material && skyMesh.material.uniforms;
+    if (!u) return null;
+    const css = k => (u[k] && u[k].value ? u[k].value.getStyle() : '#000000');
+    const zen = css('uZenith'), hor = css('uHorizon'), gnd = css('uGround'), sunC = css('uSunCol');
+    const sd = u.uSunDir && u.uSunDir.value ? u.uSunDir.value : new THREE.Vector3(0, 1, 0);
+    const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+    const x = c.getContext('2d');
+    const gr = x.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, zen); gr.addColorStop(0.42, hor); gr.addColorStop(0.5, hor);
+    gr.addColorStop(0.62, gnd); gr.addColorStop(1, gnd);
+    x.fillStyle = gr; x.fillRect(0, 0, 256, 128);
+    /* sun glow, at its real azimuth/elevation */
+    const su = (0.5 + Math.atan2(sd.x, -sd.z) / (Math.PI * 2)) * 256;
+    const sv = (0.5 - Math.asin(THREE.MathUtils.clamp(sd.y, -1, 1)) / Math.PI) * 128;
+    const rg = x.createRadialGradient(su, sv, 0, su, sv, 26);
+    const a = (u.uGlow && u.uGlow.value ? u.uGlow.value : 0.3) * 0.7;
+    rg.addColorStop(0, sunC); rg.addColorStop(0.18, sunC);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.globalAlpha = Math.min(1, a); x.fillStyle = rg;
+    x.beginPath(); x.arc(su, sv, 26, 0, 7); x.fill(); x.globalAlpha = 1;
+    const t = new THREE.CanvasTexture(c);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.encoding = THREE.sRGBEncoding;
     if (E.padRT) E.padRT.dispose();
-    E.padRT = pmrem.fromScene(s, 0.03);
+    E.padRT = pmrem.fromEquirectangular(t);
+    t.dispose();
     return E.padRT.texture;
   };
 
@@ -8524,7 +8672,7 @@ G.pad = (() => {
        coastal plain rendered as see-through, leaving the pad standing in the gulf */
     const detail = G.tex.steelRough.clone(); detail.needsUpdate = true; detail.repeat.set(90, 90);
     const near = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-      map: G.tex.starbaseGround, color: 0xd8cfbd,   // warm coastal-plain tint (real base #8c8076, not a green lawn)
+      map: G.tex.starbaseGround, color: 0xffffff,   // the texture carries the sampled coastal-plain palette
       roughness: 0.95, metalness: 0,
       bumpMap: detail, bumpScale: 0.35,
       /* the mask's alpha is 0 over water: discard those fragments instead of
@@ -9059,7 +9207,7 @@ G.pad = (() => {
     hutRoof.position.set(0, 6.55, -145); pier.add(hutRoof);
 
     /* cumulus clusters: crossed billboards instead of flat horizontal slabs */
-    const cTex = G.assets?.earthClouds ? new THREE.TextureLoader().load(G.assets.earthClouds) : G.tex.soft;
+    const cTex = G.tex.cumulus;
     const cRnd = G.util.mulberry(909);
     /* one merged geometry per cluster: quads at varied angles share a material (1 draw) */
     const cloudGeo = (n, spread) => {
@@ -9081,10 +9229,9 @@ G.pad = (() => {
       gg.setIndex(ia);
       return gg;
     };
-    for (let i = 0; i < 8; i++) {
-      const op0 = 0.16 + cRnd() * 0.16;
-      /* the cloud map is a JPEG: no alpha channel, so density (green) drives the
-         alpha via alphaMap and material.color supplies the tint. */
+    for (let i = 0; i < 10; i++) {
+      const op0 = 0.34 + cRnd() * 0.26;
+      /* density (green) drives alpha; material.color supplies the sun tint */
       const cm = new THREE.MeshBasicMaterial({
         alphaMap: cTex, transparent: true, opacity: op0, depthWrite: false, side: THREE.DoubleSide, color: 0xfff0dc,
       });
@@ -9094,26 +9241,6 @@ G.pad = (() => {
       m.name = 'PadCloud' + i;
       m.userData.spd = 1.2 + cRnd() * 1.6; m.userData.op0 = op0;
       scene.add(m); padClouds.push(m);
-    }
-    /* the cloud image is bright right up to its border (bottom row mean 0.81), so a
-       plane ended in a straight-edged sheet across the sky. Feather the alpha to zero
-       at the plane border once the image is decoded. */
-    if (G.assets?.earthClouds) {
-      const cImg = new Image();
-      cImg.onload = () => {
-        const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
-        const cx = cv.getContext('2d'); cx.drawImage(cImg, 0, 0, 512, 256);
-        const d = cx.getImageData(0, 0, 512, 256);
-        for (let y = 0; y < 256; y++) for (let x = 0; x < 512; x++) {
-          const i = (y * 512 + x) * 4;
-          const k = Math.min(1, Math.min(x, 511 - x) / 40, Math.min(y, 255 - y) / 30);
-          d.data[i + 1] = Math.round(d.data[i + 1] * k * k * (3 - 2 * k));
-        }
-        cx.putImageData(d, 0, 0);
-        const ft = new THREE.CanvasTexture(cv);
-        for (const c of padClouds) { c.material.alphaMap = ft; c.material.needsUpdate = true; }
-      };
-      cImg.src = G.assets.earthClouds;
     }
 
     /* ---- sea-bird flock: living detail over the coastal plain ---- */
@@ -10360,20 +10487,25 @@ G.rocket = (() => {
       }
     }
 
-    /* booster raceway, catch pins, booster QD plate */
+    /* booster raceway, catch pins, booster QD plate.
+       These sizes are millimetres, so they must be parented inside ROOT (which
+       carries the GLB's baked 0.001): added to the scene root they rendered 1000x
+       too big and inflated the vehicle bbox to ~69 km, which threw the chase
+       camera hundreds of km away the moment liftoff switched to track view. */
     const R = 4500, q = radialQ(A);
-    box(model, M.steelDark, Math.cos(A) * (R + 70), 34500, Math.sin(A) * (R + 70), 130, 56000, 280, 'BoosterRaceway', q);
+    const bParent = ship && ship.parent ? ship.parent : model;
+    box(bParent, M.steelDark, Math.cos(A) * (R + 70), 34500, Math.sin(A) * (R + 70), 130, 56000, 280, 'BoosterRaceway', q);
     for (let y = 7000; y <= 62000; y += 5000)
-      box(model, M.gunmetal, Math.cos(A) * (R + 100), y, Math.sin(A) * (R + 100), 130, 160, 380, 'BoosterRacewayClamp', q);
+      box(bParent, M.gunmetal, Math.cos(A) * (R + 100), y, Math.sin(A) * (R + 100), 130, 160, 380, 'BoosterRacewayClamp', q);
     for (let i = 0; i < 4; i++) {
       const a = i * Math.PI / 2, dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-      box(model, M.steelDark, dir.x * (R + 35), 69000, dir.z * (R + 35), 120, 620, 620, 'CatchPinBase', radialQ(a));
-      rod(model, M.steel, new THREE.Vector3(dir.x * R, 69000, dir.z * R),
+      box(bParent, M.steelDark, dir.x * (R + 35), 69000, dir.z * (R + 35), 120, 620, 620, 'CatchPinBase', radialQ(a));
+      rod(bParent, M.steel, new THREE.Vector3(dir.x * R, 69000, dir.z * R),
         new THREE.Vector3(dir.x * (R + 620), 69000, dir.z * (R + 620)), 165, 'CatchPin');
     }
-    box(model, M.steelDark, Math.cos(A) * (R + 70), 64200, Math.sin(A) * (R + 70), 120, 850, 1150, 'BoosterQDPlate', q);
+    box(bParent, M.steelDark, Math.cos(A) * (R + 70), 64200, Math.sin(A) * (R + 70), 120, 850, 1150, 'BoosterQDPlate', q);
     for (let i = -1; i <= 1; i++)
-      box(model, M.gunmetal, Math.cos(A) * (R + 140), 64200 + i * 300, Math.sin(A) * (R + 140), 80, 180, 260, 'BoosterQDConn', q);
+      box(bParent, M.gunmetal, Math.cos(A) * (R + 140), 64200 + i * 300, Math.sin(A) * (R + 140), 80, 180, 260, 'BoosterQDConn', q);
   }
 
   /* manifold rings + gimbal actuators around the ship engines */
@@ -12985,9 +13117,14 @@ G.hud = (() => {
   };
   H.update = function () {
     const m = M(), T = m.T, met = m.met;
-    /* clocks: #met and #countdown render the same floored value, so they can never
-       disagree by one second (T−09 next to T−00:00:08) */
-    const clock = U.fmtTime(Math.abs(met));
+    /* clocks: #met and #countdown render the same value, so they can never
+       disagree by one second (T−09 next to T−00:00:08).
+       T− counts the seconds REMAINING and rounds up: the number on screen stays
+       the one the countdown voice announced for that whole second. With floor,
+       the display had already flipped to 08 when the voice said "Nine".
+       T+ is elapsed time, so it keeps truncating. */
+    const shown = met < 0 ? Math.ceil(Math.abs(met) - 1e-6) : met;
+    const clock = U.fmtTime(shown);
     $('met').innerHTML = '<small class="pfx">T' + (met < 0 ? '−' : '+') + '</small>' + clock;
     const utcDate = new Date(G.launchRealTime + met * 1000).toUTCString();
     $('utc').innerHTML = '<i class="u">UTC</i> ' + utcDate.slice(17, 25) + ' · ' + utcDate.slice(5, 12).toUpperCase();
