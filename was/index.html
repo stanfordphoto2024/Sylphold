@@ -96,6 +96,43 @@
   .cell .notes i.bad{color:var(--bad)}
   @media (hover:hover){.cell:hover{filter:brightness(1.25)}}
 
+  /* ---------- completion effects ---------- */
+  #fx{position:absolute;left:2px;top:2px;width:calc(var(--cell)*16);height:calc(var(--cell)*16);
+    border-radius:calc(var(--r) - 2px);overflow:hidden;pointer-events:none;z-index:2}
+  .fx{position:absolute;left:calc(var(--cell)*var(--x));top:calc(var(--cell)*var(--y));
+    width:calc(var(--cell)*var(--w));height:calc(var(--cell)*var(--h));border-radius:4px;
+    animation:fxRing .95s ease-out forwards}
+  .fx::after{content:'';position:absolute;inset:0}
+  .fx.row::after{background:linear-gradient(90deg,transparent,#5fd39a66 25%,#5fd39acc 50%,#8f7dff66 75%,transparent);
+    transform:translateX(-100%);animation:sweepX .85s cubic-bezier(.25,.7,.3,1) forwards}
+  .fx.col::after{background:linear-gradient(180deg,transparent,#5fd39a66 25%,#5fd39acc 50%,#8f7dff66 75%,transparent);
+    transform:translateY(-100%);animation:sweepY .85s cubic-bezier(.25,.7,.3,1) forwards}
+  .fx.box::after{background:radial-gradient(circle at 50% 50%,#5fd39a77,#8f7dff33 55%,transparent 75%);
+    animation:boxPulse .95s ease-out forwards}
+  @keyframes sweepX{to{transform:translateX(100%)}}
+  @keyframes sweepY{to{transform:translateY(100%)}}
+  @keyframes boxPulse{from{opacity:0;transform:scale(.2)}45%{opacity:1}to{opacity:0;transform:scale(1.25)}}
+  @keyframes fxRing{
+    from{box-shadow:inset 0 0 0 2px #5fd39acc, 0 0 26px #5fd39a66}
+    to{box-shadow:inset 0 0 0 2px #5fd39a00, 0 0 6px #5fd39a00}
+  }
+  .fx.theme{animation:themeGlow 2.1s ease-in-out forwards;overflow:visible}
+  .fx.theme::after{background:linear-gradient(90deg,transparent 4%,#62b6ff99 22%,#8f7dffcc 40%,#ffc85799 56%,#5fd39abb 74%,transparent 96%);
+    background-size:240% 100%;background-position:180% 0;animation:themeFlow 2.1s ease-in-out forwards}
+  @keyframes themeFlow{
+    0%{background-position:180% 0;opacity:0}
+    12%{opacity:1}
+    82%{opacity:1}
+    100%{background-position:-90% 0;opacity:0}
+  }
+  @keyframes themeGlow{
+    0%{box-shadow:inset 0 0 0 transparent, 0 0 0 transparent}
+    18%{box-shadow:inset 0 0 16px #62b6ffaa, 0 0 28px #8f7dff88}
+    80%{box-shadow:inset 0 0 16px #5fd39aaa, 0 0 28px #62b6ff66}
+    100%{box-shadow:inset 0 0 0 transparent, 0 0 0 transparent}
+  }
+  @media (prefers-reduced-motion: reduce){.fx{display:none}}
+
   /* ---------- side ---------- */
   aside{display:flex;flex-direction:column;gap:12px;width:min(96vw,320px)}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:13px}
@@ -216,7 +253,7 @@
     </div>
   </div>
 
-  <div id="boardWrap"><div id="board"></div><div id="frost"><span>Paused</span></div></div>
+  <div id="boardWrap"><div id="board"></div><div id="fx"></div><div id="frost"><span>Paused</span></div></div>
   <div id="palette"></div>
 
   <div class="iconbar">
@@ -452,6 +489,7 @@ const DIFFS = {
 const SAVEKEY = 'was16-sudoku-v1';
 
 const board = document.getElementById('board');
+const fxLayer = document.getElementById('fx');
 const paletteEl = document.getElementById('palette');
 const overlay = document.getElementById('overlay');
 const toastEl = document.getElementById('toast');
@@ -557,6 +595,68 @@ function renderStats(){
 function renderAll(){ for (let i = 0; i < CELLS; i++) renderCell(i); renderStats(); }
 function fmt(ms){ const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 
+/* ---------- Completion celebrations ----------
+   After every change we compare which rows / columns / boxes are now full AND
+   correct against the last snapshot; newly completed units get a one-shot
+   sweep overlay (#fx). The themed row is special: when it happens to spell
+   W O R L D A C U M E N S H I F T in order it flows with a multicolour shimmer. */
+const THEME_ROW = DIFFS.world.pin - 1;           // row 8 (0-based) in world mode
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function themeRowExact(){
+  const base = THEME_ROW << 4;
+  for (let c = 0; c < 16; c++) if (S.board[base + c] !== c + 1) return false;
+  return true;
+}
+function computeDone(){
+  const ok = i => S.board[i] === S.solution[i];
+  let r = 0, c = 0, b = 0;
+  for (let k = 0; k < 16; k++){
+    let rowOk = true, colOk = true;
+    for (let j = 0; j < 16; j++){
+      if (!ok((k << 4) + j)) rowOk = false;
+      if (!ok((j << 4) + k)) colOk = false;
+    }
+    if (rowOk) r |= 1 << k;
+    if (colOk) c |= 1 << k;
+  }
+  for (let br = 0; br < 4; br++) for (let bc = 0; bc < 4; bc++){
+    let full = true;
+    for (let rr = br << 2; rr < (br << 2) + 4 && full; rr++)
+      for (let cc = bc << 2; cc < (bc << 2) + 4; cc++) if (!ok((rr << 4) + cc)){ full = false; break; }
+    if (full) b |= 1 << ((br << 2) | bc);
+  }
+  return { r, c, b };
+}
+function fx(x, y, w, h, kind, k){
+  if (reducedMotion()) return;
+  const el = document.createElement('div');
+  el.className = 'fx ' + kind;
+  el.dataset.unit = kind + '-' + k;
+  el.style.setProperty('--x', x); el.style.setProperty('--y', y);
+  el.style.setProperty('--w', w); el.style.setProperty('--h', h);
+  fxLayer.appendChild(el);
+  setTimeout(() => el.remove(), kind === 'theme' ? 2400 : 1200);
+}
+function celebrate(kind, k){
+  if (kind === 'row'){
+    if (k === THEME_ROW && themeRowExact()) fx(0, k, 16, 1, 'theme', k);
+    else fx(0, k, 16, 1, 'row', k);
+  } else if (kind === 'col') fx(k, 0, 1, 16, 'col', k);
+  else fx((k & 3) << 2, (k >> 2) << 2, 4, 4, 'box', k);
+}
+function syncDone(animate){
+  if (!S || !S.solution) return;
+  const now = computeDone(), prev = S.done || { r:0, c:0, b:0 };
+  if (animate && !S.paused){
+    for (let k = 0; k < 16; k++){
+      if ((now.r & ~prev.r) & (1 << k)) celebrate('row', k);
+      if ((now.c & ~prev.c) & (1 << k)) celebrate('col', k);
+      if ((now.b & ~prev.b) & (1 << k)) celebrate('box', k);
+    }
+  }
+  S.done = now;
+}
+
 /* ---------- Actions (undo/redo works one action at a time) ---------- */
 function applyChange(ch, dir){
   const useTo = dir === 'to';
@@ -572,6 +672,7 @@ function commit(changes, meta){
   S.redo.length = 0;
   if (!S.running && !S.revealed){ S.running = true; startTimer(); }   // first real move starts the clock
   renderChanges(changes);
+  syncDone(true);
 }
 function renderChanges(changes){
   const touched = new Set(changes.map(c => c.i));
@@ -586,6 +687,7 @@ function undo(){
   if (act.meta.mistake) S.mistakes = Math.max(0, S.mistakes - act.meta.mistake);
   S.redo.push(act);
   renderChanges(act.changes);
+  syncDone(true);
   save();
 }
 function redo(){
@@ -595,6 +697,7 @@ function redo(){
   if (act.meta.mistake) S.mistakes += act.meta.mistake;
   S.undo.push(act);
   renderChanges(act.changes);
+  syncDone(true);
   save();
 }
 
@@ -679,7 +782,7 @@ function solveAll(){
   for (let i = 0; i < CELLS; i++){
     if (!S.board[i]){ S.board[i] = S.solution[i]; S.notes[i] = 0; S.hinted[i] = 1; }
   }
-  renderAll(); toast('Solution revealed'); save();
+  renderAll(); syncDone(false); toast('Solution revealed'); save();
 }
 function checkNow(){
   if (S.paused){ toast('Paused'); return; }
@@ -697,7 +800,8 @@ function checkWin(){
   const prev = best[key];
   best[key] = (!prev || S.elapsed < prev.elapsed) ? { elapsed:S.elapsed, mistakes:S.mistakes, hints:S.hints, seed:S.seedLabel } : prev;
   localStorage.setItem(SAVEKEY + ':best', JSON.stringify(best));
-  showWin(prev && S.elapsed < prev.elapsed);
+  const isBest = !!prev && S.elapsed < prev.elapsed;
+  setTimeout(() => { if (S && S.finished) showWin(isBest); }, 650);   // let the final sweep play before the card pops
 }
 
 /* ---------- Timer ---------- */
@@ -724,10 +828,15 @@ async function newPuzzle(diff, seedLabel, pinned){   // pinned = the player type
     notes: new Uint16Array(CELLS),
     hinted: new Uint8Array(CELLS),
     undo: [], redo: [], mistakes:0, hints:0, elapsed:0, sel:-1, finished:false, revealed:false, paused:false,
-    running:false, clueCount: res.clues, genMs: ms
+    running:false, clueCount: res.clues, genMs: ms, done:{ r:0, c:0, b:0 }
   };
   activeSymbol = 0;
   renderAll();
+  syncDone(false);
+  if (S.diff === 'world' && themeRowExact()){
+    const introSeed = label;
+    setTimeout(() => { if (S && S.seedLabel === introSeed && themeRowExact()) fx(0, THEME_ROW, 16, 1, 'theme', THEME_ROW); }, 420);
+  }
   const seedBox = document.getElementById('seed');
   seedBox.placeholder = label;            // show the current seed without pinning the next one
   seedBox.value = '';                     // always empty → New Puzzle keeps rolling a fresh puzzle
@@ -747,7 +856,7 @@ function resetPuzzle(){
   if (!confirm('Clear all your answers and start this puzzle over?')) return;
   for (let i = 0; i < CELLS; i++){ S.board[i] = S.puzzle[i]; S.notes[i] = 0; S.hinted[i] = 0; }
   S.undo = []; S.redo = []; S.mistakes = 0; S.hints = 0; S.elapsed = 0; S.finished = false; S.revealed = false;
-  overlay.classList.remove('show'); renderAll(); startTimer(); save();
+  overlay.classList.remove('show'); renderAll(); syncDone(false); startTimer(); save();
 }
 function save(){
   if (!S) return;
@@ -881,12 +990,14 @@ if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch')
         board:Uint8Array.from(savedBoard),
         notes:new Uint16Array(CELLS), hinted:Uint8Array.from((sv.hints || '').split('').map(x => +x || 0)),
         undo:[], redo:[], mistakes:sv.m || 0, hints:sv.h || 0, elapsed:sv.e || 0, sel:-1,
-        finished:!!sv.fin, revealed:!!sv.rev, paused:!!sv.pz, running:!!sv.run, clueCount:res.clues, genMs:0
+        finished:!!sv.fin, revealed:!!sv.rev, paused:!!sv.pz, running:!!sv.run, clueCount:res.clues, genMs:0,
+        done:{ r:0, c:0, b:0 }
       };
       (sv.notes || '').split(',').forEach((n, i) => { if (i < CELLS) S.notes[i] = parseInt(n || '0', 36) || 0; });
       document.getElementById('diff').value = sv.diff;
       document.getElementById('seed').value = sv.seed;
       renderAll();
+      syncDone(false);
       if (S.finished) document.getElementById('winSub').textContent = 'Completed earlier — record already saved';
       setPaused(S.paused);
       if (!S.finished && S.running) startTimer();
