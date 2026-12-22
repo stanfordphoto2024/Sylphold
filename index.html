@@ -1695,9 +1695,9 @@ repeating-linear-gradient(90deg, transparent 0 5px, color-mix(in srgb, var(--ink
 /* corner-peel fold */
 .leaf.folding{transform:none!important;transition:none!important}
 .leaf.folding .face{backface-visibility:visible;-webkit-backface-visibility:visible;box-shadow:none}
-.leaf.folding .face.back{filter:drop-shadow(-12px 14px 16px rgba(10,8,5,.24))}
-.leaf.folding .face.front::after{display:block;opacity:1;background:radial-gradient(circle at var(--fold-x,100%) var(--fold-y,100%),rgba(18,13,8,.28),rgba(18,13,8,.10) 34%,rgba(255,255,255,.10) 72%,rgba(255,255,255,0) 100%)}
-.leaf.folding .face.back::after{display:block;opacity:1;background:radial-gradient(circle at var(--fold-x,100%) var(--fold-y,100%),rgba(18,13,8,.4),rgba(18,13,8,.16) 30%,rgba(255,255,255,.08) 66%,rgba(255,255,255,0) 100%)}
+.leaf.folding .face.back{filter:drop-shadow(-10px 12px 14px rgba(10,8,5,.32))}
+.leaf.folding .face.front::after{display:block;opacity:1;background-color:transparent;background-image:linear-gradient(var(--g-a,135deg),rgba(18,13,8,0) calc(var(--g-s,0px) - 130px),rgba(18,13,8,.09) calc(var(--g-s,0px) - 34px),rgba(18,13,8,.30) var(--g-s,0px))}
+.leaf.folding .face.back::after{display:block;opacity:1;background-color:rgba(18,13,8,.05);background-image:linear-gradient(var(--g-a,135deg),rgba(18,13,8,0) calc(var(--g-s,0px) - 150px),rgba(18,13,8,.12) calc(var(--g-s,0px) - 40px),rgba(18,13,8,.34) var(--g-s,0px))}
 /* corner-peel fold · single-page sheets */
 .sheet.folding{transform:none!important;transition:none!important}
 .sheet.folding .sheet-face{backface-visibility:visible;-webkit-backface-visibility:visible;box-shadow:none}
@@ -15807,6 +15807,12 @@ function createThemeMusic(options){
     audio:function(){ return audio; }
   };
 }
+function cssAngleOf(vx, vy){ return (Math.atan2(vx, -vy) * 180 / Math.PI + 360) % 360; }
+function gradientStop(W, H, px, py, angleDeg){
+  var a = angleDeg * Math.PI / 180, ux = Math.sin(a), uy = -Math.cos(a);
+  var L = Math.abs(W * ux) + Math.abs(H * uy);
+  return Math.max(0, Math.min(L, L / 2 + (px - W / 2) * ux + (py - H / 2) * uy));
+}
 function foldGeometry(W, H, px, py, th){
   var nx = Math.sin(th), ny = Math.cos(th);
   if((W - px) * nx + (H - py) * ny < 0){ nx = -nx; ny = -ny; }
@@ -15825,7 +15831,7 @@ function foldGeometry(W, H, px, py, th){
     }
     return out;
   }
-  return {flat: clip(rect, -1), flap: clip(rect, 1)};
+  return {flat: clip(rect, -1), flap: clip(rect, 1), nx: nx, ny: ny};
 }
 function polygonCss(points){
   if(!points.length) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
@@ -15846,9 +15852,12 @@ function applyFold(leaf, p, selFront, selBack){
   back.style.clipPath = polygonCss(g.flap.map(function(q){ return [W - q[0], q[1]]; }));
   back.style.transformOrigin = '0 0';
   back.style.transform = 'translate(' + px + 'px,' + py + 'px) rotate(' + deg + 'deg) scaleY(-1) rotate(' + (-deg) + 'deg) translate(' + (-px) + 'px,' + (-py) + 'px) translateX(' + W + 'px) scaleX(-1)';
-  leaf.style.setProperty('--fold-x', px.toFixed(1) + 'px');
-  leaf.style.setProperty('--fold-y', py.toFixed(1) + 'px');
-  leaf.style.setProperty('--fold-p', p.toFixed(3));
+  var flatAngle = (cssAngleOf(g.nx, g.ny) + 180) % 360;
+  var flapAngle = cssAngleOf(-g.nx, g.ny);
+  front.style.setProperty('--g-a', flatAngle.toFixed(1) + 'deg');
+  front.style.setProperty('--g-s', gradientStop(W, H, px, py, flatAngle).toFixed(1) + 'px');
+  back.style.setProperty('--g-a', flapAngle.toFixed(1) + 'deg');
+  back.style.setProperty('--g-s', gradientStop(W, H, px, py, flapAngle).toFixed(1) + 'px');
 }
 function animateFold(leaf, bookEl, from, to, done, selFront, selBack){
   var start = null;
@@ -15872,11 +15881,8 @@ function resetFold(leaf, selFront, selBack){
   leaf.classList.remove('folding');
   [selFront || '.face.front', selBack || '.face.back'].forEach(function(sel){
     var face = leaf.querySelector(sel);
-    if(face){ face.style.clipPath = ''; face.style.transform = ''; face.style.transformOrigin = ''; }
+    if(face){ face.style.clipPath = ''; face.style.transform = ''; face.style.transformOrigin = ''; face.style.removeProperty('--g-a'); face.style.removeProperty('--g-s'); }
   });
-  leaf.style.removeProperty('--fold-x');
-  leaf.style.removeProperty('--fold-y');
-  leaf.style.removeProperty('--fold-p');
 }
 function createFlipbook(bookEl, options){
   options = options || {};
