@@ -1750,6 +1750,10 @@ repeating-linear-gradient(90deg, transparent 0 5px, color-mix(in srgb, var(--ink
 
 
 
+
+/* layout polish: display lines are not body copy - never justify them */
+.mast-note{text-align:left;text-wrap:balance}
+.fn-hero,.colophon-hero,.fbf-quote,.pe-empty-quote{text-align:left;text-wrap:pretty}
 </style>
 </head>
 <body>
@@ -15633,6 +15637,292 @@ function fitNewsPage(page){
     while(i > 1 && over()){ paras[i].remove(); i--; }
   }
 }
+/* ---------------- fill pass ----------------
+   The shrink passes only handle pages that are too full. This pass handles
+   the opposite: pages whose blocks end well above the bottom edge, leaving a
+   dead band of paper. It grows the page's own media and type a little, then
+   spreads whatever air is left between the blocks, weighted toward the gaps
+   that already exist, so the page reads as composed instead of half-empty. */
+var FILL_AUTO_MARGIN_SEL = '.mast-stats,.toc-foot,.toc-caption,.letter-sign,.feature-foot,.quote-imgs,.quote-fill,.color-meta,.fn-foot,.closing-sign,.colophon-foot,.barcode,.bc-logo,.mini-lines,.mast-staff,.letter-pull,.sk-keyblock,.sk-pull';
+function fillNum(v){ var n = parseFloat(v); return isFinite(n) ? n : 0; }
+function fillHeight(el){ return el ? el.getBoundingClientRect().height : 0; }
+function fillGrow(el, amount, cap, maxGrowth){
+  if(!el || amount <= 0.5) return 0;
+  var h = fillHeight(el);
+  var base = fillNum(el.dataset.fillH0) || h;
+  if(!el.dataset.fillH0) el.dataset.fillH0 = h.toFixed(1);
+  var limit = Math.min(cap == null ? Infinity : cap, base * (maxGrowth == null ? 2 : maxGrowth));
+  var target = Math.min(h + amount, limit);
+  var add = target - h;
+  if(add <= 0.5) return 0;
+  el.style.flex = '0 0 auto';
+  el.style.height = target.toFixed(1) + 'px';
+  return add;
+}
+function fillGrowGrid(el, amount, cap){
+  if(!el || amount <= 0.5) return 0;
+  var h = fillHeight(el);
+  var target = Math.min(h + amount, cap == null ? Infinity : cap);
+  var add = target - h;
+  if(add <= 0.5) return 0;
+  var rows = (getComputedStyle(el).gridTemplateRows || '').split(' ').map(fillNum).filter(function(v){ return v > 0; });
+  el.style.flex = '0 0 auto';
+  el.style.height = target.toFixed(1) + 'px';
+  if(rows.length) el.style.gridTemplateRows = rows.map(function(v){ return v.toFixed(2) + 'fr'; }).join(' ');
+  return add;
+}
+function fillGrowFont(el, amount, maxRatio){
+  if(!el || amount <= 0.5) return 0;
+  var size0 = fillNum(el.dataset.fillSize0) || fillNum(getComputedStyle(el).fontSize);
+  var h0 = fillHeight(el);
+  if(!size0 || !h0) return 0;
+  if(!el.dataset.fillSize0) el.dataset.fillSize0 = size0.toFixed(2);
+  var maxSize = size0 * (1 + (maxRatio == null ? 0.2 : maxRatio));
+  var size = fillNum(getComputedStyle(el).fontSize), grew = 0;
+  while(grew < amount && size < maxSize - 0.01){
+    size = Math.min(maxSize, size + 0.2);
+    el.style.fontSize = size.toFixed(2) + 'px';
+    grew = fillHeight(el) - h0;
+  }
+  return Math.max(0, grew);
+}
+function fillKids(container){
+  return Array.prototype.slice.call(container.children).filter(function(el){
+    var cs = getComputedStyle(el);
+    if(cs.display === 'none' || cs.position === 'absolute') return false;
+    var r = el.getBoundingClientRect();
+    return r.height > 0 || r.width > 0;
+  });
+}
+function fillTail(container, kids){
+  if(!kids.length) return 0;
+  var cs = getComputedStyle(container);
+  var box = container.getBoundingClientRect();
+  var bottom = box.bottom - fillNum(cs.paddingBottom) - fillNum(cs.borderBottomWidth);
+  return Math.max(0, bottom - kids[kids.length - 1].getBoundingClientRect().bottom);
+}
+function fillGapScore(container){
+  var kids = fillKids(container);
+  if(kids.length < 2) return 0;
+  var score = 0;
+  for(var i = 1; i < kids.length; i++){
+    var gap = kids[i].getBoundingClientRect().top - kids[i-1].getBoundingClientRect().bottom;
+    if(gap > 24) score += gap;
+  }
+  var tail = fillTail(container, kids);
+  if(tail > 24) score += tail;
+  return score;
+}
+function fillAir(container, amount){
+  if(!container || amount <= 0.5) return 0;
+  var kids = fillKids(container);
+  if(kids.length < 2) return 0;
+  var cells = [], i;
+  for(i = 0; i < kids.length; i++){
+    cells.push({
+      el:kids[i],
+      pinned:kids[i].matches(FILL_AUTO_MARGIN_SEL),
+      mt0:fillNum(getComputedStyle(kids[i]).marginTop),
+      added:0
+    });
+  }
+  void container.offsetHeight;
+  for(i = 1; i < cells.length; i++){
+    cells[i].gap = Math.max(0, kids[i].getBoundingClientRect().top - kids[i-1].getBoundingClientRect().bottom);
+  }
+  // the visible gap above a bottom anchor can only be filled from the gaps
+  // above it, so its weight travels up to the nearest free gap
+  var carry = 0;
+  for(i = cells.length - 1; i >= 1; i--){
+    if(cells[i].pinned){ carry += cells[i].gap; }
+    else { cells[i].weight = Math.max(1, cells[i].gap + 6) + carry; carry = 0; }
+  }
+  var left = amount, guard = 0;
+  while(left > 0.5 && guard++ < 60){
+    var open = [];
+    for(i = 1; i < cells.length; i++){
+      if(!cells[i].pinned && !cells[i].capped && cells[i].weight > 0) open.push(cells[i]);
+    }
+    if(!open.length) break;
+    var totalW = open.reduce(function(a, c){ return a + c.weight; }, 0);
+    var progressed = false;
+    open.forEach(function(c){
+      var w = Math.max(1, c.gap + c.added + 6);
+      var share = left * w / totalW;
+      var add = Math.min(share, 160 - c.added);
+      if(add > 0.5){
+        c.added += add;
+        c.el.style.marginTop = (c.mt0 + c.added).toFixed(1) + 'px';
+        progressed = true;
+      }
+      if(c.added >= 159.5) c.capped = true;
+    });
+    if(!progressed) break;
+    left = amount - cells.reduce(function(a, c){ return a + c.added; }, 0);
+  }
+  // an anchored block can also grow upward to absorb the air above it,
+  // spreading its own rows instead of leaving one big gap
+  for(i = cells.length - 1; i >= 1; i--){
+    if(!cells[i].pinned) continue;
+    var pEl = cells[i].el;
+    var pPrev = kids[i-1].getBoundingClientRect();
+    var pCur = pEl.getBoundingClientRect();
+    var autoGap = pCur.top - pPrev.bottom;
+    if(autoGap < 50 || pEl.children.length < 2 || !pEl.matches('.mast-staff,.credits,.fn-foot,.mast-stats')) continue;
+    var h0 = fillNum(pEl.dataset.absorbH0) || pCur.height;
+    if(!pEl.dataset.absorbH0) pEl.dataset.absorbH0 = pCur.height.toFixed(1);
+    var grow = Math.min(autoGap - 26, Math.max(0, h0 * 2.4 - pCur.height), 260);
+    if(grow < 4) continue;
+    var pcs = getComputedStyle(pEl);
+    if(pcs.display === 'grid'){ pEl.style.alignContent = 'stretch'; pEl.style.gridTemplateRows = 'repeat(' + Math.max(1, Math.ceil(pEl.children.length / 2)) + ', 1fr)'; }
+    else if(pcs.display === 'flex'){ pEl.style.justifyContent = 'space-between'; }
+    else { pEl.style.display = 'flex'; pEl.style.flexDirection = 'column'; pEl.style.justifyContent = 'space-between'; }
+    pEl.style.height = (pCur.height + grow).toFixed(1) + 'px';
+    if(pEl.matches('.mast-stats')){
+      Array.prototype.forEach.call(pEl.children, function(cell){
+        cell.style.display = 'flex'; cell.style.flexDirection = 'column'; cell.style.justifyContent = 'center';
+      });
+    }
+  }
+  return amount - left;
+}
+function fillSpreadAir(page, inner, amount){
+  if(amount <= 1) return 0;
+  var left = amount;
+  for(var round = 0; round < 6 && left > 1; round++){
+    var ranked = [];
+    var pool = [inner].concat(Array.prototype.slice.call(inner.querySelectorAll('div, p, ol, ul, section, h2, h3, h4')));
+    pool.forEach(function(el){
+      if(el.closest('.folio,.page-rail,.figure,.mp-fig,.viz,.sk-grid,.math-qr,.sk-qr')) return;
+      var score = fillGapScore(el);
+      if(score >= 30) ranked.push({el:el, score:score});
+    });
+    if(!ranked.length) break;
+    ranked.sort(function(a, b){ return b.score - a.score; });
+    ranked = ranked.slice(0, 3);
+    var total = ranked.reduce(function(a, r){ return a + r.score; }, 0);
+    var spentRound = 0;
+    ranked.forEach(function(r){
+      var budget = left * 0.5 * r.score / total;
+      if(budget > 1) spentRound += fillAir(r.el, budget);
+    });
+    if(spentRound < 1) break;
+    left -= spentRound;
+  }
+  return amount - left;
+}
+function fillNatural(page){
+  var probe = page.cloneNode(true);
+  probe.style.height = 'auto';
+  probe.style.position = 'relative';
+  var host = document.createElement('div');
+  host.className = 'book';
+  host.style.cssText = 'position:absolute;left:-50000px;top:0;width:540px;height:auto;visibility:hidden;pointer-events:none;transform:none';
+  host.appendChild(probe);
+  document.body.appendChild(host);
+  var inner = probe.querySelector('.page-inner');
+  if(inner){ inner.style.position = 'static'; inner.style.inset = 'auto'; inner.style.height = 'auto'; }
+  var h = inner ? inner.getBoundingClientRect().height : 0;
+  host.remove();
+  return h;
+}
+function fitMathPageExtra(page){
+  if(!page || !page.classList || !page.classList.contains('page--math')) return;
+  if(page.scrollHeight <= page.clientHeight + 1) return;
+  var grid = page.querySelector('.mp-grid, .mp-list');
+  var z = 1, guard = 0;
+  while(grid && page.scrollHeight > page.clientHeight + 1 && z > 0.8 && guard++ < 12){
+    z = Math.round((z - 0.02) * 100) / 100;
+    grid.style.zoom = String(z);
+  }
+  if(page.scrollHeight > page.clientHeight + 1){
+    var pull = page.querySelector('.math-pull');
+    if(pull) pull.remove();
+  }
+}
+function fitIssueFill(page){
+  if(!page || !page.classList) return;
+  if(page.classList.contains('page--cover') || page.classList.contains('page--opener') || page.classList.contains('page--backcover')) return;
+  if(page.classList.contains('page--news') || page.classList.contains('page--math')) return;
+  var inner = page.querySelector('.page-inner');
+  if(!inner) return;
+  // only pages that actually show a dead band somewhere get the treatment
+  var gapScore = 0;
+  var containers = [inner].concat(Array.prototype.slice.call(inner.querySelectorAll('div, p, ol, ul, section')));
+  containers.forEach(function(el){
+    if(el.closest('.folio,.page-rail,.figure,.mp-fig,.viz,.sk-grid,.math-qr,.sk-qr')) return;
+    gapScore = Math.max(gapScore, fillGapScore(el));
+  });
+  if(gapScore < 30) return;
+  var extra = 720 - fillNatural(page);
+  if(extra < 8) return;
+  // measurements must be in layout px, not the flipbook's display scale
+  var bookHost = page.closest('.book');
+  var prevTransform = bookHost ? bookHost.style.transform : '';
+  var prevTransition = bookHost ? bookHost.style.transition : '';
+  if(bookHost){ bookHost.style.transition = 'none'; bookHost.style.transform = 'none'; void bookHost.offsetWidth; }
+  try {
+    for(var round = 0; round < 3 && extra > 8; round++){
+      var grown = fillIssueGrow(page, inner, extra);
+      extra -= grown;
+      var aired = fillSpreadAir(page, inner, extra);
+      extra -= aired;
+      if(grown + aired < 1) break;
+    }
+  } finally {
+    if(bookHost){ bookHost.style.transform = prevTransform; bookHost.style.transition = prevTransition; }
+  }
+}
+function fillIssueGrow(page, inner, extra){
+  var q = function(sel){ return inner.querySelector(sel); };
+  var used = 0;
+  var take = function(n){ used += n; return n; };
+  var each = function(sel, fn){
+    var els = inner.querySelectorAll(sel);
+    if(!els.length) return;
+    var share = (extra - used) / els.length;
+    Array.prototype.forEach.call(els, function(el){ take(fn(el, share)); });
+  };
+  // 1) the page's own photograph / grid
+  var pe = q('.pe-grid');
+  if(pe) take(fillGrowGrid(pe, extra * 0.9, extra));
+  each('.letter-img, .feature-img, .color-img, .closing-img, .mast-img', function(el, share){
+    return fillGrow(el, share * 0.7, 420, 2.6);
+  });
+  each('.toc-foot .toc-img', function(el, share){
+    return fillGrow(el, share * 0.6, 220, 2);
+  });
+  // 2) the page's main type block
+  [['.letter-body',0.34],['.feature-body',0.3],['.color-body',0.3],['.mast-copy',0.4],['.closing p',0.34],['.sk-dek',0.3],['.sk-note p',0.3],['.sk-online p',0.3],['.sk-body p',0.3],['.tips li',0.3],['.credits .credit span',0.3],['.credits .credit b',0.3]].forEach(function(pair){
+    each(pair[0], function(el, share){ return fillGrowFont(el, share * 0.3, pair[1]); });
+  });
+  // 3) display details
+  [['.mast-big',1.2],['.mast-note',0.6],['.closing-mark',1.0],['.closing-title',0.6],['.fn-hero',0.5],['.sk-pull',1.4],['.letter-pull',1.2],['.color-title',0.5],['.colophon-hero',0.5],['.colophon-mark',0.5],['.cab2-quote-line',0.5],['.pe-quote',0.5],['.math-pull',0.8],['.mast-quote',1.0]].forEach(function(pair){
+    each(pair[0], function(el, share){ return fillGrowFont(el, share * 0.35, pair[1]); });
+  });
+  // 4) the sudoku board can grow into the page width
+  var sk = q('.sk-grid');
+  if(sk){
+    var w0 = sk.getBoundingClientRect().width;
+    var maxW = Math.min(430, inner.clientWidth - 40);
+    var target = Math.min(maxW, w0 + (extra - used) * 0.55);
+    if(target > w0 + 1){
+      sk.style.maxWidth = target.toFixed(1) + 'px';
+      var k = target / w0;
+      Array.prototype.forEach.call(sk.querySelectorAll('.sk-cell'), function(c){
+        c.style.fontSize = (fillNum(getComputedStyle(c).fontSize) * k).toFixed(1) + 'px';
+      });
+      take(sk.getBoundingClientRect().height - w0);
+    }
+  }
+  each('.sk-key i', function(bar, share){ return fillGrow(bar, share * 0.02, 24, 2); });
+  each('.sk-stats', function(el, share){ return fillGrow(el, share * 0.4, 220, 1.6); });
+  each('.sk-note, .sk-online', function(el, share){ return fillGrow(el, share * 0.3, 200, 1.4); });
+  var pal = q('.letter-palette');
+  if(pal) take(fillGrow(pal, (extra - used) * 0.5, 48));
+  return used;
+}
+
 function fitIssuePages(M){
   if(!M || !M.pages || !M.pages.length || !document.body) return;
   const host = document.createElement('div');
@@ -15651,7 +15941,9 @@ function fitIssuePages(M){
   wraps.forEach(function(wrap){
     Array.prototype.forEach.call(wrap.querySelectorAll('.fact--expanded'), fitFactCard);
     fitMathPage(wrap.firstElementChild);
+    fitMathPageExtra(wrap.firstElementChild);
     fitNewsPage(wrap.firstElementChild);
+    fitIssueFill(wrap.firstElementChild);
   });
   M.pages = wraps.map(function(wrap){ return wrap.firstElementChild.outerHTML; });
   host.remove();
