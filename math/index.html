@@ -1516,6 +1516,16 @@ return o;
 function hideLeakedModel(o) {
 var v = o.visual;
 if (!v || !v.k) return;
+if (v.k === 'numline') {
+try {
+var ansNL = answerStrings(o), hid = [];
+(v.marks || []).forEach(function (m) {
+if (!m || m.x == null || !isFinite(+m.x)) return;
+if (textHasAnswer(nfmt(+m.x), ansNL) && hid.indexOf(+m.x) < 0) hid.push(+m.x);
+});
+if (hid.length) { v.opts = v.opts || {}; v.opts.hideTicks = (v.opts.hideTicks || []).concat(hid); }
+} catch (e) { }
+}
 var leaks;
 try { leaks = visualLeaks(v, o); } catch (e) { return; }
 if (!leaks) return;
@@ -35866,7 +35876,7 @@ var ans = mixedStr(r.n, r.d);
 var wrongs = [f.n + '/' + (f.d * k), (f.n + k) + '/' + f.d, f.n + '/' + f.d];
 wrongs = wrongs.filter(function (w) { return w !== ans; });
 return choose(rng, 'The model shows ' + k + ' groups of ' + f.n + '/' + f.d + '. Which is the product?', ans, wrongs, {
-visual: V.frac({ n: f.n, d: f.d }),
+visual: V.frac(R.range(k).map(function () { return { n: f.n, d: f.d }; })),
 steps: ['Each group is ' + f.n + '/' + f.d + '.', 'There are ' + k + ' groups, so ' + (f.n * k) + '/' + f.d + ' = ' + ans + '.'],
 teach: 'A model of equal fraction groups shows multiplication: count the total shaded parts.',
 b: 0.2
@@ -36110,7 +36120,7 @@ var val = t / 10;
 
 return I_NUM('The point on the number line sits at ' + t + '/10. What decimal does it show?', val, {
 answerText: val.toFixed(1),
-visual: V.numline(0, 1, [{ x: val }], {}),
+visual: V.numline(0, 1, [{ x: val }], { parts: 10 }),
 explain: ['The line is split into 10 equal parts.',
 t + '/10 means ' + t + ' of those parts, and one part is 0.1, so the point is at ' + val.toFixed(1) + '.'],
 teach: 'A decimal on a number line is counted in tenths.',
@@ -36145,7 +36155,7 @@ if (!numberLine) return null;
 var n = BC.int(rng, 1, 9);
 var v = n / 10;
 return I_NUM('A number line from 0 to 1 is split into 10 equal parts. What decimal is at the ' + n + 'th mark?', +v.toFixed(1), {
-visual: V.numline(0, 1, [{ x: v, label: '?' }], {}),
+visual: V.numline(0, 1, [{ x: v, label: '?' }], { parts: 10 }),
 explain: ['Each mark is one tenth.', 'The ' + n + 'th mark is ' + n + '/10 = 0.' + n + '.'],
 teach: 'Number lines show decimals as distances: each tenth moves one mark to the right.',
 b: 0
@@ -36355,7 +36365,7 @@ var placeName = pickIdx === 0 ? 'ones' : (chars.length - 1 - pickIdx === 1 ? 'te
 var val = placeName === 'ones' ? digit : (placeName === 'tenths' ? digit / 10 : digit / 100);
 var wrongs = [digit, digit * 10, digit / 10].filter(function (w) { return w !== val; });
 return choose(rng, 'What is the value of the digit ' + digit + ' in ' + s + '?', dec(h(val)), wrongs.map(function (w) { return dec(h(w)); }), {
-visual: V.numline(0, 1, [{ x: val, label: s }], {}),
+visual: V.numline(0, Math.max(1, Math.ceil(c / 100)), [{ x: c / 100, label: s }], {}),
 steps: [s + ' has ' + placeName + ' in that position.', digit + ' ' + placeName + ' = ' + dec(h(val)) + '.'],
 teach: 'The value of a digit is the digit times its place: tenths are 0.1, hundredths are 0.01.',
 b: 0.2
@@ -36371,7 +36381,7 @@ if (!digit) return null;
 var ans = chars.length - 1 - pickIdx === 1 ? 'tenths' : 'hundredths';
 return choose(rng, 'In ' + s + ', which place does the digit ' + digit + ' sit in?', ans,
 ans === 'tenths' ? ['hundredths', 'ones'] : ['tenths', 'ones'], {
-visual: V.numline(0, 1, [{ x: c / 100, label: s }], {}),
+visual: V.numline(0, Math.max(1, Math.ceil(c / 100)), [{ x: c / 100, label: s }], {}),
 steps: ['The first place after the point is tenths.', 'The second place is hundredths.'],
 teach: 'Places after the decimal point are tenths, then hundredths.',
 b: 0
@@ -36419,7 +36429,7 @@ var t = BC.int(rng, 1, 9);
 var val = t / 10;
 return ask(rng, 'A number line from 0 to 1 is divided into 10 equal parts. What decimal is at mark ' + t + '?', val, {
 answerText: val.toFixed(1),
-visual: V.numline(0, 1, [{ x: val, label: '?' }], {}),
+visual: V.numline(0, 1, [{ x: val, label: '?' }], { parts: 10 }),
 explain: ['Each part is 0.1.', 'Mark ' + t + ' is ' + t + ' parts = ' + val.toFixed(1) + '.'],
 teach: 'Each mark past 0 on a tenths line adds 0.1.',
 b: -0.2
@@ -36440,7 +36450,7 @@ if (alt !== ans && others.indexOf(alt) < 0) others.push(alt);
 }
 if (others.length < 2) return null;
 return choose(rng, 'In ' + s + ', which digit is in the ' + (wantTenths ? 'tenths' : 'hundredths') + ' place?', ans, others, {
-visual: V.numline(0, 1, [{ x: c / 100, label: s }], {}),
+visual: V.numline(0, Math.max(1, Math.ceil(c / 100)), [{ x: c / 100, label: s }], {}),
 steps: ['The first place after the point is tenths, the second is hundredths.',
 s + ' has ' + parts.charAt(0) + ' tenths and ' + parts.charAt(1) + ' hundredths.'],
 teach: 'Count places from the decimal point: tenths first, hundredths second.',
@@ -36864,9 +36874,10 @@ b: 0.6
 function () {                       
 if (!numberLine) return null;
 var t2 = BC.int(rng, 1, 9);
-return ask(rng, 'A number line from 0 to 1 is split into 10 equal parts. Which decimal is at the ' + t2 + 'th mark?', t2 / 10, {
+var ord = t2 === 1 ? '1st' : t2 === 2 ? '2nd' : t2 === 3 ? '3rd' : t2 + 'th';
+return ask(rng, 'A number line from 0 to 1 is split into 10 equal parts. Which decimal is at the ' + ord + ' mark?', t2 / 10, {
 answerText: (t2 / 10).toFixed(1),
-visual: V.numline(0, 1, [{ x: t2 / 10, label: '?' }], {}),
+visual: V.numline(0, 1, [{ x: t2 / 10, label: '?' }], { parts: 10 }),
 explain: ['Each mark is 0.1.', 'Mark ' + t2 + ' is ' + t2 + ' tenths, so its value is ' + (t2 / 10).toFixed(1) + '.'],
 teach: 'Each tenth is one mark to the right on a tenths line.',
 b: -0.2
@@ -39939,7 +39950,7 @@ b: 0.4
 var q = draw();
 var cm = BC.colMul(q.a, q.b);
 return ask(rng, 'Multiply ' + UP.comma(q.a) + ' × ' + UP.comma(q.b) + '.', cm.ans, {
-visual: areaModel ? V.area(10, 10, { label: q.a + ' × ' + q.b }) : undefined,
+visual: areaModel ? (q.kind === 'teen' ? V.area(q.a, q.b, { label: q.a + ' × ' + q.b, split: 10 }) : V.area(10, 10, { label: q.a + ' × ' + q.b })) : undefined,
 explain: cm.steps.concat(['The partial products total ' + UP.comma(cm.ans) + ', which is the product.']),
 teach: 'Multiply each part of the larger number, then add the partial products.',
 b: q.kind === 'pattern' ? 0 : 0.4
@@ -39950,7 +39961,7 @@ var q = draw();
 var cm = BC.colMul(q.a, q.b);
 var wrongs = [cm.ans + q.b, cm.ans - q.a, cm.ans + 10 * q.a];
 return choose(rng, 'Which is ' + UP.comma(q.a) + ' × ' + UP.comma(q.b) + '?', cm.ans, wrongs, {
-visual: areaModel ? V.area(10, 10, { label: q.a + ' × ' + q.b }) : undefined,
+visual: areaModel ? (q.kind === 'teen' ? V.area(q.a, q.b, { label: q.a + ' × ' + q.b, split: 10 }) : V.area(10, 10, { label: q.a + ' × ' + q.b })) : undefined,
 steps: cm.steps.slice(-2),
 teach: 'Estimate first: the answer should be close to the rounded product.',
 b: 0.3
@@ -40067,7 +40078,7 @@ var bt = Math.floor(b / 10) * 10, bo = b % 10;
 var ans = a + ' × ' + bt + ' + ' + a + ' × ' + bo;
 return choose(rng, 'The grid shows ' + a + ' × ' + b + ' as two parts. Which matches the grid?',
 ans, [a + ' × ' + bt + ' + ' + bo, a + ' × ' + bo + ' + ' + a, a + ' + ' + bt + ' × ' + bo], {
-visual: V.area(10, 10, { label: a + ' × ' + b }),
+visual: V.area(a, b, { label: a + ' × ' + b, split: bt }),
 steps: ['The grid splits ' + b + ' into ' + bt + ' and ' + bo + '.', 'Each part is multiplied by ' + a + ': ' + ans + '.'],
 teach: 'A multiplication grid splits the teen factor into a ten and ones so each cell is a small fact.',
 b: 0.4
@@ -40315,7 +40326,7 @@ var q = draw(false);
 if (q.a % q.b !== 0) return null;
 var cd = BC.colDiv(q.a, q.b);
 var ans = q.b + ' × ' + cd.ans + ' = ' + q.a;
-var wrongs = [q.b + ' + ' + cd.ans + ' = ' + (q.b + cd.ans), q.a + ' ÷ ' + cd.ans + ' = ' + q.b, q.b + ' × ' + (cd.ans + 1) + ' = ' + q.b * (cd.ans + 1)];
+var wrongs = [q.b + ' + ' + cd.ans + ' = ' + (q.b + cd.ans), q.a + ' ÷ ' + q.b + ' = ' + (cd.ans + 1), q.b + ' × ' + (cd.ans + 1) + ' = ' + q.b * (cd.ans + 1)];
 return choose(rng, (arrays ? 'The array shows ' : 'The area model shows ') + q.a + ' in ' + q.b + ' equal rows. Which fact matches it?', ans, wrongs, {
 visual: repVisual(q.a, q.b, cd.ans),
 steps: ['Total ' + q.a + ' in ' + q.b + ' equal rows.', 'Each row holds ' + cd.ans + ', so the missing factor is ' + cd.ans + '.'],
@@ -43744,6 +43755,7 @@ var claim = R.chance(rng, 0.5) ? below : below + BC.pick(rng, [1, 2, -1]);
 if (claim < 0) claim = below + 2;
 var truth = claim === below;
 return I_BOOL('Are exactly ' + claim + ' of the values less than ' + cut + '?', truth, {
+visual: stemLeaf(d.vals, 'Class test scores'),
 explain: ['Count the leaves for values below ' + cut + ': ' + below + '.',
 'The statement says ' + claim + '.'],
 teach: 'Check a count on a stem-and-leaf plot by counting the leaves yourself.',
@@ -44287,7 +44299,7 @@ spec: { k: 'n', v: r.area, unit: 'square ' + u },
 steps: ['The rectangle is ' + r.w + ' ' + u + ' by ' + r.h + ' ' + u + '.',
 'Area = length × width: ' + r.w + ' × ' + r.h + ' = ' + r.area + '.'],
 wrongs: UP.slips(r.area, [r.perimeter, r.w + r.h, r.area + r.w]),
-visual: V.area(r.h, r.w),
+visual: V.area(r.h, r.w, { noTotal: true }),
 teach: 'Area counts the square units covering the figure; multiplying the sides counts them.',
 qs: ['Find the area of a rectangle ' + r.w + ' ' + u + ' by ' + r.h + ' ' + u + '.',
 'What is the area of the rectangle?'],
@@ -44306,7 +44318,7 @@ spec: { k: 'n', v: r.h, unit: u },
 steps: ['Area = length × width, and ' + r.area + ' ' + u + '² are covered.',
 'One side is ' + r.w + ' ' + u + ', so the other is ' + r.area + ' ÷ ' + r.w + ' = ' + r.h + '.'],
 wrongs: UP.slips(r.h, [r.area - r.w, r.w, r.h + r.w]),
-visual: V.area(r.h, r.w),
+visual: V.area(r.h, r.w, { noTotal: true }),
 teach: 'A missing side is the area divided by the side you know: division undoes the multiplication.',
 qs: ['A rectangle covers ' + r.area + ' ' + u + '² and one side is ' + r.w + ' ' + u + '. How long is the other side?',
 'Find the missing side length.'],
@@ -44511,7 +44523,7 @@ spec: { k: 'n', v: r.area, unit: 'square ' + u },
 steps: [who + ' measured ' + thing + ': ' + r.w + ' ' + u + ' by ' + r.h + ' ' + u + '.',
 'Area = ' + r.w + ' × ' + r.h + ' = ' + r.area + '.'],
 wrongs: UP.slips(r.area, [r.perimeter, r.w + r.h]),
-visual: V.area(r.h, r.w),
+visual: V.area(r.h, r.w, { noTotal: true }),
 teach: 'A story about covering a surface is an area problem: multiply the two sides.',
 qs: [who + ' wants to cover a ' + thing + ' that measures ' + r.w + ' ' + u + ' by ' + r.h + ' ' + u + '. How many square ' + u + ' is that?'],
 mcQ: 'What is the area?',
@@ -44559,7 +44571,7 @@ spec: { k: 'n', v: r.perimeter, unit: u },
 steps: ['A rectangle has two sides of ' + r.w + ' and two of ' + r.h + '.',
 'Perimeter = 2 × (' + r.w + ' + ' + r.h + ') = ' + r.perimeter + '.'],
 wrongs: UP.slips(r.perimeter, [r.w + r.h, r.w * r.h, r.perimeter + r.w]),
-visual: V.area(r.h, r.w),
+visual: V.area(r.h, r.w, { noTotal: true }),
 teach: 'The formula 2 × (length + width) counts each pair of sides once.',
 qs: ['Find the perimeter of a rectangle ' + r.w + ' ' + u + ' by ' + r.h + ' ' + u + '.',
 'What is the perimeter of the rectangle?'],
@@ -45139,7 +45151,7 @@ var wrongs = ['parallel', 'perpendicular', 'intersecting'].filter(function (k) {
 return UP.mc(rng, lead(rng, ['Which word describes ' + pick[0] + '?',
 pick[0] + ': which fits?', 'Choose the word for ' + pick[0] + '.']), pick[1], wrongs, {
 steps: ['Picture the two lines in ' + pick[0] + '.', 'They are ' + pick[1] + '.'],
-visual: V.table(['Example', 'Word'], [[pick[0], pick[1]]]),
+visual: V.table(['Example', 'Word'], [[pick[0], '?']]),
 teach: 'Geometry words describe real edges: look for equal distance or a square corner.',
 b: 0.2
 });
@@ -51991,7 +52003,7 @@ teach: 'A point on the graph gives one row of the values.', b: 0
 function () {
 var rr = rule(), pts = [], i;
 for (i = 0; i <= 4; i++) pts.push({ x: i, y: rr.m * i + rr.b });
-return choose(rng, 'Which row belongs with this graph?', 'x = 3, y = ' + rr.m * 3 + rr.b,
+return choose(rng, 'Which row belongs with this graph?', 'x = 3, y = ' + (rr.m * 3 + rr.b),
 ['x = 3, y = ' + (rr.m * 3 + rr.b + 2), 'x = 2, y = ' + (rr.m * 2 + rr.b + 1), 'x = 4, y = ' + (rr.m * 4 - 1)], {
 visual: V.coord({ pts: pts }),
 steps: ['Read the plotted point at x = 3.', 'Its y must be exactly the graph’s height there.'],
@@ -53198,7 +53210,7 @@ if (mix) { n1 += d1 * BC.int(rng, 1, 3); n2 += d2 * BC.int(rng, 1, 2); }
 var m = BC.fracMul(n1, d1, n2, d2);
 var r = m.r;
 return I_FRAC('A rectangle is ' + mixedStr(n1, d1) + ' m by ' + mixedStr(n2, d2) + ' m. What is its area?', r.n, r.d, {
-visual: V.area(4, 3, { label: '' }),
+visual: (function () { var rows = mix ? n1 : d1, cols = mix ? n2 : d2, g = [], rr, cc; for (rr = 0; rr < rows; rr++) { var row = []; for (cc = 0; cc < cols; cc++) row.push(rr < n1 && cc < n2 ? '■' : '·'); g.push(row); } return V.grid({ rows: rows, cols: cols, cells: g, label: 'each row is 1/' + d1 + ', each column is 1/' + d2 }); })(),
 explain: ['Area = length × width: ' + mixedStr(n1, d1) + ' × ' + mixedStr(n2, d2) + '.',
 'As improper fractions: ' + (n1) + '/' + (d1) + ' × ' + (n2) + '/' + (d2) + ' = ' + (n1 * n2) + '/' + (d1 * d2) + '.',
 'In lowest terms: <b>' + mixedStr(r.n, r.d) + '</b> m².'],
@@ -76260,7 +76272,7 @@ function () {
 if (!order) return null;
 var dd = twoDecimals();
 if (!dd) return null;
-var claim = R.chance(rng, 0.5) ? dd[0] > dd[1] : dd[0] < dd[1];
+var claim = dd[0] > dd[1];
 return judge(rng, 'Is it true or false that ' + dd[0] + ' is greater than ' + dd[1] + '?', claim, {
 steps: ['Line the places up: ' + dd[0] + ' and ' + dd[1] + '.', 'The first differing place decides the comparison.'],
 teach: 'A longer decimal is not automatically bigger — compare places.', b: 0.2
@@ -85807,7 +85819,7 @@ var sh = R.shuffle(rng, opts);
 return I_choice(prompt, sh, sh.indexOf(String(answer)), o);
 }
 function gcd4(a, b) { return b ? gcd4(b, a % b) : a; }
-function strip(d) { return V.area(1, d, { label: 'a strip split into ' + d + ' equal parts' }); }
+function strip(d, shaded, crossed) { return V.area(1, d, { label: 'a strip split into ' + d + ' equal parts', shade: shaded || 0, cross: crossed || 0 }); }
 
 function addFracAreaGen() {
 return function (rng, lvl) {
@@ -85886,7 +85898,7 @@ var diff = n1 - n2;
 var k = R.int(rng, 0, 6);
 if (k === 0) {
 return I_frac('The area model has ' + n1 + '/' + d + ' shaded, then ' + n2 + '/' + d + ' is crossed out. What fraction is left?', diff, d, {
-visual: strip(d), b: t,
+visual: strip(d, n1, n2), b: t,
 explain: ['Start with ' + n1 + ' parts shaded.', 'Cross out ' + n2 + ' parts of the same size.',
 n1 + ' − ' + n2 + ' = ' + diff + ' parts of size 1/' + d + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + diff + '/' + d + '</b>.'],
 teach: 'With equal parts, subtract the numerators and keep the denominator.' });
@@ -86893,9 +86905,9 @@ teach: 'quarts → pints: × 2.' });
 }
 if (k === 1) {
 var pt = R.int(rng, 2, 9) * 2;
-return I_num('How many gallons of capacity are in ' + pt * 4 + ' pints?', pt * 4 / 16, { unit: 'gal', b: t + 0.1,
-explain: ['1 gallon = 16 pints.', (pt * 4) + ' ÷ 16 = ' + (pt * 4 / 16) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (pt * 4 / 16) + '</b>.'],
-teach: 'pints → gallons: ÷ 16.' });
+return I_num('How many gallons of capacity are in ' + pt * 4 + ' pints?', pt * 4 / 8, { unit: 'gal', b: t + 0.1,
+explain: ['1 gallon = 8 pints.', (pt * 4) + ' ÷ 8 = ' + (pt * 4 / 8) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (pt * 4 / 8) + '</b>.'],
+teach: 'pints → gallons: ÷ 8.' });
 }
 if (k === 2) {
 var q3 = R.int(rng, 1, 6), c3 = q3 * 4 + R.pick(rng, [-4, -3, 3, 4]) ;
@@ -99517,7 +99529,7 @@ if (!/percent|decimal|fraction/.test(ttl)) return null;
 var n = pick(rng, [10, 20, 25, 50]);
 return ask(rng, sk, 'A percent is a rate out of 100. If ' + n + '% of a class is absent, how many would be absent from a class of 400?', n * 4,
 [n * 40, n + 4, n * 4], { lim: 90,
-visual: V.table(['class size', 'absent at ' + n + '%'], [['100', n], ['400', n * 4]]),
+visual: V.table(['class size', 'absent at ' + n + '%'], [['100', n], ['400', '?']]),
 teach: 'A percent is a rate out of 100, so a class four times as large has four times as many absent.',
 explain: explainOk([n + '% means ' + n + ' out of every 100.', 'A class of 400 is four groups of 100, so ' + n + ' × 4 = ' + (n * 4) + '.', '<b>' + (n * 4) + ' students</b> would be absent.'], n * 4) });
 },
@@ -104723,7 +104735,7 @@ explain: explainOk(['Look for the row whose second entry is 0.', 'Solving 0 = ' 
 if (which === 4 && kind === 'quad') {
 var q4 = pick(rng, [-2, -1, 3, 4]);
 return ask(rng, sk, 'The table gives values of ' + rule + '. What is the value of f(' + q4 + ')?', f(q4),
-[f(q4 + 1), f(q4) + 2, q4 * q4], { lim: 900, visual: fig, teach: 'Each row of the table must satisfy the rule; substitute the x-value and compute.',
+[f(q4 + 1), f(q4) + 2, q4 * q4], { lim: 900, visual: V.table(head, rows.map(function (rw) { return rw[0] === q4 ? [rw[0], '?'] : rw; })), teach: 'Each row of the table must satisfy the rule; substitute the x-value and compute.',
 explain: explainOk(['Substitute x = ' + q4 + ' into ' + rule + '.', 'The table shows the same value in the row x = ' + q4 + '.', 'Evaluating the rule at x = ' + q4 + ' gives f(' + q4 + ') = <b>' + f(q4) + '</b>.'], f(q4)) });
 }
 if (which === 5 && kind === 'exp') {
@@ -105304,6 +105316,30 @@ var labels = keys.map(function (x) { return String(x); });
 var freq = keys.map(function (x) { return counts[x]; });
 return V.lineplot(labels, freq, { label: 'each \u00D7 is one value in the set' });
 }
+function fractionDotPlot(text) {
+var t = String(text || '').replace(/\u2212|\u2013/g, '-');
+var m = /(?:measurements?|values?|data set|lengths?)\s*(?:are|were|:)\s*([^.?!]+)/i.exec(t);
+if (!m || !/\d+\s*\/\s*\d+/.test(m[1])) return null;
+var toks = m[1].match(/\d+\s*\/\s*\d+|\d+/g);
+if (!toks || toks.length < 4 || toks.length > 30) return null;
+var fgcd = function (a, b) { while (b) { var q = a % b; a = b; b = q; } return a || 1; };
+var vals = [], lcd = 1, i;
+for (i = 0; i < toks.length; i++) {
+var q = toks[i].split('/'), nn = +q[0], dd = q[1] ? +q[1] : 1;
+if (!isFinite(nn) || !isFinite(dd) || dd < 1 || dd > 100 || nn > dd) return null;
+vals.push([nn, dd]);
+lcd = lcd * dd / fgcd(lcd, dd);
+}
+if (lcd > 24) return null;
+var counts = {}, kk;
+for (i = 0; i < vals.length; i++) { kk = Math.round(vals[i][0] * lcd / vals[i][1]); counts[kk] = (counts[kk] || 0) + 1; }
+var keys = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; });
+if (keys.length < 3) return null;
+if (keys[keys.length - 1] <= lcd) { var full = []; for (i = 0; i <= lcd; i++) full.push(i); keys = full; }
+var labels = keys.map(function (x) { if (x === 0) return '0'; if (x === lcd) return '1'; var g = fgcd(x, lcd); return (x / g) + '/' + (lcd / g); });
+var freq = keys.map(function (x) { return counts[x] || 0; });
+return V.lineplot(labels, freq, { label: 'each \u00D7 is one value in the set' });
+}
 function histogramFromData(nums) {
 var lo = Math.min.apply(null, nums), hi = Math.max.apply(null, nums);
 if (hi - lo < 3) return null;
@@ -105575,6 +105611,8 @@ var data0 = dataFromCard(text), bp = data0 ? boxPlotFromData(data0) : null;
 if (bp) { item.visual = bp; return item; }
 }
 if (/dot ?plots?|line ?plots?/i.test(t)) {
+var flp = fractionDotPlot(text);
+if (flp) { item.visual = flp; return item; }
 var data1 = dataFromCard(text), lp = data1 ? dotPlotFromData(data1) : null;
 if (lp) { item.visual = lp; return item; }
 }
@@ -169087,77 +169125,7 @@ var DATA = {
 }
 ],
 "g5-multiply_by_0_1_or_0_01": [
-{
-"p": "Calculate # ÷ # and then multiply the result by #.",
-"v": [
-[
-[
-"0.45",
-"0.005",
-"0.1"
-],
-"9",
-[
-"The division is 0.45 ÷ 0.005 = 450 ÷ 5 = 90.",
-"Multiplying by 0.1 gives 90 × 0.1 = 9.",
-"The final answer is 9."
-]
-]
-],
-"e": [
-"First, we handle the division: 0.45 ÷ 0.005 = 0.45/0.005 = 0.45/0.005 · 1000/1000 = 450/5 = 90. Next, we multiply the result by 0.1: 90 · 0.1 = 9. So the final answer is 9."
-],
-"t": "From the imported problem bank: Multiply by 0.1 or 0.01."
-},
-{
-"p": "Evaluate the expression (#^#)(#^#)(#^#)(#^#)(#^#).",
-"v": [
-[
-[
-"5",
-"0.4",
-"5",
-"0.1",
-"5",
-"0.5",
-"5",
-"0.3",
-"5",
-"0.7"
-],
-"25",
-[
-"All factors have the same base 5, so the product is 5^(0.4 + 0.1 + 0.5 + 0.3 + 0.7).",
-"The exponent sum is 0.4 + 0.1 + 0.5 + 0.3 + 0.7 = 2.0.",
-"Therefore the value is 5^2.0 = 25."
-]
-],
-[
-[
-"5",
-"0.4",
-"5",
-"0.6",
-"5",
-"0.2",
-"5",
-"0.3",
-"5",
-"0.5"
-],
-"25",
-[
-"All factors have the same base 5, so the product is 5^(0.4 + 0.6 + 0.2 + 0.3 + 0.5).",
-"The exponent sum is 0.4 + 0.6 + 0.2 + 0.3 + 0.5 = 2.0.",
-"Therefore the value is 5^2.0 = 25."
-]
-]
-],
-"e": [
-"We apply the properties of exponents: (5^0.4)(5^0.1)(5^0.5)(5^0.3)(5^0.7) = 5^(0.4 + 0.1 + 0.5 + 0.3 + 0.7) Calculating the sum of the exponents: 0.4 + 0.1 + 0.5 + 0.3 + 0.7 = 2.0 So the expression simplifies to: 5^2.0 = 5^2 = 25."
-],
-"t": "From the imported problem bank: Multiply by 0.1 or 0.01."
-}
+
 ],
 "g7-arithmetic_sequences": [
 {
@@ -172098,144 +172066,7 @@ var DATA = {
 }
 ],
 "g5-choose_numbers_with_a_particular_product": [
-{
-"p": "Find the product of # × #.",
-"v": [
-[
-[
-"3.6",
-"0.25"
-],
-"0.9",
-[
-"Since 0.25 = 1/4, converting the decimal multiplication into a fraction multiplication can simplify the calculation: 3.6 × 0.25 = 3.6 × 1/4",
-"Converting 3.6 to a fraction gives 3.6 = 36/10. So the multiplication becomes: 36/10 × 1/4 = 36/40 = 9/10",
-"Converting 9/10 back to decimal form gives: 9/10 = 0.9",
-"The final answer is: 0.9"
-]
-]
-],
-"e": [
-"Since 0.25 = 1/4, converting the decimal multiplication into a fraction multiplication can simplify the calculation: 3.6 × 0.25 = 3.6 × 1/4",
-"Converting 3.6 to a fraction gives 3.6 = 36/10. So the multiplication becomes: 36/10 × 1/4 = 36/40 = 9/10",
-"Converting 9/10 back to decimal form gives: 9/10 = 0.9",
-"The final answer is: 0.9"
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-},
-{
-"p": "Calculate the product of a number and #, which equals #. What is the number?",
-"v": [
-[
-[
-"9999",
-"4691100843"
-],
-"469157",
-[
-"The number $x$ satisfies $9999x = 4691100843$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691100843 \\div 9999 = 469157$.",
-"The check $9999 \\cdot 469157 = 4691100843$ confirms the quotient.",
-"Therefore the number is $469157$."
-]
-],
-[
-[
-"9999",
-"4691130840"
-],
-"469160",
-[
-"The number $x$ satisfies $9999x = 4691130840$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691130840 \\div 9999 = 469160$.",
-"The check $9999 \\cdot 469160 = 4691130840$ confirms the quotient.",
-"Therefore the number is $469160$."
-]
-],
-[
-[
-"9999",
-"4691110842"
-],
-"469158",
-[
-"The number $x$ satisfies $9999x = 4691110842$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691110842 \\div 9999 = 469158$.",
-"The check $9999 \\cdot 469158 = 4691110842$ confirms the quotient.",
-"Therefore the number is $469158$."
-]
-],
-[
-[
-"9999",
-"4690910862"
-],
-"469138",
-[
-"The number $x$ satisfies $9999x = 4690910862$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4690910862 \\div 9999 = 469138$.",
-"The check $9999 \\cdot 469138 = 4690910862$ confirms the quotient.",
-"Therefore the number is $469138$."
-]
-]
-],
-"e": [
-"To find the number, we need to divide the product by 9999.",
-"Let's do the division:",
-"Therefore, the number is 469,200."
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-},
-{
-"p": "Calculate the product of # and a number, which equals #. What is the number?",
-"v": [
-[
-[
-"469158",
-"4691110842"
-],
-"9999",
-[
-"The number $x$ satisfies $469158 \\cdot x = 4691110842$.",
-"Dividing gives $x = 4691110842 / 469158 = 9999$.",
-"Check: $469158 \\times 9999 = 4691580000 - 469158 = 4691110842$.",
-"The number is $9999$."
-]
-],
-[
-[
-"469157",
-"4691100843"
-],
-"9999",
-[
-"The number $x$ satisfies $469157 \\cdot x = 4691100843$.",
-"Dividing gives $x = 4691100843 / 469157 = 9999$.",
-"Check: $469157 \\times 9999 = 4691570000 - 469157 = 4691100843$.",
-"The number is $9999$."
-]
-],
-[
-[
-"469138",
-"4690910862"
-],
-"9999",
-[
-"The number $x$ satisfies $469138 \\cdot x = 4690910862$.",
-"Dividing gives $x = 4690910862 / 469138 = 9999$.",
-"Check: $469138 \\times 9999 = 4691380000 - 469138 = 4690910862$.",
-"The number is $9999$."
-]
-]
-],
-"e": [
-"To find the number that, when multiplied by 469158, equals 4691110842, let's divide 4691110842 by 469158.",
-"Number = 4691110842/469158 Let's do the division: Number = 10000.2",
-"The number is 10000.2."
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-}
+
 ],
 "k-find_the_next_shape_in_a_pattern": [
 {
@@ -221164,13 +220995,13 @@ var DATA = {
 "86038",
 "3"
 ],
-"7"
+"11"
 ]
 ],
 "e": [
 "To find the divisor, we need to determine the smallest whole number that can replace y in the number 7y86038 to make it exactly divisible by the divisor. We are given that the smallest whole number for y is 3. Therefore, the number becomes 7386038.",
 "Now, we need to find the divisor that makes 7386038 exactly divisible. Since we are not given any specific divisors to check, we can start by checking the divisibility rules for common divisors.",
-"Let's check the divisibility by 2, 3, 5, and so on."
+"Check 11: the alternating digit sum of 7386038 is 8 − 3 + 0 − 6 + 8 − 3 + 7 = 11, a multiple of 11."
 ],
 "t": "From the imported problem bank: Divide decimals by whole numbers using place value."
 },
@@ -254986,12 +254817,12 @@ numline: function (v, band) {
       });
       var H = 74 + 15 * rows, y = 40 + 15 * rows;
       var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      var span = max - min, parts = Math.max(0, Math.min(100, Math.round(+o.parts || 0))), step = parts ? span / parts : (span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50))));
       for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
         var px = X(t);
         var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
         g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
-        if ((major || span <= 30) && !norm.some(function (mk) { return mk.arrow && mk.x != null && isFinite(+mk.x) && Math.abs(X(+mk.x) - px) < 0.5; })) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
+        var hidT = (o.hideTicks || []).map(Number); if ((major || span <= 30) && !norm.some(function (mk) { return mk.arrow && mk.x != null && isFinite(+mk.x) && Math.abs(X(+mk.x) - px) < 0.5; }) && !hidT.some(function (hv) { return isFinite(hv) && Math.abs(X(hv) - px) < 0.5; })) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
       }
       norm.forEach(function (mk, mi) {
         if (mk.x == null || !isFinite(+mk.x)) return;
@@ -255102,8 +254933,16 @@ xo += ww;
 return h('div', { class: 'fracbar' }, [s('svg', { viewBox: '0 0 128 140', width: 128, height: 140 }, g2), lab]);
 }
 var segs = [];
-for (var i = 0; i < d; i++) segs.push(h('div', { class: 'seg' + (i < n ? ' on' : ''), style: { flex: String(spans[i]) } }));
-return h('div', { class: 'fracbar' }, [h('div', { class: 'strip' }, segs), lab]);
+var wholeN = Math.floor(n / d), remN = n - wholeN * d;
+for (var wI = 0; wI < wholeN; wI++) {
+var fullSegs = [];
+for (var fI = 0; fI < d; fI++) fullSegs.push(h('div', { class: 'seg on', style: { flex: String(spans[fI]) } }));
+segs.push(h('div', { class: 'strip' }, fullSegs));
+}
+var partSegs = [];
+for (var i = 0; i < d; i++) partSegs.push(h('div', { class: 'seg' + (i < remN ? ' on' : ''), style: { flex: String(spans[i]) } }));
+if (remN > 0 || wholeN === 0) segs.push(h('div', { class: 'strip' }, partSegs));
+return h('div', { class: 'fracbar' }, segs.concat([lab]));
 });
 return h('div', { class: 'viz' }, kids);
 },
@@ -255125,9 +254964,18 @@ return h('div', { class: 'viz' }, [h('div', { class: 'tape' }, segs), caption((v
 },
 
 area: function (v, band) {
-var rows = clamp(Math.round(v.rows || 1), 1, 12), cols = clamp(Math.round(v.cols || 1), 1, 16);
-var g = h('div', { class: 'areagrid', style: { gridTemplateColumns: 'repeat(' + cols + ', 24px)' } });
-for (var i = 0; i < rows * cols; i++) g.appendChild(h('div', { class: 'sq' }));
+var o = v.opts || {}, split = v.split || o.split, shade = v.shade || o.shade, cross = v.cross || o.cross;
+var rows = clamp(Math.round(v.rows || 1), 1, 12), cols = clamp(Math.round(v.cols || 1), 1, split ? 20 : 16);
+var cellW = split ? Math.max(10, Math.floor((320 - (cols - 1) * 2) / cols)) : 24;
+var g = h('div', { class: 'areagrid', style: { gridTemplateColumns: 'repeat(' + cols + ', ' + cellW + 'px)' } });
+for (var i = 0; i < rows * cols; i++) {
+var sq = h('div', { class: 'sq' });
+if (split) { sq.style.width = cellW + 'px'; sq.style.height = cellW + 'px'; }
+if (i < (+shade || 0)) sq.style.background = 'var(--accent)';
+if (i < (+cross || 0)) { sq.textContent = '×'; sq.style.color = 'var(--card)'; sq.style.fontWeight = '700'; sq.style.display = 'flex'; sq.style.alignItems = 'center'; sq.style.justifyContent = 'center'; }
+if (split && i % cols === +split) sq.style.borderLeft = '3px solid var(--accent)';
+g.appendChild(sq);
+}
 
 var hideTotal = v.noTotal || (v.opts || {}).noTotal;
 var lab = hideTotal ? ((v.opts || {}).label || null) : ((v.opts || {}).label || (rows + ' × ' + cols + ' = ' + (rows * cols)));
@@ -255211,7 +255059,7 @@ return h('div', { class: 'viz' }, [h('div', { class: 'coins' }, kids), caption(v
 
 money: function (v) {
 var cents = Math.round((+v.amt || 0) * 100), neg = cents < 0; cents = Math.abs(cents);
-var unit = [10000, 5000, 2000, 1000, 500, 100, 50, 20, 10, 5, 1], name = ['$100', '$50', '$20', '$10', '$5', '$1', '50¢', '25¢', '10¢', '5¢', '1¢'];
+var unit = [10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5, 1], name = ['$100', '$50', '$20', '$10', '$5', '$1', '50¢', '25¢', '10¢', '5¢', '1¢'];
 var out = [];
 for (var i = 0; i < unit.length && cents > 0; i++) {
 var n = Math.floor(cents / unit[i]);
@@ -309740,77 +309588,7 @@ var DATA = {
 }
 ],
 "g5-multiply_by_0_1_or_0_01": [
-{
-"p": "Calculate # ÷ # and then multiply the result by #.",
-"v": [
-[
-[
-"0.45",
-"0.005",
-"0.1"
-],
-"9",
-[
-"The division is 0.45 ÷ 0.005 = 450 ÷ 5 = 90.",
-"Multiplying by 0.1 gives 90 × 0.1 = 9.",
-"The final answer is 9."
-]
-]
-],
-"e": [
-"First, we handle the division: 0.45 ÷ 0.005 = 0.45/0.005 = 0.45/0.005 · 1000/1000 = 450/5 = 90. Next, we multiply the result by 0.1: 90 · 0.1 = 9. So the final answer is 9."
-],
-"t": "From the imported problem bank: Multiply by 0.1 or 0.01."
-},
-{
-"p": "Evaluate the expression (#^#)(#^#)(#^#)(#^#)(#^#).",
-"v": [
-[
-[
-"5",
-"0.4",
-"5",
-"0.1",
-"5",
-"0.5",
-"5",
-"0.3",
-"5",
-"0.7"
-],
-"25",
-[
-"All factors have the same base 5, so the product is 5^(0.4 + 0.1 + 0.5 + 0.3 + 0.7).",
-"The exponent sum is 0.4 + 0.1 + 0.5 + 0.3 + 0.7 = 2.0.",
-"Therefore the value is 5^2.0 = 25."
-]
-],
-[
-[
-"5",
-"0.4",
-"5",
-"0.6",
-"5",
-"0.2",
-"5",
-"0.3",
-"5",
-"0.5"
-],
-"25",
-[
-"All factors have the same base 5, so the product is 5^(0.4 + 0.6 + 0.2 + 0.3 + 0.5).",
-"The exponent sum is 0.4 + 0.6 + 0.2 + 0.3 + 0.5 = 2.0.",
-"Therefore the value is 5^2.0 = 25."
-]
-]
-],
-"e": [
-"We apply the properties of exponents: (5^0.4)(5^0.1)(5^0.5)(5^0.3)(5^0.7) = 5^(0.4 + 0.1 + 0.5 + 0.3 + 0.7) Calculating the sum of the exponents: 0.4 + 0.1 + 0.5 + 0.3 + 0.7 = 2.0 So the expression simplifies to: 5^2.0 = 5^2 = 25."
-],
-"t": "From the imported problem bank: Multiply by 0.1 or 0.01."
-}
+
 ],
 "g7-arithmetic_sequences": [
 {
@@ -312751,144 +312529,7 @@ var DATA = {
 }
 ],
 "g5-choose_numbers_with_a_particular_product": [
-{
-"p": "Find the product of # × #.",
-"v": [
-[
-[
-"3.6",
-"0.25"
-],
-"0.9",
-[
-"Since 0.25 = 1/4, converting the decimal multiplication into a fraction multiplication can simplify the calculation: 3.6 × 0.25 = 3.6 × 1/4",
-"Converting 3.6 to a fraction gives 3.6 = 36/10. So the multiplication becomes: 36/10 × 1/4 = 36/40 = 9/10",
-"Converting 9/10 back to decimal form gives: 9/10 = 0.9",
-"The final answer is: 0.9"
-]
-]
-],
-"e": [
-"Since 0.25 = 1/4, converting the decimal multiplication into a fraction multiplication can simplify the calculation: 3.6 × 0.25 = 3.6 × 1/4",
-"Converting 3.6 to a fraction gives 3.6 = 36/10. So the multiplication becomes: 36/10 × 1/4 = 36/40 = 9/10",
-"Converting 9/10 back to decimal form gives: 9/10 = 0.9",
-"The final answer is: 0.9"
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-},
-{
-"p": "Calculate the product of a number and #, which equals #. What is the number?",
-"v": [
-[
-[
-"9999",
-"4691100843"
-],
-"469157",
-[
-"The number $x$ satisfies $9999x = 4691100843$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691100843 \\div 9999 = 469157$.",
-"The check $9999 \\cdot 469157 = 4691100843$ confirms the quotient.",
-"Therefore the number is $469157$."
-]
-],
-[
-[
-"9999",
-"4691130840"
-],
-"469160",
-[
-"The number $x$ satisfies $9999x = 4691130840$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691130840 \\div 9999 = 469160$.",
-"The check $9999 \\cdot 469160 = 4691130840$ confirms the quotient.",
-"Therefore the number is $469160$."
-]
-],
-[
-[
-"9999",
-"4691110842"
-],
-"469158",
-[
-"The number $x$ satisfies $9999x = 4691110842$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691110842 \\div 9999 = 469158$.",
-"The check $9999 \\cdot 469158 = 4691110842$ confirms the quotient.",
-"Therefore the number is $469158$."
-]
-],
-[
-[
-"9999",
-"4690910862"
-],
-"469138",
-[
-"The number $x$ satisfies $9999x = 4690910862$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4690910862 \\div 9999 = 469138$.",
-"The check $9999 \\cdot 469138 = 4690910862$ confirms the quotient.",
-"Therefore the number is $469138$."
-]
-]
-],
-"e": [
-"To find the number, we need to divide the product by 9999.",
-"Let's do the division:",
-"Therefore, the number is 469,200."
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-},
-{
-"p": "Calculate the product of # and a number, which equals #. What is the number?",
-"v": [
-[
-[
-"469158",
-"4691110842"
-],
-"9999",
-[
-"The number $x$ satisfies $469158 \\cdot x = 4691110842$.",
-"Dividing gives $x = 4691110842 / 469158 = 9999$.",
-"Check: $469158 \\times 9999 = 4691580000 - 469158 = 4691110842$.",
-"The number is $9999$."
-]
-],
-[
-[
-"469157",
-"4691100843"
-],
-"9999",
-[
-"The number $x$ satisfies $469157 \\cdot x = 4691100843$.",
-"Dividing gives $x = 4691100843 / 469157 = 9999$.",
-"Check: $469157 \\times 9999 = 4691570000 - 469157 = 4691100843$.",
-"The number is $9999$."
-]
-],
-[
-[
-"469138",
-"4690910862"
-],
-"9999",
-[
-"The number $x$ satisfies $469138 \\cdot x = 4690910862$.",
-"Dividing gives $x = 4690910862 / 469138 = 9999$.",
-"Check: $469138 \\times 9999 = 4691380000 - 469138 = 4690910862$.",
-"The number is $9999$."
-]
-]
-],
-"e": [
-"To find the number that, when multiplied by 469158, equals 4691110842, let's divide 4691110842 by 469158.",
-"Number = 4691110842/469158 Let's do the division: Number = 10000.2",
-"The number is 10000.2."
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-}
+
 ],
 "k-find_the_next_shape_in_a_pattern": [
 {
@@ -361817,13 +361458,13 @@ var DATA = {
 "86038",
 "3"
 ],
-"7"
+"11"
 ]
 ],
 "e": [
 "To find the divisor, we need to determine the smallest whole number that can replace y in the number 7y86038 to make it exactly divisible by the divisor. We are given that the smallest whole number for y is 3. Therefore, the number becomes 7386038.",
 "Now, we need to find the divisor that makes 7386038 exactly divisible. Since we are not given any specific divisors to check, we can start by checking the divisibility rules for common divisors.",
-"Let's check the divisibility by 2, 3, 5, and so on."
+"Check 11: the alternating digit sum of 7386038 is 8 − 3 + 0 − 6 + 8 − 3 + 7 = 11, a multiple of 11."
 ],
 "t": "From the imported problem bank: Divide decimals by whole numbers using place value."
 },
@@ -395639,12 +395280,12 @@ numline: function (v, band) {
       });
       var H = 74 + 15 * rows, y = 40 + 15 * rows;
       var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      var span = max - min, parts = Math.max(0, Math.min(100, Math.round(+o.parts || 0))), step = parts ? span / parts : (span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50))));
       for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
         var px = X(t);
         var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
         g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
-        if ((major || span <= 30) && !norm.some(function (mk) { return mk.arrow && mk.x != null && isFinite(+mk.x) && Math.abs(X(+mk.x) - px) < 0.5; })) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
+        var hidT = (o.hideTicks || []).map(Number); if ((major || span <= 30) && !norm.some(function (mk) { return mk.arrow && mk.x != null && isFinite(+mk.x) && Math.abs(X(+mk.x) - px) < 0.5; }) && !hidT.some(function (hv) { return isFinite(hv) && Math.abs(X(hv) - px) < 0.5; })) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
       }
       norm.forEach(function (mk, mi) {
         if (mk.x == null || !isFinite(+mk.x)) return;
@@ -395755,8 +395396,16 @@ xo += ww;
 return h('div', { class: 'fracbar' }, [s('svg', { viewBox: '0 0 128 140', width: 128, height: 140 }, g2), lab]);
 }
 var segs = [];
-for (var i = 0; i < d; i++) segs.push(h('div', { class: 'seg' + (i < n ? ' on' : ''), style: { flex: String(spans[i]) } }));
-return h('div', { class: 'fracbar' }, [h('div', { class: 'strip' }, segs), lab]);
+var wholeN = Math.floor(n / d), remN = n - wholeN * d;
+for (var wI = 0; wI < wholeN; wI++) {
+var fullSegs = [];
+for (var fI = 0; fI < d; fI++) fullSegs.push(h('div', { class: 'seg on', style: { flex: String(spans[fI]) } }));
+segs.push(h('div', { class: 'strip' }, fullSegs));
+}
+var partSegs = [];
+for (var i = 0; i < d; i++) partSegs.push(h('div', { class: 'seg' + (i < remN ? ' on' : ''), style: { flex: String(spans[i]) } }));
+if (remN > 0 || wholeN === 0) segs.push(h('div', { class: 'strip' }, partSegs));
+return h('div', { class: 'fracbar' }, segs.concat([lab]));
 });
 return h('div', { class: 'viz' }, kids);
 },
@@ -395778,9 +395427,18 @@ return h('div', { class: 'viz' }, [h('div', { class: 'tape' }, segs), caption((v
 },
 
 area: function (v, band) {
-var rows = clamp(Math.round(v.rows || 1), 1, 12), cols = clamp(Math.round(v.cols || 1), 1, 16);
-var g = h('div', { class: 'areagrid', style: { gridTemplateColumns: 'repeat(' + cols + ', 24px)' } });
-for (var i = 0; i < rows * cols; i++) g.appendChild(h('div', { class: 'sq' }));
+var o = v.opts || {}, split = v.split || o.split, shade = v.shade || o.shade, cross = v.cross || o.cross;
+var rows = clamp(Math.round(v.rows || 1), 1, 12), cols = clamp(Math.round(v.cols || 1), 1, split ? 20 : 16);
+var cellW = split ? Math.max(10, Math.floor((320 - (cols - 1) * 2) / cols)) : 24;
+var g = h('div', { class: 'areagrid', style: { gridTemplateColumns: 'repeat(' + cols + ', ' + cellW + 'px)' } });
+for (var i = 0; i < rows * cols; i++) {
+var sq = h('div', { class: 'sq' });
+if (split) { sq.style.width = cellW + 'px'; sq.style.height = cellW + 'px'; }
+if (i < (+shade || 0)) sq.style.background = 'var(--accent)';
+if (i < (+cross || 0)) { sq.textContent = '×'; sq.style.color = 'var(--card)'; sq.style.fontWeight = '700'; sq.style.display = 'flex'; sq.style.alignItems = 'center'; sq.style.justifyContent = 'center'; }
+if (split && i % cols === +split) sq.style.borderLeft = '3px solid var(--accent)';
+g.appendChild(sq);
+}
 
 var hideTotal = v.noTotal || (v.opts || {}).noTotal;
 var lab = hideTotal ? ((v.opts || {}).label || null) : ((v.opts || {}).label || (rows + ' × ' + cols + ' = ' + (rows * cols)));
@@ -395864,7 +395522,7 @@ return h('div', { class: 'viz' }, [h('div', { class: 'coins' }, kids), caption(v
 
 money: function (v) {
 var cents = Math.round((+v.amt || 0) * 100), neg = cents < 0; cents = Math.abs(cents);
-var unit = [10000, 5000, 2000, 1000, 500, 100, 50, 20, 10, 5, 1], name = ['$100', '$50', '$20', '$10', '$5', '$1', '50¢', '25¢', '10¢', '5¢', '1¢'];
+var unit = [10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5, 1], name = ['$100', '$50', '$20', '$10', '$5', '$1', '50¢', '25¢', '10¢', '5¢', '1¢'];
 var out = [];
 for (var i = 0; i < unit.length && cents > 0; i++) {
 var n = Math.floor(cents / unit[i]);
@@ -450393,77 +450051,7 @@ var DATA = {
 }
 ],
 "g5-multiply_by_0_1_or_0_01": [
-{
-"p": "Calculate # ÷ # and then multiply the result by #.",
-"v": [
-[
-[
-"0.45",
-"0.005",
-"0.1"
-],
-"9",
-[
-"The division is 0.45 ÷ 0.005 = 450 ÷ 5 = 90.",
-"Multiplying by 0.1 gives 90 × 0.1 = 9.",
-"The final answer is 9."
-]
-]
-],
-"e": [
-"First, we handle the division: 0.45 ÷ 0.005 = 0.45/0.005 = 0.45/0.005 · 1000/1000 = 450/5 = 90. Next, we multiply the result by 0.1: 90 · 0.1 = 9. So the final answer is 9."
-],
-"t": "From the imported problem bank: Multiply by 0.1 or 0.01."
-},
-{
-"p": "Evaluate the expression (#^#)(#^#)(#^#)(#^#)(#^#).",
-"v": [
-[
-[
-"5",
-"0.4",
-"5",
-"0.1",
-"5",
-"0.5",
-"5",
-"0.3",
-"5",
-"0.7"
-],
-"25",
-[
-"All factors have the same base 5, so the product is 5^(0.4 + 0.1 + 0.5 + 0.3 + 0.7).",
-"The exponent sum is 0.4 + 0.1 + 0.5 + 0.3 + 0.7 = 2.0.",
-"Therefore the value is 5^2.0 = 25."
-]
-],
-[
-[
-"5",
-"0.4",
-"5",
-"0.6",
-"5",
-"0.2",
-"5",
-"0.3",
-"5",
-"0.5"
-],
-"25",
-[
-"All factors have the same base 5, so the product is 5^(0.4 + 0.6 + 0.2 + 0.3 + 0.5).",
-"The exponent sum is 0.4 + 0.6 + 0.2 + 0.3 + 0.5 = 2.0.",
-"Therefore the value is 5^2.0 = 25."
-]
-]
-],
-"e": [
-"We apply the properties of exponents: (5^0.4)(5^0.1)(5^0.5)(5^0.3)(5^0.7) = 5^(0.4 + 0.1 + 0.5 + 0.3 + 0.7) Calculating the sum of the exponents: 0.4 + 0.1 + 0.5 + 0.3 + 0.7 = 2.0 So the expression simplifies to: 5^2.0 = 5^2 = 25."
-],
-"t": "From the imported problem bank: Multiply by 0.1 or 0.01."
-}
+
 ],
 "g7-arithmetic_sequences": [
 {
@@ -453404,144 +452992,7 @@ var DATA = {
 }
 ],
 "g5-choose_numbers_with_a_particular_product": [
-{
-"p": "Find the product of # × #.",
-"v": [
-[
-[
-"3.6",
-"0.25"
-],
-"0.9",
-[
-"Since 0.25 = 1/4, converting the decimal multiplication into a fraction multiplication can simplify the calculation: 3.6 × 0.25 = 3.6 × 1/4",
-"Converting 3.6 to a fraction gives 3.6 = 36/10. So the multiplication becomes: 36/10 × 1/4 = 36/40 = 9/10",
-"Converting 9/10 back to decimal form gives: 9/10 = 0.9",
-"The final answer is: 0.9"
-]
-]
-],
-"e": [
-"Since 0.25 = 1/4, converting the decimal multiplication into a fraction multiplication can simplify the calculation: 3.6 × 0.25 = 3.6 × 1/4",
-"Converting 3.6 to a fraction gives 3.6 = 36/10. So the multiplication becomes: 36/10 × 1/4 = 36/40 = 9/10",
-"Converting 9/10 back to decimal form gives: 9/10 = 0.9",
-"The final answer is: 0.9"
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-},
-{
-"p": "Calculate the product of a number and #, which equals #. What is the number?",
-"v": [
-[
-[
-"9999",
-"4691100843"
-],
-"469157",
-[
-"The number $x$ satisfies $9999x = 4691100843$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691100843 \\div 9999 = 469157$.",
-"The check $9999 \\cdot 469157 = 4691100843$ confirms the quotient.",
-"Therefore the number is $469157$."
-]
-],
-[
-[
-"9999",
-"4691130840"
-],
-"469160",
-[
-"The number $x$ satisfies $9999x = 4691130840$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691130840 \\div 9999 = 469160$.",
-"The check $9999 \\cdot 469160 = 4691130840$ confirms the quotient.",
-"Therefore the number is $469160$."
-]
-],
-[
-[
-"9999",
-"4691110842"
-],
-"469158",
-[
-"The number $x$ satisfies $9999x = 4691110842$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4691110842 \\div 9999 = 469158$.",
-"The check $9999 \\cdot 469158 = 4691110842$ confirms the quotient.",
-"Therefore the number is $469158$."
-]
-],
-[
-[
-"9999",
-"4690910862"
-],
-"469138",
-[
-"The number $x$ satisfies $9999x = 4690910862$.",
-"Since $9999 = 10000 - 1$, dividing gives $x = 4690910862 \\div 9999 = 469138$.",
-"The check $9999 \\cdot 469138 = 4690910862$ confirms the quotient.",
-"Therefore the number is $469138$."
-]
-]
-],
-"e": [
-"To find the number, we need to divide the product by 9999.",
-"Let's do the division:",
-"Therefore, the number is 469,200."
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-},
-{
-"p": "Calculate the product of # and a number, which equals #. What is the number?",
-"v": [
-[
-[
-"469158",
-"4691110842"
-],
-"9999",
-[
-"The number $x$ satisfies $469158 \\cdot x = 4691110842$.",
-"Dividing gives $x = 4691110842 / 469158 = 9999$.",
-"Check: $469158 \\times 9999 = 4691580000 - 469158 = 4691110842$.",
-"The number is $9999$."
-]
-],
-[
-[
-"469157",
-"4691100843"
-],
-"9999",
-[
-"The number $x$ satisfies $469157 \\cdot x = 4691100843$.",
-"Dividing gives $x = 4691100843 / 469157 = 9999$.",
-"Check: $469157 \\times 9999 = 4691570000 - 469157 = 4691100843$.",
-"The number is $9999$."
-]
-],
-[
-[
-"469138",
-"4690910862"
-],
-"9999",
-[
-"The number $x$ satisfies $469138 \\cdot x = 4690910862$.",
-"Dividing gives $x = 4690910862 / 469138 = 9999$.",
-"Check: $469138 \\times 9999 = 4691380000 - 469138 = 4690910862$.",
-"The number is $9999$."
-]
-]
-],
-"e": [
-"To find the number that, when multiplied by 469158, equals 4691110842, let's divide 4691110842 by 469158.",
-"Number = 4691110842/469158 Let's do the division: Number = 10000.2",
-"The number is 10000.2."
-],
-"t": "From the imported problem bank: Choose numbers with a particular product."
-}
+
 ],
 "k-find_the_next_shape_in_a_pattern": [
 {
@@ -502470,13 +501921,13 @@ var DATA = {
 "86038",
 "3"
 ],
-"7"
+"11"
 ]
 ],
 "e": [
 "To find the divisor, we need to determine the smallest whole number that can replace y in the number 7y86038 to make it exactly divisible by the divisor. We are given that the smallest whole number for y is 3. Therefore, the number becomes 7386038.",
 "Now, we need to find the divisor that makes 7386038 exactly divisible. Since we are not given any specific divisors to check, we can start by checking the divisibility rules for common divisors.",
-"Let's check the divisibility by 2, 3, 5, and so on."
+"Check 11: the alternating digit sum of 7386038 is 8 − 3 + 0 − 6 + 8 − 3 + 7 = 11, a multiple of 11."
 ],
 "t": "From the imported problem bank: Divide decimals by whole numbers using place value."
 },
@@ -536292,12 +535743,12 @@ numline: function (v, band) {
       });
       var H = 74 + 15 * rows, y = 40 + 15 * rows;
       var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      var span = max - min, parts = Math.max(0, Math.min(100, Math.round(+o.parts || 0))), step = parts ? span / parts : (span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50))));
       for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
         var px = X(t);
         var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
         g.push(s('line', { x1: px, y1: y - (major ? 7 : 4), x2: px, y2: y + (major ? 7 : 4), class: 'ax' }));
-        if ((major || span <= 30) && !norm.some(function (mk) { return mk.arrow && mk.x != null && isFinite(+mk.x) && Math.abs(X(+mk.x) - px) < 0.5; })) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
+        var hidT = (o.hideTicks || []).map(Number); if ((major || span <= 30) && !norm.some(function (mk) { return mk.arrow && mk.x != null && isFinite(+mk.x) && Math.abs(X(+mk.x) - px) < 0.5; }) && !hidT.some(function (hv) { return isFinite(hv) && Math.abs(X(hv) - px) < 0.5; })) g.push(s('text', { x: px, y: y + 22, 'text-anchor': 'middle', class: 'lbl' }, nfmt(+t.toFixed(4))));
       }
       norm.forEach(function (mk, mi) {
         if (mk.x == null || !isFinite(+mk.x)) return;
@@ -536408,8 +535859,16 @@ xo += ww;
 return h('div', { class: 'fracbar' }, [s('svg', { viewBox: '0 0 128 140', width: 128, height: 140 }, g2), lab]);
 }
 var segs = [];
-for (var i = 0; i < d; i++) segs.push(h('div', { class: 'seg' + (i < n ? ' on' : ''), style: { flex: String(spans[i]) } }));
-return h('div', { class: 'fracbar' }, [h('div', { class: 'strip' }, segs), lab]);
+var wholeN = Math.floor(n / d), remN = n - wholeN * d;
+for (var wI = 0; wI < wholeN; wI++) {
+var fullSegs = [];
+for (var fI = 0; fI < d; fI++) fullSegs.push(h('div', { class: 'seg on', style: { flex: String(spans[fI]) } }));
+segs.push(h('div', { class: 'strip' }, fullSegs));
+}
+var partSegs = [];
+for (var i = 0; i < d; i++) partSegs.push(h('div', { class: 'seg' + (i < remN ? ' on' : ''), style: { flex: String(spans[i]) } }));
+if (remN > 0 || wholeN === 0) segs.push(h('div', { class: 'strip' }, partSegs));
+return h('div', { class: 'fracbar' }, segs.concat([lab]));
 });
 return h('div', { class: 'viz' }, kids);
 },
@@ -536431,9 +535890,18 @@ return h('div', { class: 'viz' }, [h('div', { class: 'tape' }, segs), caption((v
 },
 
 area: function (v, band) {
-var rows = clamp(Math.round(v.rows || 1), 1, 12), cols = clamp(Math.round(v.cols || 1), 1, 16);
-var g = h('div', { class: 'areagrid', style: { gridTemplateColumns: 'repeat(' + cols + ', 24px)' } });
-for (var i = 0; i < rows * cols; i++) g.appendChild(h('div', { class: 'sq' }));
+var o = v.opts || {}, split = v.split || o.split, shade = v.shade || o.shade, cross = v.cross || o.cross;
+var rows = clamp(Math.round(v.rows || 1), 1, 12), cols = clamp(Math.round(v.cols || 1), 1, split ? 20 : 16);
+var cellW = split ? Math.max(10, Math.floor((320 - (cols - 1) * 2) / cols)) : 24;
+var g = h('div', { class: 'areagrid', style: { gridTemplateColumns: 'repeat(' + cols + ', ' + cellW + 'px)' } });
+for (var i = 0; i < rows * cols; i++) {
+var sq = h('div', { class: 'sq' });
+if (split) { sq.style.width = cellW + 'px'; sq.style.height = cellW + 'px'; }
+if (i < (+shade || 0)) sq.style.background = 'var(--accent)';
+if (i < (+cross || 0)) { sq.textContent = '×'; sq.style.color = 'var(--card)'; sq.style.fontWeight = '700'; sq.style.display = 'flex'; sq.style.alignItems = 'center'; sq.style.justifyContent = 'center'; }
+if (split && i % cols === +split) sq.style.borderLeft = '3px solid var(--accent)';
+g.appendChild(sq);
+}
 
 var hideTotal = v.noTotal || (v.opts || {}).noTotal;
 var lab = hideTotal ? ((v.opts || {}).label || null) : ((v.opts || {}).label || (rows + ' × ' + cols + ' = ' + (rows * cols)));
@@ -536517,7 +535985,7 @@ return h('div', { class: 'viz' }, [h('div', { class: 'coins' }, kids), caption(v
 
 money: function (v) {
 var cents = Math.round((+v.amt || 0) * 100), neg = cents < 0; cents = Math.abs(cents);
-var unit = [10000, 5000, 2000, 1000, 500, 100, 50, 20, 10, 5, 1], name = ['$100', '$50', '$20', '$10', '$5', '$1', '50¢', '25¢', '10¢', '5¢', '1¢'];
+var unit = [10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5, 1], name = ['$100', '$50', '$20', '$10', '$5', '$1', '50¢', '25¢', '10¢', '5¢', '1¢'];
 var out = [];
 for (var i = 0; i < unit.length && cents > 0; i++) {
 var n = Math.floor(cents / unit[i]);
@@ -556290,8 +555758,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
     if ((m = /(\d+)° is (\d+)\/(\d+) of a full circle\./i.exec(p))) {
-      var deg0 = +m[1], fr = +m[2] / +m[3];
-      it.visual = V.geo({ shape: 'circle', center: false, arc: { from: 90, to: 90 + 360 * fr, shade: true, t: deg0 + '°' } });
+      var deg0 = +m[1];
+      it.visual = V.geo({ shape: 'circle', center: false, arc: { from: 90, to: 90 + deg0, shade: true, t: deg0 + '°' } });
       return;
     }
      
@@ -556336,8 +555804,10 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     }
      
     if ((m = /Both rectangles have perimeter (\d+)\. Does the (\d+) × (\d+) rectangle have more area\?/i.exec(p))) {
-      var PP = +m[1], WW = +m[2], HH = +m[3], other0 = PP / 2 - HH;
-      if (other0 > 0) it.visual = V.geo({ shape: 'tworect', rects: [{ w: WW, h: HH, t: 'P = ' + PP }, { w: other0, h: HH, t: 'P = ' + PP }] });
+      var PP = +m[1], WW = +m[2], HH = +m[3], lo0 = Math.min(WW, HH), hi0 = Math.max(WW, HH);
+      var yes0 = !!(it.spec && it.spec.v === true) || /^(yes|true)/i.test(String(it.answerText || ''));
+      var other0 = yes0 ? [Math.max(1, lo0 - 1), hi0 + 1] : [lo0 + 1, Math.max(1, hi0 - 1)];
+      if (other0[0] + other0[1] === PP / 2 && !(other0[0] === WW && other0[1] === HH) && !(other0[0] === HH && other0[1] === WW)) it.visual = V.geo({ shape: 'tworect', rects: [{ w: WW, h: HH, t: 'P = ' + PP }, { w: other0[0], h: other0[1], t: 'P = ' + PP }] });
       return;
     }
     if ((m = /A rectangle has a perimeter of (\d+) units and is (\d+) units wide\. How long is it\?/i.exec(p))) {
