@@ -1008,6 +1008,9 @@ t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
 return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 }
+// One salt mechanism for the whole bank: a skill's starting rng position is
+// derived from its id, so ids that share a generator function still serve
+// different cards, and nothing depends on list order.
 function idSalt(id) {
 var salt = 0, s = String(id == null ? '' : id);
 for (var q = 0; q < s.length; q++) salt = (salt * 31 + s.charCodeAt(q)) % 13;
@@ -10568,11 +10571,11 @@ if (hit.kind === 'frac' && src.charAt(i + hit.s.length) === 's' &&
 !/[a-z]/.test(src.charAt(i + hit.s.length + 1))) {
 hit = { kind: 'fracs', s: hit.s + 's', at: i };
 }
-
+/* km/h: a fraction that starts on the second letter of a word is not math */
 if (hit.kind === 'frac' && /^[a-z]/.test(hit.s) && i > 0 && /[a-z]/i.test(src.charAt(i - 1))) {
 hit = { kind: 'txt', s: hit.s, at: i };
 }
-
+/* 12/25/2026: a slash chain is a date, not a fraction */
 if (hit.kind === 'frac' && /^\/\d/.test(src.slice(i + hit.s.length))) {
 out.push({ kind: 'txt', s: hit.s, at: i }); i += hit.s.length; continue;
 }
@@ -18424,9 +18427,9 @@ sub: function (rng, L, lvl) { var c = R.int(rng, 3, L), b = R.int(rng, 1, cap(c 
 cmp: function (rng, L, lvl) { var a = R.int(rng, 1, L), b = a; var g = 0; while (b === a && g++ < 20) b = R.int(rng, 1, L); return { a: a, b: b, c: Math.max(a, b) }; }
 };
 
-
-
-
+/* Multiplication and division word problems: the family used to send these
+ * rows through the addition situation, so a multiply row was served
+ * "collected a and b more". The named operation decides the story. */
 function mulDivWP(rng, lvl, p, sk, t, L, op) {
 var o = pick(rng, OBJ), ct = pick(rng, CTX), w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; }));
 if (w2 === w) w2 = WHO[(WHO.indexOf(w) + 1) % WHO.length];
@@ -26509,6 +26512,14 @@ return V.graph([
 ]);
 }
 
+function angleDiagramVisual(marks, vals) {
+return V.geo({ shape: 'parallel', slope: 0.55, slots: true, mark: marks || [], angles: vals || [] });
+}
+function slotOf(a, line) {
+var base = line === 'q' ? 4 : 0;
+for (var k = 1; k <= 4; k++) if (SLOT[base + k].v === a.v && SLOT[base + k].h === a.h) return base + k;
+return 0;
+}
 var SLOT = {
 1: { v: 'above', h: 'left' }, 2: { v: 'above', h: 'right' },
 3: { v: 'below', h: 'left' }, 4: { v: 'below', h: 'right' },
@@ -26530,7 +26541,7 @@ function namePair() {
 var p = 'A transversal cuts lines p and q. Angle A sits ' + posText(ps[0], 'p') + ', and angle B sits ' + posText(ps[1], 'q') + '. Name the pair.';
 var wrongs = HS.shuffle(rng, KINDS.filter(function (k) { return k !== kind; })).slice(0, 3).map(capPair);
 return HS.mc(rng, p, capPair(kind), wrongs, {
-visual: transversalVisual(rng),
+visual: angleDiagramVisual([slotOf(ps[0], 'p'), slotOf(ps[1], 'q')]),
 explain: ['Both angles are measured from the transversal, one at line p and one at line q.',
 capPair(kind) + ' angles are the pair that sits in exactly those two positions.',
 'So the pair is <b>' + capPair(kind) + '</b> angles.'],
@@ -26614,7 +26625,7 @@ function countEqual() {
 var p = 'Lines p and q are parallel, cut by transversal t, forming angles 1\u20138. Angle 1 measures ' + a + '\u00B0 and no angle in the figure is a right angle. How many of the other seven angles also measure ' + a + '\u00B0?';
 if (HS.leaks(p, [3])) return null;
 return HS.numExact(p, 3, {
-visual: transversalVisual(rng),
+visual: angleDiagramVisual([1], [a]),
 explain: ['At the same intersection the vertical angle to angle 1 matches it \u2014 one.',
 'The corresponding angle at line q matches it \u2014 two \u2014 and that angle\u2019s vertical pair makes three.',
 'So <b>3</b> of the other angles measure ' + a + '\u00B0.'],
@@ -102576,7 +102587,7 @@ var right4 = String(th3) + '°';
 var opts4 = R.shuffle(rng, uniq([right4, String(360 - th3) + '°', String(th3 / 2) + '°', String(Math.round(360 * (2 * Math.PI * r3 * th3 / 360) / (2 * r3))) + '°']));
 return I_choice('In a circle of radius ' + r3 + ', an arc has length ' + piFrac(2 * r3 * th3, 360) + '. What is the measure of the central angle that intercepts this arc?',
 opts4, opts4.indexOf(right4), {
-visual: V.geo({ shape: 'circle', radius: true, radiusT: 'r = ' + r3, arc: { from: 30, to: 30 + th3, shade: true, t: '?' } }),
+visual: V.geo({ shape: 'circle', radius: true, radiusT: 'r = ' + r3, arc: { from: 30, to: 180, shade: true, t: '?' } }),
 teach: 'Arc length and central angle are in the same proportion as the circumference is to 360°.',
 explain: explainOk(['The circumference is 2π · ' + r3 + ' = ' + (2 * r3) + 'π.', 'The arc is ' + piFrac(2 * r3 * th3, 360) + ' ÷ (' + (2 * r3) + 'π) of the circle, which is ' + th3 + '/360.', 'The central angle is <b>' + right4 + '</b>.'], right4) });
 }
@@ -105649,7 +105660,7 @@ var marks = [], k;
 for (k = 0; k < uniq.length; k++) marks.push({ v: uniq[k], label: String(uniq[k]) });
 var span = Math.max(4, (hi - lo) + 3);
 return V.numline(lo - Math.ceil(span / 4), hi + Math.ceil(span / 4), marks,
-{ label: 'the distance shown is ' + (Math.round((hi - lo) * 100) / 100) + ' units' });
+{ label: 'the marked values' });
 }
 function hyperbolaFigure(text) {
 var t = plainMath(String(text || '')).replace(/\s+/g, ' ');
@@ -105796,6 +105807,8 @@ if (/dollars|\$/i.test(String(item.prompt || ''))) {
 var rt = rateTable(String(item.prompt || ''));
 if (rt) { item.visual = rt; return item; }
 }
+/* an angle like (3x + 15) degrees is not a function to graph */
+if (/\(\s*[^()]*x[^()]*\)\s*degrees/i.test(text)) return item;
 var e = exprFromCard(text);
 if (!e) return item;
 item.visual = V.graph([{ expr: e, label: 'y = ' + e }], { xmin: -6, xmax: 6 });
@@ -142452,8 +142465,7 @@ var DATA = {
 "t": "From the imported problem bank: Surface area and volume of rectangular prisms.",
 "fig": {
 "shape": "solid",
-"solid": "sphere",
-"r": 3.0
+"solid": "prism"
 }
 }
 ],
@@ -146007,19 +146019,92 @@ var DATA = {
 "t": "From the imported problem bank: Construct an equilateral triangle or regular hexagon.",
 "fig": {
 "shape": "poly",
-"named": "square",
-"sides": [
+"pts": [
+[
+0,
+-2
+],
+[
+1.732,
+-1
+],
+[
+1.732,
+1
+],
+[
+0,
+2
+],
+[
+-1.732,
+1
+],
+[
+-1.732,
+-1
+]
+],
+"segs": [
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+0,
+-2
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+1.732,
+-1
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+1.732,
+1
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+0,
+2
+]
+},
+{
+"a": [
+0,
+0
+],
+"b": [
+-1.732,
+1
+]
+},
+{
+"a": [
+0,
+0
+],
+"b": [
+-1.732,
+-1
+]
 }
 ]
 }
@@ -159337,7 +159422,7 @@ var DATA = {
 0
 ],
 [
-2045.0,
+1924.0,
 0
 ],
 [
@@ -159352,9 +159437,11 @@ var DATA = {
 ],
 "sides": [
 {
+"t": "1924"
+},
+{
 "t": "2045"
 },
-{},
 {
 "t": "693"
 }
@@ -167832,12 +167919,12 @@ var DATA = {
 0
 ],
 [
-5,
+8,
 0
 ],
 [
-1.6,
-3.4
+-3.5,
+6.06
 ]
 ],
 "labels": [
@@ -167847,14 +167934,21 @@ var DATA = {
 ],
 "sides": [
 {
-"t": "21"
+"t": "8"
 },
-{},
 {
-"t": "20"
+"t": "13"
+},
+{
+"t": "7"
 }
 ],
-"arcs": []
+"arcs": [
+{
+"at": 0,
+"t": "120°"
+}
+]
 }
 },
 {
@@ -255086,6 +255180,7 @@ var kids = bars.map(function (b, bi) {
 var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
+// one part much bigger than the rest must LOOK that way, not be equal slices
 var spans = [];
 if (b.unequal && d > 1) {
 spans.push(0.55);
@@ -255378,7 +255473,7 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 
 angle: function (v) {
       var raw = +v.a || 0, deg = ((raw % 360) + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-      if (deg === 0 && raw) deg = 360; 
+      if (deg === 0 && raw) deg = 360; // a full turn is 360°, not 0°
       var a1 = 0, a2 = deg * Math.PI / 180;
       var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
       var large = deg > 180 ? 1 : 0;
@@ -255690,6 +255785,7 @@ t.insertBefore(tr2, t.firstChild);
 return h('div', { class: 'viz' }, [t, caption(o.label)]);
 }
 };
+// what each inline visual shows, for its accessible name
 var VIS_LABEL = {
 grid: 'a grid of counted objects', array: 'an array of objects', table: 'a table',
 numline: 'a number line', tally: 'a tally count', tallychart: 'a tally chart',
@@ -261238,6 +261334,7 @@ G('g8-rotations_graph_the_image', function (rng, lvl) {
 var x = R.int(rng, -6, 6), y = R.int(rng, -6, 6);
 return grChoice(rng, 'Rotate (' + x + ', ' + y + ') 90° counterclockwise, then 180° about the origin. What is the final image?', '(' + y + ', ' + (-x) + ')',
 ['(' + (-y) + ', ' + x + ')', '(' + (-x) + ', ' + (-y) + ')', '(' + x + ', ' + y + ')'], {
+visual: V.geo({ shape: 'transpoint', kind: 'seq', x: x, y: y, moves: ['rotate90', 'rotate180'] }),
 explain: ['90°: (x, y) → (−y, x).', 'Then 180°: (−y, x) → (y, −x).', 'So the image is (' + y + ', ' + (-x) + ').'],
 teach: 'Rotations add their angles: 90 + 180 = 270°, which is (x, y) → (y, −x).', b: 0.5
 });
@@ -282999,8 +283096,7 @@ var DATA = {
 "t": "From the imported problem bank: Surface area and volume of rectangular prisms.",
 "fig": {
 "shape": "solid",
-"solid": "sphere",
-"r": 3.0
+"solid": "prism"
 }
 }
 ],
@@ -286554,19 +286650,92 @@ var DATA = {
 "t": "From the imported problem bank: Construct an equilateral triangle or regular hexagon.",
 "fig": {
 "shape": "poly",
-"named": "square",
-"sides": [
+"pts": [
+[
+0,
+-2
+],
+[
+1.732,
+-1
+],
+[
+1.732,
+1
+],
+[
+0,
+2
+],
+[
+-1.732,
+1
+],
+[
+-1.732,
+-1
+]
+],
+"segs": [
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+0,
+-2
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+1.732,
+-1
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+1.732,
+1
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+0,
+2
+]
+},
+{
+"a": [
+0,
+0
+],
+"b": [
+-1.732,
+1
+]
+},
+{
+"a": [
+0,
+0
+],
+"b": [
+-1.732,
+-1
+]
 }
 ]
 }
@@ -299884,7 +300053,7 @@ var DATA = {
 0
 ],
 [
-2045.0,
+1924.0,
 0
 ],
 [
@@ -299899,9 +300068,11 @@ var DATA = {
 ],
 "sides": [
 {
+"t": "1924"
+},
+{
 "t": "2045"
 },
-{},
 {
 "t": "693"
 }
@@ -308379,12 +308550,12 @@ var DATA = {
 0
 ],
 [
-5,
+8,
 0
 ],
 [
-1.6,
-3.4
+-3.5,
+6.06
 ]
 ],
 "labels": [
@@ -308394,14 +308565,21 @@ var DATA = {
 ],
 "sides": [
 {
-"t": "21"
+"t": "8"
 },
-{},
 {
-"t": "20"
+"t": "13"
+},
+{
+"t": "7"
 }
 ],
-"arcs": []
+"arcs": [
+{
+"at": 0,
+"t": "120°"
+}
+]
 }
 },
 {
@@ -395633,6 +395811,7 @@ var kids = bars.map(function (b, bi) {
 var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
+// one part much bigger than the rest must LOOK that way, not be equal slices
 var spans = [];
 if (b.unequal && d > 1) {
 spans.push(0.55);
@@ -395925,7 +396104,7 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 
 angle: function (v) {
       var raw = +v.a || 0, deg = ((raw % 360) + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-      if (deg === 0 && raw) deg = 360; 
+      if (deg === 0 && raw) deg = 360; // a full turn is 360°, not 0°
       var a1 = 0, a2 = deg * Math.PI / 180;
       var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
       var large = deg > 180 ? 1 : 0;
@@ -396237,6 +396416,7 @@ t.insertBefore(tr2, t.firstChild);
 return h('div', { class: 'viz' }, [t, caption(o.label)]);
 }
 };
+// what each inline visual shows, for its accessible name
 var VIS_LABEL = {
 grid: 'a grid of counted objects', array: 'an array of objects', table: 'a table',
 numline: 'a number line', tally: 'a tally count', tallychart: 'a tally chart',
@@ -401785,6 +401965,7 @@ G('g8-rotations_graph_the_image', function (rng, lvl) {
 var x = R.int(rng, -6, 6), y = R.int(rng, -6, 6);
 return grChoice(rng, 'Rotate (' + x + ', ' + y + ') 90° counterclockwise, then 180° about the origin. What is the final image?', '(' + y + ', ' + (-x) + ')',
 ['(' + (-y) + ', ' + x + ')', '(' + (-x) + ', ' + (-y) + ')', '(' + x + ', ' + y + ')'], {
+visual: V.geo({ shape: 'transpoint', kind: 'seq', x: x, y: y, moves: ['rotate90', 'rotate180'] }),
 explain: ['90°: (x, y) → (−y, x).', 'Then 180°: (−y, x) → (y, −x).', 'So the image is (' + y + ', ' + (-x) + ').'],
 teach: 'Rotations add their angles: 90 + 180 = 270°, which is (x, y) → (y, −x).', b: 0.5
 });
@@ -423546,8 +423727,7 @@ var DATA = {
 "t": "From the imported problem bank: Surface area and volume of rectangular prisms.",
 "fig": {
 "shape": "solid",
-"solid": "sphere",
-"r": 3.0
+"solid": "prism"
 }
 }
 ],
@@ -427101,19 +427281,92 @@ var DATA = {
 "t": "From the imported problem bank: Construct an equilateral triangle or regular hexagon.",
 "fig": {
 "shape": "poly",
-"named": "square",
-"sides": [
+"pts": [
+[
+0,
+-2
+],
+[
+1.732,
+-1
+],
+[
+1.732,
+1
+],
+[
+0,
+2
+],
+[
+-1.732,
+1
+],
+[
+-1.732,
+-1
+]
+],
+"segs": [
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+0,
+-2
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+1.732,
+-1
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+1.732,
+1
+]
 },
 {
-"t": "1"
+"a": [
+0,
+0
+],
+"b": [
+0,
+2
+]
+},
+{
+"a": [
+0,
+0
+],
+"b": [
+-1.732,
+1
+]
+},
+{
+"a": [
+0,
+0
+],
+"b": [
+-1.732,
+-1
+]
 }
 ]
 }
@@ -440431,7 +440684,7 @@ var DATA = {
 0
 ],
 [
-2045.0,
+1924.0,
 0
 ],
 [
@@ -440446,9 +440699,11 @@ var DATA = {
 ],
 "sides": [
 {
+"t": "1924"
+},
+{
 "t": "2045"
 },
-{},
 {
 "t": "693"
 }
@@ -448926,12 +449181,12 @@ var DATA = {
 0
 ],
 [
-5,
+8,
 0
 ],
 [
-1.6,
-3.4
+-3.5,
+6.06
 ]
 ],
 "labels": [
@@ -448941,14 +449196,21 @@ var DATA = {
 ],
 "sides": [
 {
-"t": "21"
+"t": "8"
 },
-{},
 {
-"t": "20"
+"t": "13"
+},
+{
+"t": "7"
 }
 ],
-"arcs": []
+"arcs": [
+{
+"at": 0,
+"t": "120°"
+}
+]
 }
 },
 {
@@ -536180,6 +536442,7 @@ var kids = bars.map(function (b, bi) {
 var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
+// one part much bigger than the rest must LOOK that way, not be equal slices
 var spans = [];
 if (b.unequal && d > 1) {
 spans.push(0.55);
@@ -536472,7 +536735,7 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 
 angle: function (v) {
       var raw = +v.a || 0, deg = ((raw % 360) + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-      if (deg === 0 && raw) deg = 360; 
+      if (deg === 0 && raw) deg = 360; // a full turn is 360°, not 0°
       var a1 = 0, a2 = deg * Math.PI / 180;
       var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
       var large = deg > 180 ? 1 : 0;
@@ -536784,6 +537047,7 @@ t.insertBefore(tr2, t.firstChild);
 return h('div', { class: 'viz' }, [t, caption(o.label)]);
 }
 };
+// what each inline visual shows, for its accessible name
 var VIS_LABEL = {
 grid: 'a grid of counted objects', array: 'an array of objects', table: 'a table',
 numline: 'a number line', tally: 'a tally count', tallychart: 'a tally chart',
@@ -542332,6 +542596,7 @@ G('g8-rotations_graph_the_image', function (rng, lvl) {
 var x = R.int(rng, -6, 6), y = R.int(rng, -6, 6);
 return grChoice(rng, 'Rotate (' + x + ', ' + y + ') 90° counterclockwise, then 180° about the origin. What is the final image?', '(' + y + ', ' + (-x) + ')',
 ['(' + (-y) + ', ' + x + ')', '(' + (-x) + ', ' + (-y) + ')', '(' + x + ', ' + y + ')'], {
+visual: V.geo({ shape: 'transpoint', kind: 'seq', x: x, y: y, moves: ['rotate90', 'rotate180'] }),
 explain: ['90°: (x, y) → (−y, x).', 'Then 180°: (−y, x) → (y, −x).', 'So the image is (' + y + ', ' + (-x) + ').'],
 teach: 'Rotations add their angles: 90 + 180 = 270°, which is (x, y) → (y, −x).', b: 0.5
 });
@@ -552856,7 +553121,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   });
   var SOLIDFIG = { cube: 'prism', 'rectangular prism': 'prism', 'triangular prism': 'triPrism', 'square pyramid': 'pyramid', 'triangular pyramid': 'triPyramid', cylinder: 'cylinder' };
-  var NETFIG = { cube: 'prism', 'rectangular prism': 'prism', 'triangular prism': 'prism', 'square pyramid': 'pyramid', 'triangular pyramid': 'pyramid', cylinder: 'cylinder' };
+  var NETFIG = { cube: 'prism', 'rectangular prism': 'prism', 'triangular prism': 'triPrism', 'square pyramid': 'pyramid', 'triangular pyramid': 'triPyramid', cylinder: 'cylinder' };
   G('gm-parts_of_three_dimensional_figures', function (rng) {
     var keys = Object.keys(SOLID), name = keys[R.int(rng, 0, keys.length - 1)], s = SOLID[name];
     var which = ['vertices', 'edges', 'faces'][R.int(rng, 0, 2)];
@@ -554834,9 +555099,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var P = function (p) { return [c.W / 2 + (p[0] - cx) * sc, c.H / 2 - (p[1] - cy) * sc]; };
     var ctr = P([xs.reduce(function (a, b) { return a + b; }, 0) / all.length, ys.reduce(function (a, b) { return a + b; }, 0) / all.length]);
 
-    
-
-
+    /* Labels are collected first and placed after the geometry, so that two
+       labels that would sit on top of each other (a crowded triangle, a thin
+       quadrilateral) are nudged apart instead of overprinting. */
     var TL = [];
     var T = function (x, y, t, ex) { TL.push({ x: x, y: y, t: String(t), ex: ex || {} }); };
     var flushLabels = function () {
@@ -555410,6 +555675,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       if (o.h != null) dim(232, 114, 'h = ' + o.h);
     } else {
        
+      // a cube is drawn with equal edges; every other solid keeps the wide box
       var isCube = sh === 'cube' || (o.w != null && o.h != null && o.l != null && String(o.w) === String(o.h) && String(o.h) === String(o.l));
       var bx = isCube ? 85 : 80, by = isCube ? 85 : 90, bw = isCube ? 90 : 140, bh = isCube ? 90 : 80, bdx = isCube ? 72 : 40, bdy = isCube ? -54 : -28;
       c.poly([[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]], { fill: fill, stroke: edge });
@@ -555454,6 +555720,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var ox = 60, oy = 60;
     var rect = function (x, y, ww, hh, t) {
       c.g.push(S('rect', { x: x, y: y, width: ww, height: hh, fill: 'color-mix(in srgb, var(--accent) 12%, transparent)', stroke: 'var(--accent)', 'stroke-width': 1.6 }));
+      // dimension labels only when the question itself gives the dimensions
       if (t && o.dims) c.text(x + ww / 2, y + hh / 2 + 4, t, { 'font-size': 11 });
     };
     if (kind === 'prism') {
@@ -555461,6 +555728,21 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       for (var i = 0; i < 4; i++) rect(ox + i * (i % 2 ? D1 : W1), oy + D1, i % 2 ? D1 : W1, H1, i % 2 ? String(d) : String(w));
       rect(ox, oy, W1, D1, String(w) + '×' + d);
       rect(ox, oy + D1 + H1, W1, D1, String(w) + '×' + d);
+    } else if (kind === 'triPrism') {
+      var sc2 = Math.min((c.W - 100) / (6 * d), (c.H - 100) / (hgt + Math.sqrt(3) * d));
+      var a2 = Math.max(18, d * sc2), hh2 = hgt * sc2, x02 = c.W / 2 - 1.5 * a2, y02 = (c.H - hh2) / 2;
+      for (var j2 = 0; j2 < 3; j2++) rect(x02 + j2 * a2, y02, a2, hh2, j2 === 1 ? String(hgt) : '');
+      var th2 = a2 * Math.sqrt(3) / 2;
+      c.poly([[x02 + a2, y02], [x02 + 2 * a2, y02], [x02 + 1.5 * a2, y02 - th2]], { stroke: 'var(--accent)', fill: 'color-mix(in srgb, var(--accent) 8%, transparent)' });
+      c.poly([[x02 + a2, y02 + hh2], [x02 + 2 * a2, y02 + hh2], [x02 + 1.5 * a2, y02 + hh2 + th2]], { stroke: 'var(--accent)', fill: 'color-mix(in srgb, var(--accent) 8%, transparent)' });
+    } else if (kind === 'triPyramid') {
+      var side3 = Math.max(50, Math.min(c.W - 140, (c.H - 90) / (Math.sqrt(3) / 2))), h3 = side3 * Math.sqrt(3) / 2;
+      var A3 = [c.W / 2, (c.H - h3) / 2], B3 = [A3[0] - side3 / 2, A3[1] + h3], C3 = [A3[0] + side3 / 2, A3[1] + h3];
+      var mid3 = function (p3, q3) { return [(p3[0] + q3[0]) / 2, (p3[1] + q3[1]) / 2]; };
+      var MAB3 = mid3(A3, B3), MBC3 = mid3(B3, C3), MCA3 = mid3(C3, A3);
+      [[A3, MAB3, MCA3], [MAB3, B3, MBC3], [MCA3, MBC3, C3], [MAB3, MBC3, MCA3]].forEach(function (t3, qi3) {
+        c.poly(t3, { stroke: 'var(--accent)', fill: qi3 === 3 ? 'none' : 'color-mix(in srgb, var(--accent) 8%, transparent)' });
+      });
     } else if (kind === 'pyramid') {
       var B = w * sc, HH = hgt * sc;
       rect(ox, oy + B, B, B, 'base ' + w + '×' + w);
@@ -555487,6 +555769,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var horiz = dir === 'right' || dir === 'left';
     var sgn = (dir === 'right' || dir === 'up') ? 1 : -1;
     var W = c.W, H = c.H, pd = 26;
+    // the vertex sits on one edge (or at the bottom/top) and the curve opens
+    // toward the opposite one; the axes cross at the vertex
     var vx = horiz ? (sgn > 0 ? pd + 8 : W - pd - 8) : W / 2;
     var vy = horiz ? H / 2 : (sgn > 0 ? H - pd - 8 : pd + 8);
     var spanX = horiz ? (W - 2 * pd - 16) : (W - 2 * pd);
@@ -555615,6 +555899,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     c.dot(X(seq[0]), y, { fill: 'var(--accent)' });
     for (var j = 1; j < seq.length; j++) c.dot(X(seq[j]), y, { fill: j === seq.length - 1 ? '#0ea5e9' : 'var(--accent)' });
     var qx = X(seq[seq.length - 1]);
+    // the ? sits under the landing dot; drop it a row when a downward arc
+    // label already occupies that spot
     var qy = downXs.some(function (dx) { return Math.abs(dx - qx) < 16; }) ? y + 62 : y + 40;
     c.text(qx, qy, '?', { 'font-size': 13, fill: 'var(--accent)' });
   }
@@ -556189,9 +556475,10 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     }
     var qLabs = [];
     if (o.quadrants) {
-      var plx = X(x) + 8, ply = Y(y) - 8; 
+      var plx = X(x) + 8, ply = Y(y) - 8; // where the point label will go
       [['I', maxx * 0.45, maxy * 0.75], ['II', minx * 0.45, maxy * 0.75], ['III', minx * 0.45, miny * 0.75], ['IV', maxx * 0.45, miny * 0.75]].forEach(function (q) {
         var qx = X(q[1]), qy = Y(q[2]);
+        // nudge a quadrant name off the point label rather than overprint it
         if (Math.abs(qx - (plx + 17)) < 26 && Math.abs(qy - ply) < 15) qy += (qy <= Y(y) ? -26 : 26);
         qy = Math.max(pd + 10, Math.min(c.H - pd - 6, qy));
         qLabs.push([qx, qy]);
@@ -556237,6 +556524,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       c.line(X(x), Y(y), X(x2), Y(y2), { stroke: 'var(--accent)', 'stroke-width': 2 });
       c.line(X(x), Y(y), X(x2), Y(y), { 'stroke-dasharray': '4 3' });
       c.line(X(x2), Y(y), X(x2), Y(y2), { 'stroke-dasharray': '4 3' });
+      // name the legs but never print their lengths: rise / run is the answer
       c.text((X(x) + X(x2)) / 2, Y(y) + 15, 'run', { 'font-size': 10.5 });
       var riseShort = Math.abs(Y(y2) - Y(y)) < 26;
       c.text(X(x2) + (riseShort ? -8 : 8), (Y(y) + Y(y2)) / 2, 'rise', { 'font-size': 10.5, 'text-anchor': riseShort ? 'end' : 'start' });
@@ -556278,6 +556566,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     }
     pt(x, y);
     var lx = X(x) + srcDX, ly = Y(y) + srcDY, anc = srcAnchor;
+    // keep the point label off a quadrant name: flip it to the other side of the dot
     if (anc === 'start' && qLabs.some(function (q) { return Math.abs(q[0] - (lx + 17)) < 24 && Math.abs(q[1] - ly) < 14; })) {
       lx = X(x) - 8; anc = 'end';
     }
@@ -556717,6 +557006,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     if (o.showCenter !== false) c.text(X(h0) + 6, Y(k0) + 15, '(' + h0 + ', ' + k0 + ')', { 'font-size': 11, fill: c.accent, 'text-anchor': 'start' });
     if (o.showR !== false) {
       c.line(X(h0), Y(k0), X(h0) + rr, Y(k0), { stroke: c.accent, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' });
+      // the radius label sits at the end of the radius line, clear of the center label
       var rEnd = X(h0) + rr + 5, rAnchor = 'start';
       if (rEnd + 30 > c.W) { rEnd = X(h0) - 5; rAnchor = 'end'; }
       c.text(rEnd, Y(k0) + 4, 'r = ' + r, { 'font-size': 11, fill: c.accent, 'text-anchor': rAnchor });
@@ -557164,7 +557454,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
      
     var mcc = /\(x\s*([−+-])\s*(\d+)\)²\s*\+\s*\(y\s*([−+-])\s*(\d+)\)²\s*=\s*(\d+)/.exec(p);
     if (mcc) {
-      it.visual = V.geo({ shape: 'coordcircle', h: mcc[1] === '−' ? +mcc[2] : -(+mcc[2]), k: mcc[3] === '−' ? +mcc[4] : -(+mcc[4]), r: Math.sqrt(+mcc[5]), showCenter: false, showR: false });
+      it.visual = V.geo({ shape: 'coordcircle', h: (mcc[1] === '−' || mcc[1] === '-') ? +mcc[2] : -(+mcc[2]), k: (mcc[3] === '−' || mcc[3] === '-') ? +mcc[4] : -(+mcc[4]), r: Math.sqrt(+mcc[5]), showCenter: false, showR: false });
       return;
     }
     if ((m = /x² \+ y² = (\d+)/.exec(p))) {
@@ -558749,7 +559039,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
     if ((m = /△ABC has vertices A\((-?\d+), (-?\d+)\), B\((-?\d+), (-?\d+)\) and C\((-?\d+), y\)/i.exec(p))) {
-      it.visual = V.coord({ pts: [{ x: +m[1], y: +m[2], label: 'A' }, { x: +m[3], y: +m[4], label: 'B' }, { x: +m[5], y: 0, label: 'C = ?' }], grid: true });
+      it.visual = V.coord({ pts: [{ x: +m[1], y: +m[2], label: 'A' }, { x: +m[3], y: +m[4], label: 'B' }], lines: [{ x: +m[5] }], label: 'C lies on x = ' + m[5], grid: true });
       return;
     }
     if ((m = /Classify the (quadrilateral|triangle) with vertices ([^.]*)/i.exec(p))) {
@@ -558763,11 +559053,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
     if ((m = /x² \+ \(y\s*([−+-])\s*(\d+)\)²\s*=\s*(\d+)/.exec(p))) {
-      it.visual = V.geo({ shape: 'coordcircle', h: 0, k: m[1] === '−' ? +m[2] : -(+m[2]), r: Math.sqrt(+m[3]), showCenter: false, showR: false });
+      it.visual = V.geo({ shape: 'coordcircle', h: 0, k: (m[1] === '−' || m[1] === '-') ? +m[2] : -(+m[2]), r: Math.sqrt(+m[3]), showCenter: false, showR: false });
       return;
     }
     if ((m = /\(x\s*([−+-])\s*(\d+)\)²\s*\+\s*y²\s*=\s*(\d+)/.exec(p))) {
-      it.visual = V.geo({ shape: 'coordcircle', h: m[1] === '−' ? +m[2] : -(+m[2]), k: 0, r: Math.sqrt(+m[3]), showCenter: false, showR: false });
+      it.visual = V.geo({ shape: 'coordcircle', h: (m[1] === '−' || m[1] === '-') ? +m[2] : -(+m[2]), k: 0, r: Math.sqrt(+m[3]), showCenter: false, showR: false });
       return;
     }
      
@@ -558887,7 +559177,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
 
-    
+    /* ============= bank sweep: polar curves and cut-out shapes =========== */
     if ((m = /r = (\d+)\((\d+) \+ cos θ\)/.exec(p))) {
       it.visual = V.geo({ shape: 'polar', kind: 'limacon', a: +m[1], b: +m[2] });
       return;
@@ -558945,7 +559235,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
 
-    
+    /* ========== bank sweep: signed moves and a polygon's sides ========== */
     if ((m = /A drone climbs (\d+) feet and then descends (\d+) feet/i.exec(p))) {
       it.visual = V.geo({ shape: 'twomoves', start: 0, moves: [+m[1], -m[2]] });
       return;
@@ -558970,7 +559260,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       }
     }
 
-    
+    /* a bar graph of the data the card states */
     if ((m = /A bar graph shows each weekday.s reading as (\d+)\/(\d+) of a chapter, for (\d+) days/i.exec(p)) && V.bars) {
       var bd = [], bn = Math.min(7, +m[3]);
       for (var bi = 0; bi < bn; bi++) bd.push({ v: +m[1] / +m[2], label: 'day ' + (bi + 1) });
@@ -558981,7 +559271,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       it.visual = V.bars([{ v: +m[1] / +m[2], label: m[1] + '/' + m[2] }], { yMax: 1, label: 'one bar, on a scale of one chapter' });
       return;
     }
-    
+    /* a data set listed in the text, drawn as a dot plot */
     if ((m = /median of ([\d., ]+?)(?:\.|\?|$)/i.exec(p)) && V.lineplot) {
       var md = m[1].split(/[,\s]+/).filter(function (x) { return x !== ''; });
       var cnt = {};
@@ -559011,9 +559301,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
 </script>
 
 <script>
-
-
-
+/* 178-gen-samediff: real matching cards for the Same/Different skills. */
+/* Same and different: the PK/K skills of that family get real matching cards,
+   not whatever the generic fallback happened to produce. */
 (function () {
   'use strict';
   var GLOB = (typeof window !== 'undefined') ? window : globalThis;
@@ -559041,7 +559331,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function rowOf(cells, label) { return V.grid({ rows: 1, cols: cells.length, cells: [cells], label: label }); }
   function other(rng, arr, not) { return R.pick(rng, arr.filter(function (x) { return x.n !== not.n; })); }
 
-  
+  /* two objects: are they the same, or different? */
   function pairCard(rng, lvl, mode, arr, attr) {
     var same = R.chance(rng, 0.5), a = R.pick(rng, arr), b = same ? a : other(rng, arr, a);
     var vis = rowOf([a.g, b.g], 'two pictures to compare');
@@ -559066,7 +559356,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  
+  /* four objects, exactly one is different */
   function oddCard(rng, lvl, arr) {
     var keep = R.pick(rng, arr), odd = other(rng, arr, keep);
     var set = R.shuffle(rng, [keep, keep, keep, odd]), pos = set.indexOf(odd);
@@ -559080,7 +559370,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  
+  /* first object is a model; find the matching one among the next three */
   function matchFirstCard(rng, lvl, arr) {
     var ref = R.pick(rng, arr), x = other(rng, arr, ref), y = other(rng, arr, x);
     if (y.n === ref.n) y = other(rng, arr, x);
@@ -559095,7 +559385,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  
+  /* count how many share one feature */
   function countCard(rng, lvl, arr) {
     var target = R.pick(rng, arr), n = R.int(rng, 2, 5), cells = [], i;
     for (i = 0; i < n; i++) cells.push(target.g);
@@ -559115,7 +559405,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  
+  /* all of them alike? */
   function allSameCard(rng, lvl, arr) {
     var base = R.pick(rng, arr), all = R.chance(rng, 0.5), cells = [base.g, base.g, base.g], odd2;
     if (!all) { odd2 = other(rng, arr, base); cells[R.int(rng, 0, 2)] = odd2.g; }
@@ -559128,7 +559418,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  
+  /* how many do not match the first picture */
   function countDiffCard(rng, lvl, arr) {
     var model2 = R.pick(rng, arr), cells2 = [model2.g], n2 = R.int(rng, 1, 3), i2, diff2 = 0;
     for (i2 = 0; i2 < 3; i2++) {
@@ -559176,7 +559466,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
   register();
-  
+  /* the imported bank hooks these ids on window load; register again after it. */
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('load', register);
 })();
 </script>
