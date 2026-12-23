@@ -1662,7 +1662,7 @@ class NN_MCTS {
     let sinceCb = 0;
     for (;;) {
       const reqs = [];
-      for (let i = 0; i < 64; i++) { const r = this.descend(); if (!r.node) break; reqs.push(r); }   /* batch cap keeps time slices honest at ~50 evals/s */
+      for (let i = 0; i < 64; i++) { const r = this.descend(); if (!r.node) break; if (reqs.some(q => q.node === r.node)) break; reqs.push(r); }   /* batch cap keeps time slices honest at ~50 evals/s */
       if (!reqs.length) break;
       const B = Math.min(reqs.length, 1024);
       const feat = this._fbuf.subarray(0, B * PLANES * NN);
@@ -8683,6 +8683,7 @@ function makeB28SearchApi(backend, KBoardCls, KFeatCls, rulesFor, replayAll) {
         while (inflight.length < W) {
           const req = this.descend();
           if (req.node.prior !== null) { drain([req]); break; }   /* nothing left to evaluate */
+          if (inflight.some(e => e.node === req.node)) { drain([req]); break; }   /* that leaf is already being evaluated */
           const L = lanes.find(l => l.free && !l.dead); if (!L) { drain([req]); break; }
           L.free = false;
           const f = this._features(req.node, L);
@@ -8723,7 +8724,7 @@ function makeB28SearchApi(backend, KBoardCls, KFeatCls, rulesFor, replayAll) {
         const wr = v == null ? q : (n * q + WR_BLEND * v) / (n + WR_BLEND);
         top.push({ p: a, n, wr, se: n ? Math.sqrt(Math.max(1e-9, wr * (1 - wr) / n)) : 1, prior: root.prior ? root.prior[a] : 0 });
       }
-      if (!top.length && root.prior) for (let p = 0; p < POS; p++) if (root.prior[p] > 1e-4) top.push({ p, n: 0, wr: 0, prior: root.prior[p] });
+      if (!top.length && root.prior) for (let p = 0; p < POS; p++) if (root.prior[p] > 1e-4) top.push({ p, n: 0, wr: 0.5, prior: root.prior[p] });
       top.sort((x, y) => y.n - x.n || y.wr - x.wr || y.prior - x.prior);
       return { top, visits: this.nodes };
     }
@@ -9253,6 +9254,19 @@ const I18N = {
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), X, Y + .5);
       ctx.restore();
     });
+    /* auto-review critical move mark */
+    if (S.review && S.review.mark != null && S.review.mark >= 0) {
+      const [RX, RY] = px(S.review.mark);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,196,84,.95)'; ctx.lineWidth = Math.max(2, cell * .09);
+      ctx.beginPath(); ctx.arc(RX, RY, cell * .42, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(RX, RY, cell * .30, 0, 7); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,196,84,.98)';
+      ctx.font = '700 ' + Math.round(cell * .40) + 'px ' + getComputedStyle(document.body).fontFamily;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('★', RX, RY - cell * .56);
+      ctx.restore();
+    }
     /* ko point marker */
     if (g.koPoint >= 0) { const [X, Y] = px(g.koPoint);
       ctx.save(); ctx.strokeStyle = 'rgba(224,145,63,.8)'; ctx.lineWidth = 1.6; ctx.setLineDash([3, 3]);
@@ -9305,7 +9319,7 @@ const I18N = {
   const aiColor = () => S.youColor === BLACK ? WHITE : BLACK;
   let gen = 0, genWaiters = [];
   const genWait = (g) => new Promise(res => genWaiters.push(() => res(gen !== g)));
-  const bumpGen = () => { gen++; const ws = genWaiters; genWaiters = []; for (const w of ws) w(); };
+  const bumpGen = () => { gen++; const ws = genWaiters; genWaiters = []; for (const w of ws) w(); if (typeof reviewAbort === 'function') reviewAbort(); };
   /* The big network boots asynchronously after page load (it decodes the embedded weight blob and
      builds the WebGPU pipelines, ~1-2 s). Until it is ready __MAKE_SEARCH__ answers from the small
      built-in net — a fine fallback, but it must not be the one that answers while the real engine is
@@ -10183,7 +10197,7 @@ const I18N = {
   $('#btn-resuggest').onclick = () => runSuggestions(true);
   $('#btn-resign').onclick = () => { if (!S.game.over) { S.game.resign(S.youColor); setStatus(); refreshScore(); saveGame(true); } };
   $('#btn-end').onclick = () => { if (!S.game.over) S.game.over = { type: 'count', winner: null };
-    S.pinned = null; S.previewPoint = null; setStatus(); refreshScore(); saveGame(true); runSuggestions(true); toast(t('ended')); };
+    S.pinned = null; S.previewPoint = null; setStatus(); refreshScore(); saveGame(true); runSuggestions(true); toast(t('ended')); autoReview(); };
   $('#btn-save').onclick = () => saveGame();
   $('#btn-load').onclick = () => loadGame('manual');
   $('#btn-load-auto').onclick = () => loadGame('auto');
@@ -10232,7 +10246,121 @@ const I18N = {
   /* =====================================================================
      BOOT
      ===================================================================== */
-  window.__GO_APP__ = { S, newGame, runSuggestions, refreshScore, layout, draw, setScoring, buildUI, waitForEngine, tacticalRerank, toggleMark, saveGame, loadGame };
+  /* =====================================================================
+     AUTO GAME REVIEW (runs on final scoring: finds the winner's most
+     critical move, marks it on the board and explains why)
+     ===================================================================== */
+  const REVIEW_VISITS_COARSE = 4, REVIEW_VISITS_FINE = 14, REVIEW_MAX_MS = 120000;
+  let reviewToken = 0;
+
+  function reviewAbort() {
+    reviewToken++;
+    if (S.review && (S.review.running || S.review.mark != null)) { S.review = null; renderReview(); requestAnimationFrame(draw); }
+  }
+  function renderReview() {
+    const box = $('#sug-list'); if (!box) return;
+    let el = document.getElementById('review-card');
+    if (!S.review) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'review-card';
+      el.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(224,145,63,.45);border-radius:10px;background:rgba(224,145,63,.07);font-size:12.5px;line-height:1.55';
+      box.parentElement.appendChild(el);
+    }
+    const r = S.review;
+    el.innerHTML = `<div style="font-weight:700;letter-spacing:.04em;color:var(--accent);margin-bottom:4px">${S.lang === 'zh' ? '自動復盤 · 關鍵一手' : 'auto review · critical move'}</div>` +
+      r.lines.map(l => `<div>${l}</div>`).join("");
+  }
+
+  async function autoReview() {
+    const g0 = S.game;
+    if (!g0 || !g0.over || g0.stack.length < 12) return;
+    if (S.review && S.review.running) return;
+    const tok = ++reviewToken;
+    const zh = () => S.lang === 'zh';
+    const a0 = g0.analyze(S.marks).score.area;
+    const winner = a0.B > a0.W ? BLACK : a0.W > a0.B ? WHITE : 0;
+    if (!winner) return;
+    S.review = { running: true, mark: null, lines: [zh() ? '全盤分析中…' : 'reviewing the game…'] };
+    renderReview();
+    try {
+      const moves = g0.stack.map(m => ({ p: m.p, color: m.color, pass: !!m.pass }));
+      const newGameLike = () => new (g0.constructor)({ size: S.size, komi: g0.rules.komi, koMode: g0.rules.koMode, scoring: g0.rules.scoring, suicide: g0.rules.suicide });
+      const at = (n) => { const gg = newGameLike(); for (let k = 0; k < n; k++) { const mv = moves[k]; if (mv.pass) gg.pass(mv.color); else { const mm = gg.tryPlay(mv.p, mv.color); if (mm) gg.play(mv.p, mm); else break; } } return gg; };
+      const g = newGameLike();
+      const evals = new Array(moves.length + 1).fill(null);
+      const t0 = performance.now();
+      for (let k = 0; k <= moves.length; k++) {
+        if (tok !== reviewToken) return;
+        if (performance.now() - t0 > REVIEW_MAX_MS) break;
+        const m = (window.__MAKE_SEARCH__ || ((gg, oo) => new MCTS(gg, oo)))(g, { rootChildren: 2, children: 6, c: 1.3, noise: 0 });
+        m.reset(g.toMove, 4242 + k * 13);
+        const st = await m.run(REVIEW_VISITS_COARSE, null, 10, 15000);
+        if (st && st.top && st.top.length) evals[k] = st.top[0].wr;   /* P(side to move wins) */
+        if (k < moves.length) {
+          const mv = moves[k];
+          if (mv.pass) g.pass(mv.color);
+          else { const mm = g.tryPlay(mv.p, mv.color); if (mm) g.play(mv.p, mm); else break; }
+        }
+        if ((k & 7) === 0) { S.review.lines = [zh() ? `全盤分析中… ${k}/${moves.length}` : `reviewing… ${k}/${moves.length}`]; renderReview(); }
+      }
+      if (tok !== reviewToken) return;
+      const smooth = evals.map((v, k) => { if (v == null) return null; const a = [evals[k - 1], v, evals[k + 1]].filter(x => x != null); return a.reduce((x, y) => x + y, 0) / a.length; });
+      const cands = [];
+      for (let i = 0; i < moves.length; i++) {
+        if (moves[i].color !== winner) continue;
+        const before = smooth[i], after = smooth[i + 1];
+        if (before == null || after == null) continue;
+        const wBefore = before, wAfter = 1 - after;   /* winner's win prob before / after the move */
+        cands.push({ i, p: moves[i].p, pass: moves[i].pass, wBefore, wAfter, swing: wAfter - wBefore });
+      }
+      if (!cands.length) {
+        if (tok === reviewToken) { S.review = { running: false, mark: null, lines: [zh() ? '資料不足，無法復盤。' : 'not enough data to review.'] }; renderReview(); }
+        return;
+      }
+      cands.sort((a, b) => (b.swing - a.swing) || ((a.pass ? 1 : 0) - (b.pass ? 1 : 0)));
+      const best = cands.find(x => !x.pass && x.swing >= 0.02) || cands[0];
+      if (best.p >= 0) {   /* refine the numbers around the critical move */
+        const ev = async (gg) => {
+          const m = (window.__MAKE_SEARCH__ || ((x, o) => new MCTS(x, o)))(gg, { rootChildren: 1, children: 8, c: 1.3, noise: 0 });
+          m.reset(gg.toMove, 777);
+          const st = await m.run(REVIEW_VISITS_FINE, null, 10, 30000);
+          return st && st.top && st.top.length ? st.top[0].wr : null;
+        };
+        const gg = at(best.i);
+        if (tok !== reviewToken) return;
+        const b2 = await ev(gg); if (tok !== reviewToken) return;
+        if (b2 != null) best.wBefore = b2;
+        const mv = moves[best.i];
+        if (mv.pass) gg.pass(mv.color); else { const mm = gg.tryPlay(mv.p, mv.color); if (mm) gg.play(mv.p, mm); }
+        const a2 = await ev(gg); if (tok !== reviewToken) return;
+        if (a2 != null) best.wAfter = 1 - a2;
+        best.swing = best.wAfter - best.wBefore;
+      }
+      const flat = best.swing < 0.02;
+      const f = best.p >= 0 ? tacticalFeatures(at(best.i), best.p, winner) : null;
+      const d = best.swing;
+      const adj = d >= 0.30 ? (zh() ? '決定性' : 'decisive') : d >= 0.15 ? (zh() ? '關鍵' : 'critical') : d >= 0.06 ? (zh() ? '重要' : 'important') : (zh() ? '顯著' : 'significant');
+      const pct = v => (v * 100).toFixed(0) + '%';
+      const lines = [];
+      lines.push(`<b>${zh() ? '第' : 'move '}${best.i + 1}${zh() ? '手' : ''}</b> · ${best.pass ? (zh() ? '虛手' : 'pass') : coordName(best.p)} · ${winner === BLACK ? (zh() ? '黑' : 'black') : (zh() ? '白' : 'white')}`);
+      lines.push(`${zh() ? '勝率' : 'win rate'} <b>${pct(best.wBefore)} → ${pct(best.wAfter)}</b> (${d >= 0 ? '+' : ''}${(d * 100).toFixed(0)})`);
+      if (f) {
+        if (f.captures) lines.push(zh() ? `提掉 ${f.captures} 顆敵子` : `captures ${f.captures}`);
+        if (f.savesAtari) lines.push(zh() ? `救回被叫吃的 ${f.savesSize} 子` : `saves ${f.savesSize} stones`);
+        if (f.atariOn && f.atariOn.length) lines.push(zh() ? `叫吃 ${f.atariOn.length} 塊棋${f.ladder ? '（可征子）' : ''}` : `atari${f.ladder ? ' (ladder)' : ''}`);
+        if (f.connectsOwn >= 1) lines.push(zh() ? '連接己方弱棋' : 'connects weak stones');
+        if (f.cutsEnemy >= 1) lines.push(zh() ? '切斷對方' : 'cuts the opponent');
+        if (f.makesEye && !f.falseEye) lines.push(zh() ? '做出真眼' : 'makes a real eye');
+        if (f.selfAtari) lines.push(zh() ? '（自身進入叫吃）' : '(self-atari)');
+      }
+      lines.push(`<span style="opacity:.75">${flat ? (zh() ? '全盤沒有明顯的勝負手，這只是相對最大的一手。' : 'no decisive move found; this is the relative largest.') : (zh() ? `這是勝方全盤${adj}的一手。` : `the winner's most ${adj} move of the game.`)}</span>`);
+      if (tok === reviewToken) { S.review = { running: false, mark: best.p >= 0 ? best.p : null, lines }; renderReview(); requestAnimationFrame(draw); }
+    } catch (e) {
+      if (tok === reviewToken) { S.review = { running: false, mark: null, lines: [(zh() ? '復盤失敗：' : 'review failed: ') + String(e && e.message || e)] }; renderReview(); }
+    }
+  }
+
+  window.__GO_APP__ = { S, newGame, runSuggestions, refreshScore, layout, draw, setScoring, buildUI, waitForEngine, tacticalRerank, toggleMark, saveGame, loadGame, autoReview };
   layout(); buildUI();
   if (!loadGame('auto', true)) newGame();
   else if (S.game.stack.length || S.game.over || S.marks.size) toast(t('autoRestored'));
