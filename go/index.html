@@ -244,6 +244,11 @@ kbd { font: inherit; font-size: 11px; background: rgba(0,0,0,.25); border: 1px s
   .board-col > * + * { margin-top: 12px; }
   .board-wrap { width: min(94vw, 62vh); aspect-ratio: 1 / 1; margin: 4px auto 0; }
   .panel-col { margin-top: 16px; overflow: visible; }
+  /* put the AI auto-analysis card (and its switch) right under the board on phones */
+  #card-sug { order: -2; }
+  #card-ctl { order: -1; }
+  #card-log { order: 1; }
+  #sug-list { max-height: 52vh; overflow-x: hidden; overflow-y: auto; }
   header { flex-wrap: wrap; gap: 10px; }
   header .spacer { flex: 1 1 auto; }
 }
@@ -8729,6 +8734,16 @@ window.__B28_BOOT__ = async function () {
     for (let p = 0; p < 361; p++) for (let c = 0; c < C; c++) out[c * 361 + p] = src[p * C + c];
     return out;
   };
+  const phone = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
+  if (phone && !window.__B28_ALLOW_JS_BIG__ && !window.__B28_ALLOW_BIG__) {
+    /* Big net (300-950 MB f32) + WebGPU upload exhausts mobile memory and stalls/kills the
+       page, so auto-analysis never answers. Keep the fast built-in net on phones.
+       Set __B28_ALLOW_BIG__ before boot to force the big net on a capable device. */
+    window.__B28_MODE__ = 'small';
+    window.__B28_BOOT_PENDING__ = false;
+    window.__B28_W_B64__ = null; window.__B28_W_INT8_BYTES__ = null; window.__B28_W_F32_BYTES__ = null;
+    return false;   /* __MAKE_SEARCH__ keeps answering from the built-in net */
+  }
   let backend;
   try {
     if (navigator.gpu) {
@@ -8740,16 +8755,7 @@ window.__B28_BOOT__ = async function () {
     }
   } catch (e) { console.warn('WebGPU engine failed, JS fallback:', e.message); }
   if (!backend) {
-    
-
-
-    const phone = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
-    if (phone && !window.__B28_ALLOW_JS_BIG__) {
-      window.__B28_MODE__ = 'small';
-      window.__B28_BOOT_PENDING__ = false;   
-      window.__B28_W_B64__ = null; window.__B28_W_INT8_BYTES__ = null;   
-      return false;   
-    }
+    /* phone guard above already handled mobile browsers */
     window.__B28_W_F32_BYTES__ = window.__B28_W_F32_BYTES__ || window.__B28_DQ__();
     backend = { eval: async (bin, glob) => { const o = window.__KN.forward(bin, glob);
       const row = new Float32Array(362); for (let p = 0; p < 361; p++) row[p] = o.policy.pol[p]; row[361] = o.policy.pass2[0];
@@ -8786,13 +8792,18 @@ window.__B28_BOOT__ = async function () {
 };
 
 if (window.__B28_W_B64__ || window.__B28_W_INT8_BYTES__) {
-  
-
-
-  window.__B28_BOOT_PENDING__ = true;
-  const kick = () => { window.__B28_BOOT_PROMISE__ = Promise.resolve().then(() => window.__B28_BOOT__()); };
-  if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(kick, 50);
-  else window.addEventListener('load', kick);
+  const phone = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
+  if (phone && !window.__B28_ALLOW_JS_BIG__ && !window.__B28_ALLOW_BIG__) {
+    /* Skip the big-net boot entirely on phones: no 300-950 MB decode, no 20 s boot wait. */
+    window.__B28_MODE__ = 'small';
+    window.__B28_BOOT_PENDING__ = false;
+    window.__B28_W_B64__ = null; window.__B28_W_INT8_BYTES__ = null; window.__B28_W_F32_BYTES__ = null;
+  } else {
+    window.__B28_BOOT_PENDING__ = true;
+    const kick = () => { window.__B28_BOOT_PROMISE__ = Promise.resolve().then(() => window.__B28_BOOT__()); };
+    if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(kick, 50);
+    else window.addEventListener('load', kick);
+  }
 }
 
 const orig = window.__MAKE_SEARCH__;
