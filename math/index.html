@@ -1008,9 +1008,6 @@ t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
 return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 }
-// One salt mechanism for the whole bank: a skill's starting rng position is
-// derived from its id, so ids that share a generator function still serve
-// different cards, and nothing depends on list order.
 function idSalt(id) {
 var salt = 0, s = String(id == null ? '' : id);
 for (var q = 0; q < s.length; q++) salt = (salt * 31 + s.charCodeAt(q)) % 13;
@@ -10571,11 +10568,11 @@ if (hit.kind === 'frac' && src.charAt(i + hit.s.length) === 's' &&
 !/[a-z]/.test(src.charAt(i + hit.s.length + 1))) {
 hit = { kind: 'fracs', s: hit.s + 's', at: i };
 }
-/* km/h: a fraction that starts on the second letter of a word is not math */
+
 if (hit.kind === 'frac' && /^[a-z]/.test(hit.s) && i > 0 && /[a-z]/i.test(src.charAt(i - 1))) {
 hit = { kind: 'txt', s: hit.s, at: i };
 }
-/* 12/25/2026: a slash chain is a date, not a fraction */
+
 if (hit.kind === 'frac' && /^\/\d/.test(src.slice(i + hit.s.length))) {
 out.push({ kind: 'txt', s: hit.s, at: i }); i += hit.s.length; continue;
 }
@@ -18427,9 +18424,9 @@ sub: function (rng, L, lvl) { var c = R.int(rng, 3, L), b = R.int(rng, 1, cap(c 
 cmp: function (rng, L, lvl) { var a = R.int(rng, 1, L), b = a; var g = 0; while (b === a && g++ < 20) b = R.int(rng, 1, L); return { a: a, b: b, c: Math.max(a, b) }; }
 };
 
-/* Multiplication and division word problems: the family used to send these
- * rows through the addition situation, so a multiply row was served
- * "collected a and b more". The named operation decides the story. */
+
+
+
 function mulDivWP(rng, lvl, p, sk, t, L, op) {
 var o = pick(rng, OBJ), ct = pick(rng, CTX), w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; }));
 if (w2 === w) w2 = WHO[(WHO.indexOf(w) + 1) % WHO.length];
@@ -48594,7 +48591,7 @@ var wrongs = dslips(D(d.n, 2), [D(f[0], 2), D(f[1], 1)]);
 if (wrongs.length < 2) return null;
 return choose(rng, lead(rng, ['Write ' + f[0] + '/' + f[1] + ' as a decimal.', 'Which decimal names the same number as ' + f[0] + '/' + f[1] + '?']),
 dstr(D(d.n, 2)), wrongs, {
-visual: V.frac(1, f[1], f[0], { label: f[0] + '/' + f[1] }),
+visual: V.frac({ n: f[0], d: f[1], label: f[0] + '/' + f[1] }),
 steps: ['Make the denominator ' + (f[1] === 8 ? '1000' : '100') + ': ' + f[0] + '/' + f[1] + ' = ' + (f[1] === 8 ? d.n * 10 / 10 : d.n) + '/1' + (d.p === 2 ? '00' : '0') + '.',
 
 ],
@@ -48629,7 +48626,7 @@ wrongs = wrongs.filter(function (str, i, arr) { return str !== right && arr.inde
 if (wrongs.length < 2) return null;
 return choose(rng, lead(rng, ['Write ' + dstr(D(cents, 2)) + ' as a mixed number.', 'Which mixed number equals ' + dstr(D(cents, 2)) + '?']),
 right, wrongs, {
-visual: V.frac(1, frac[3], frac[2], { label: right }),
+visual: V.frac({ n: frac[2], d: frac[3], label: right }),
 steps: [dstr(D(cents, 2)) + ' is ' + w + ' and ' + frac[0] + (frac[1] === 10 ? ' tenths' : ' hundredths') + '.',
 frac[0] + '/' + frac[1] + ' in lowest terms is ' + frac[2] + '/' + frac[3] + '.',
 'The mixed number in lowest terms is ' + right + '.'],
@@ -48668,7 +48665,7 @@ var wrongs = [String(d.n) + '/10', f[1] + '/' + f[0], String(d.n + 1) + '/' + 10
 if (wrongs.length < 2) return null;
 return choose(rng, lead(rng, ['Which fraction equals ' + dstr(d) + '?', dstr(d) + ' is which fraction?']),
 right, wrongs, {
-visual: V.frac(1, f[1], f[0], { label: dstr(d) }),
+visual: V.frac({ n: f[0], d: f[1], label: dstr(d) }),
 steps: [dstr(d) + ' is ' + d.n + ' hundredths = ' + d.n + '/100.',
 d.n + '/100 reduced is ' + right + '.'],
 teach: 'Read the decimal as hundredths, then reduce to find the fraction.',
@@ -48680,7 +48677,7 @@ var f = tenFrac(), d = asDec(f); if (!d) return null;
 var truth = R.chance(rng, 0.5);
 var shown = truth ? dstr(d) : dstr(D(d.n + 10, 2));
 return UP.judge(lead(rng, [f[0] + '/' + f[1] + ' = ' + shown + '. Is that correct?', 'Someone says ' + f[0] + '/' + f[1] + ' is ' + shown + '. Agree?']), truth, {
-visual: V.frac(1, f[1], f[0]),
+visual: V.frac({ n: f[0], d: f[1] }),
 steps: [f[0] + '/' + f[1] + ' = ' + dstr(d) + '.',
 'The claim says ' + shown + '.',
 'The statement is <b>' + (truth ? 'true' : 'false') + '</b>.'],
@@ -79741,8 +79738,37 @@ function sLonger(rng, lvl, p, sk, wantLong, word) {
 var lim = ceil(p, sk), t = 'cubes', a = int(rng, 3, lim), b = int(rng, 2, lim), g = 0;
 while (b === a && g++ < 30) b = int(rng, 2, lim);
 if (b === a) b = cap(a + 1, 2, lim);
-var ans = wantLong ? (a > b ? ROW2[0] : ROW2[1]) : (a < b ? ROW2[0] : ROW2[1]);
 var longWord = word === 'wide' ? 'wider' : (word || 'long') + 'er', shortWord = word === 'wide' ? 'narrower' : 'shorter';
+var mode = int(rng, 0, 3);
+if (mode === 1) wantLong = !wantLong;
+if (mode === 2) {
+if (a < b) { g = a; a = b; b = g; }
+var diff2 = a - b;
+return mc(rng, sk, 'How many more cubes are in the top row than in the bottom row?', diff2,
+[String(a), String(b), String(diff2 + 1)].filter(function (v) { return +v !== diff2; }), {
+visual: twoRows(a, b, t, 'line them up at the left'),
+explain: ['The top row has ' + a + ' and the bottom row has ' + b + '.', 'Subtract: ' + a + ' − ' + b + ' = ' + diff2 + '.',
+'So the top row has <b>' + diff2 + '</b> more.'],
+teach: 'To compare two rows, match them up and count what is left over.', b: 0.2
+});
+}
+if (mode === 3) {
+var cs3 = threeCounts(rng, lim, false);
+if (cs3[0] === cs3[1] || cs3[1] === cs3[2] || cs3[0] === cs3[2]) cs3 = [1, 2, 3];
+var best3 = cs3[0], i3;
+for (i3 = 1; i3 < 3; i3++) if (wantLong ? cs3[i3] > best3 : cs3[i3] < best3) best3 = cs3[i3];
+var which3 = ['the top row', 'the middle row', 'the bottom row'], seats3 = [];
+for (i3 = 0; i3 < 3; i3++) if (cs3[i3] === best3) seats3.push(i3);
+var at3 = pick(rng, seats3);
+return mc(rng, sk, 'Which row has the ' + (wantLong ? 'most' : 'fewest') + ' cubes?', which3[at3],
+which3.filter(function (v) { return v !== which3[at3]; }), {
+visual: threeRows(cs3, t, 'compare all three rows'),
+explain: ['Count each row: ' + cs3.join(', ') + '.', 'The ' + (wantLong ? 'largest' : 'smallest') + ' count is ' + best3 + '.',
+'So the answer is <b>' + which3[at3] + '</b>.'],
+teach: 'Compare every row before you pick the ' + (wantLong ? 'largest' : 'smallest') + '.', b: 0.3
+});
+}
+var ans = wantLong ? (a > b ? ROW2[0] : ROW2[1]) : (a < b ? ROW2[0] : ROW2[1]);
 return mc(rng, sk, say(rng, sk, 'Which row of ' + t + ' is ' + (wantLong ? longWord : shortWord) + '?', 'Which row is ' + (wantLong ? longWord : shortWord) + '?'),
 'the ' + ans, ['the ' + ROW2[0], 'the ' + ROW2[1], 'they are the same'].filter(function (v) { return v !== 'the ' + ans; }), {
 visual: twoRows(a, b, t, 'line them up at the left'),
@@ -79814,9 +79840,38 @@ teach: 'The container with more cubes in it holds more.', b: 0.2
 function sBalance(rng, lvl, p, sk) {
 var lim = ceil(p, sk), t = pick(rng, NOUNS), a = int(rng, 2, lim), b = int(rng, 1, lim), g = 0;
 while (b === a && g++ < 30) b = int(rng, 1, lim);
+var wIsWeight = /heav|weigh|\blight\b/.test(String((sk && sk.name) || '').toLowerCase());
+var mode = int(rng, 0, 2);
+if (mode === 1) {
+if (a < b) { g = a; a = b; b = g; }
+var diff1 = a - b;
+return mc(rng, sk, 'How many more are in the top row than in the bottom row?', diff1,
+[String(a), String(b), String(diff1 + 1)].filter(function (v) { return +v !== diff1; }), {
+visual: twoRows(a, b, t, 'count each row'),
+explain: ['The top row has ' + a + ' and the bottom row has ' + b + '.', 'Subtract: ' + a + ' − ' + b + ' = ' + diff1 + '.',
+'So the top row has <b>' + diff1 + '</b> more.'],
+teach: 'To compare two rows, match them up and count what is left over.', b: 0.3
+});
+}
+if (mode === 2) {
+var pool2 = [], q2;
+for (q2 = 1; q2 <= lim; q2++) pool2.push(q2);
+pool2 = R.shuffle(rng, pool2);
+var x2 = pool2[0] || 1, y2 = pool2[1] || 2, z2 = pool2[2] || 3;
+var pans = [{ v: x2, label: 'left' }, { v: y2, label: 'middle' }, { v: z2, label: 'right' }];
+var hi2 = pans[0], pj;
+for (pj = 1; pj < 3; pj++) if (pans[pj].v > hi2.v) hi2 = pans[pj];
+var pnames = ['the left one', 'the middle one', 'the right one'], ph = pans.indexOf(hi2);
+return mc(rng, sk, wIsWeight ? 'Which pan is the heaviest?' : 'Which pan has the most?', pnames[ph],
+pnames.filter(function (v, j) { return j !== ph; }), {
+visual: V.bar(pans, { noun: t, label: 'compare the three pans' }),
+explain: ['Compare the three pans: ' + pans.map(function (q) { return q.label + ' has ' + q.v; }).join(', ') + '.',
+'A longer bar means more.', 'So the answer is <b>' + pnames[ph] + '</b>.'],
+teach: wIsWeight ? 'The heaviest pan holds the most objects.' : 'Compare all three before you choose the biggest.', b: 0.4
+});
+}
 var wantHeavy = chance(rng, 0.6);
 var ans = wantHeavy ? (a > b ? 'the left one' : 'the right one') : (a < b ? 'the left one' : 'the right one');
-var wIsWeight = /heav|weigh|\blight\b/.test(String((sk && sk.name) || '').toLowerCase());
 return mc(rng, sk, wIsWeight ? 'Which side is ' + (wantHeavy ? 'heavier' : 'lighter') + '?'
 : say(rng, sk, 'Which side has ' + (wantHeavy ? 'more ' : 'fewer ') + t + '?', 'Which side has ' + (wantHeavy ? 'more' : 'fewer') + '?'),
 ans, ['the left one', 'the right one', 'they are the same'].filter(function (v) { return v !== ans; }), {
@@ -81394,6 +81449,42 @@ var unit = ab ? [a, b] : [a, b, b];
 var row = [], iu;
 for (iu = 0; iu < 5; iu++) row.push(unit[iu % unit.length]);
 var ans = unit[5 % unit.length];
+var mode = int(rng, 0, 3);
+if (mode === 1) {
+var at = int(rng, 1, 4), rowM = row.slice(), ansM = rowM[at];
+rowM[at] = '?';
+var wrongM = unit.filter(function (v, j, arr) { return v !== ansM && arr.indexOf(v) === j; });
+wrongM.push(pick(rng, otherGroup(rng, g).any));
+return mc(rng, sk, say(rng, sk, 'Which one is missing from the pattern?', 'Which one is missing?'), ansM, wrongM, {
+visual: V.grid({ rows: 1, cols: 5, cells: [rowM], label: 'find the missing one' }),
+explain: ['Say the pattern as it is drawn.', 'It repeats ' + unit.join(', ') + ' over and over.',
+'So the missing one is <b>' + ansM + '</b>.'],
+teach: 'The repeating unit tells you what belongs in each spot.', b: -0.1
+});
+}
+if (mode === 2) {
+var unit2 = [a, b], row2 = [], iu2;
+for (iu2 = 0; iu2 < 6; iu2++) row2.push(unit2[iu2 % 2]);
+var afterItem = chance(rng, 0.5) ? a : b, ansAfter = afterItem === a ? b : a;
+return mc(rng, sk, 'What comes right after the ' + afterItem + ' in the pattern?', ansAfter,
+[afterItem, pick(rng, otherGroup(rng, g).any)], {
+visual: V.grid({ rows: 1, cols: 6, cells: [row2], label: 'read the pattern in order' }),
+explain: ['Read the pattern: ' + row2.join(', ') + '.', 'Every ' + afterItem + ' is followed by ' + ansAfter + '.',
+'So the answer is <b>' + ansAfter + '</b>.'],
+teach: 'In a repeating pattern each item always has the same follower.', b: 0.1
+});
+}
+if (mode === 3 && p && p.kind === 'growing') {
+var startG = int(rng, 1, 2), stepG = int(rng, 1, 2), rowsG = [startG, startG + stepG, startG + 2 * stepG], nextG = startG + 3 * stepG;
+var cellsG = rowsG.map(function (v) { var rr = [], qq; for (qq = 0; qq < nextG; qq++) rr.push(qq < v ? '●' : ''); return rr; });
+return mc(rng, sk, 'The rows grow by ' + stepG + ' each time. How many dots are in the next row?', nextG,
+[rowsG[2], nextG + 1, nextG - 1].filter(function (v) { return v !== nextG && v >= 0; }), {
+visual: V.grid({ rows: 3, cols: nextG, cells: cellsG, rowLabels: ['first', 'second', 'third'], label: 'the rows so far' }),
+explain: ['Count the rows: ' + rowsG.join(', ') + '.', 'Each row has ' + stepG + ' more than the one before.',
+'So the next row has <b>' + nextG + '</b> dots.'],
+teach: 'A growing pattern adds the same amount each step.', b: 0.2
+});
+}
 return mc(rng, sk, say(rng, sk, 'What comes next in the pattern?', 'What comes next?'), ans,
 [a, b].filter(function (v) { return v !== ans; }).concat([pick(rng, otherGroup(rng, g).any)]), {
 visual: V.grid({ rows: 1, cols: 6, cells: [[row[0], row[1], row[2], row[3], row[4], '?']], label: 'say the pattern as you read it' }),
@@ -81477,12 +81568,29 @@ function sLeftRight(rng, lvl, p, sk) {
 var g = pick(rng, GROUPS), a = pick(rng, g.any);
 var b = pick(rng, g.any.filter(function (v) { return v !== a; })) || pick(rng, g.any);
 var c = pick(rng, g.any.filter(function (v) { return v !== a && v !== b; })) || pick(rng, g.any);
-var cells = [a, b, c], wantLeft = chance(rng, 0.5), ans = wantLeft ? a : c;
-return mc(rng, sk, say(rng, sk, 'Which one is on the ' + (wantLeft ? 'left' : 'right') + '?', 'Which one is on the ' + (wantLeft ? 'left' : 'right') + '?'), ans,
+var cells = [a, b, c], mode = int(rng, 0, 3), ans, ask, why;
+if (mode === 0) {
+var wantLeft = chance(rng, 0.5);
+ans = wantLeft ? a : c;
+ask = 'Which one is on the ' + (wantLeft ? 'left' : 'right') + '?';
+why = 'The ' + (wantLeft ? 'first one on the left' : 'last one on the right') + ' is ' + ans + '.';
+} else if (mode === 1) {
+ans = b; ask = 'Which one is in the middle?';
+why = 'The middle one sits between the other two: ' + ans + '.';
+} else if (mode === 2) {
+ans = b; ask = 'Which one is between ' + a + ' and ' + c + '?';
+why = a + ' and ' + c + ' are at the ends, so the one between them is ' + ans + '.';
+} else {
+var leftOf = chance(rng, 0.5);
+ans = leftOf ? a : c;
+ask = 'Which one is just ' + (leftOf ? 'left' : 'right') + ' of ' + b + '?';
+why = 'Start at ' + b + '; one step ' + (leftOf ? 'left' : 'right') + ' is ' + ans + '.';
+}
+return mc(rng, sk, say(rng, sk, ask, ask), ans,
 cells.filter(function (v) { return v !== ans; }), {
 visual: V.grid({ rows: 1, cols: 3, cells: [cells], label: 'read it left to right' }),
-explain: ['Read the row from left to right.', 'The ' + (wantLeft ? 'first one on the left' : 'last one on the right') + ' is ' + ans + '.', 'So the answer is <b>' + ans + '</b>.'],
-teach: 'Left is the start of the row; right is the end.', b: 0.1
+explain: ['Read the row from left to right: ' + cells.join(', ') + '.', why, 'So the answer is <b>' + ans + '</b>.'],
+teach: 'Left is the start of the row, right is the end, and the middle is between them.', b: 0.1
 });
 }
 
@@ -81547,7 +81655,7 @@ if (typeof lead === 'function') { var li = lead(rng, lvl, p, sk); if (li) return
 return route(rng, lvl, p, sk, lead);
 });
 if (typeof G === 'function') {
-G('pk-left_and_right', function (rng, lvl) { return sLeftRight(rng, lvl, {}, null) || route(rng, lvl, {}, null, null); });
+G('pk-left_and_right', function (rng, lvl, p, sk) { sk = sk || GLOB.SKILL_BY_ID['pk-left_and_right']; return sLeftRight(rng, lvl, p || {}, sk) || route(rng, lvl, p || {}, sk, null); });
 G('pk-top_and_bottom', function (rng, lvl) { return route(rng, lvl, {}, null, function (r, l, pp, ss) { return sAboveBelow(r, l, pp, ss, true); }); });
 }
 })();
@@ -81602,6 +81710,35 @@ var kind = chance(rng, 0.4) ? 'weight' : (chance(rng, 0.5) ? 'capacity' : 'lengt
 var obj = { weight: 'rocks', capacity: 'buckets', length: 'pencil' }[kind];
 var answers = { weight: 'scales', capacity: 'cup', length: 'ruler' };
 var pool = ['scales', 'cup', 'ruler'];
+var whatTxt = { weight: 'how heavy something is', capacity: 'how much a bucket holds', length: 'how long a pencil is' };
+var mode = int(rng, 0, 3);
+if (mode === 1) {
+return mc(rng, sk, 'What can you measure with the ' + answers[kind] + '?', whatTxt[kind],
+['weight', 'capacity', 'length'].filter(function (v) { return v !== kind; }).map(function (v) { return whatTxt[v]; }), {
+visual: V.grid({ rows: 1, cols: 1, cells: [[obj]], noun: obj, label: 'look at it' }),
+explain: ['The ' + answers[kind] + ' is a tool for ' + whatTxt[kind] + '.', 'So the answer is <b>' + whatTxt[kind] + '</b>.'],
+teach: 'Each measuring tool matches one kind of quantity.', b: 0
+});
+}
+if (mode === 2) {
+var unitOf = { weight: 'pounds', capacity: 'cups', length: 'inches' };
+var unitPool = ['pounds', 'cups', 'inches'];
+return mc(rng, sk, 'Which unit measures ' + whatTxt[kind] + '?', unitOf[kind],
+unitPool.filter(function (v) { return v !== unitOf[kind]; }), {
+visual: V.grid({ rows: 1, cols: 1, cells: [[obj]], noun: obj, label: 'look at it' }),
+explain: ['We are measuring ' + kind + '.', 'The unit for that is the ' + unitOf[kind] + '.', 'So the answer is <b>' + unitOf[kind] + '</b>.'],
+teach: 'Weigh in pounds, fill in cups, and measure length in inches.', b: 0.1
+});
+}
+if (mode === 3) {
+var allObjs = ['the rocks', 'the buckets', 'the pencil'];
+return mc(rng, sk, 'Which one would you weigh?', 'the rocks',
+allObjs.filter(function (v) { return v !== 'the rocks'; }), {
+visual: V.grid({ rows: 1, cols: 1, cells: [['rocks', 'buckets', 'pencil']], noun: 'objects', label: 'look at them' }),
+explain: ['Weighing finds how heavy something is.', 'The rocks are the ones you would weigh on a scale.', 'So the answer is <b>the rocks</b>.'],
+teach: 'A scale measures weight, so use it on things whose weight matters.', b: 0.15
+});
+}
 var askT = 'What do you use to measure ' + { weight: 'how heavy the rocks are', capacity: 'how much the buckets hold', length: 'how long the pencil is' }[kind] + '?';
 return mc(rng, sk, say(rng, sk, askT, askT), answers[kind],
 pool.filter(function (v) { return v !== answers[kind]; }), {
@@ -121018,6 +121155,28 @@ function earlyBandCard(rng, sk, band, lvl) {
 if (band === 'PK' || band === 'K') {
 var n = int(rng, 2, 6);
 var noun = pick(rng, ['apples', 'stars', 'fish', 'flowers']);
+var nMode = int(rng, 0, 2);
+if (nMode === 1 && n < 10) {
+var needT = 10 - n, needOpts = [String(needT)];
+[n + 1, needT + 1, needT - 1].forEach(function (v) { if (v > 0 && v <= 10 && needOpts.indexOf(String(v)) < 0 && needOpts.length < 3) needOpts.push(String(v)); });
+var needShown = shuffled(rng, needOpts);
+return I_choice('The frame shows ' + n + '. How many more make ten?', needShown, needShown.indexOf(String(needT)), {
+visual: V.tenframe(n, { label: 'count the empty squares', noun: noun }),
+explain: ['Count the counters on the frame: ' + n + '.', 'Count the empty squares: ' + needT + '.',
+n + ' and ' + needT + ' make ten, so the answer is <b>' + needT + '</b>.'],
+teach: 'A full frame holds ten, so the empty squares are what is missing.', b: bFor(lvl) + 0.2
+});
+}
+if (nMode === 2) {
+var nextN = n + 1, nextOpts = [String(nextN), String(n), String(nextN + 1)];
+var nextShown = shuffled(rng, nextOpts);
+return I_choice('The frame shows ' + n + '. What number comes next when you count?', nextShown, nextShown.indexOf(String(nextN)), {
+visual: V.tenframe(n, { label: 'count the ' + noun, noun: noun }),
+explain: ['Count the pictures on the frame: ' + n + '.', 'The next number when counting is one more: ' + n + ' + 1 = ' + nextN + '.',
+'So the answer is <b>' + nextN + '</b>.'],
+teach: 'The next number is always one more than the one you have.', b: bFor(lvl) + 0.1
+});
+}
 var nOpts = [String(n)];
 [n + 1, n - 1, n + 2].forEach(function (v) { if (v >= 0 && nOpts.indexOf(String(v)) < 0 && nOpts.length < 3) nOpts.push(String(v)); });
 var nShown = shuffled(rng, nOpts);
@@ -254356,7 +254515,7 @@ SKILL_GEN[id].__imported = true;
 var YOUNG_BANDS = { PK: 1, K: 1, G1: 1, G2: 1 };
 var BANK_TEX = /(\$(?![0-9])|\\[a-z]{2,}|√|π|∈|≤|≥|≈|∑|∏|⌊|⌋|ℕ|ℝ|ℤ|ℚ|[a-z0-9]\^|°)/i;
 var BANK_SENIOR = /(average|mean\b|median|mode\b|percent|probability|permutation|combination|arrangement|modulo|congruent|matrix|matrices|vector|calculus|derivative|integral|polynomial|quadratic|logarithm|\blog\b|prime\b|fibonacci|theorem|prove|proof|lemma|corollary|eigen|determinant|factorial|factors? of|ordered pair|base \d+|base ten|\bmod\b|digit|tens digit|ones digit|twice as many|half as many|three times as many|[#\d]+ times as many|working together|works? alone|alone in|per (hour|second|minute|day)|every [#\d]+ (seconds?|minutes?|hours?)|lattice|consecutive|mirror|toss|coins?\b|heads|tails|pie chart|survey|in how many ways|how many ways|number of ways|ways to|distinct|choose|selected|partition|schedule|graph with|vertices|topolog|metric space|open, closed|determine (whether|the)|show that|justify|let [a-z]|equation|solve for|sum of (the )?(two|three|\d+) numbers|thunderstorm|honey|seahorses?|diagonals|fifty|hundred\b|thousand|years (old|older)|calculate the age|multiply my number|chose a number|chosen a number|certain number|each (day|hour|minute)|greatest number of|product of|sum of tens|imaginary|\breal numbers?\b|\b[a-z]\s*=\s*[a-z0-9(]|if [a-z][^.]{0,40} then)/i;
-var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+)/i;
+var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+|\bthen\b|each (level|song|gift|student|item|pie|box|bag)|at least two|polyhedron|a (day|week)|seconds later|\d+\s*\+\s*\d+\s*\+\s*\d+)/i;
 function bankYoung(id) {
 var sk = SKILL_BY_ID && SKILL_BY_ID[id];
 return !!(sk && YOUNG_BANDS[sk.band]);
@@ -254373,8 +254532,13 @@ return false;
 }
 var BANK_MAX = { PK: 20, K: 120, G1: 120, G2: 1200 };
 function bankCap(id) {
-var sk = SKILL_BY_ID && SKILL_BY_ID[id];
-return (sk && BANK_MAX[sk.band]) || 0;
+var sk = SKILL_BY_ID && SKILL_BY_ID[id], cap = (sk && BANK_MAX[sk.band]) || 0, m;
+if (!cap || !sk) return 0;
+if (!/money|dollar|cent|coin/i.test(String(sk.name || ''))) {
+m = /up to (\d+)/i.exec(String(sk.name || ''));
+if (m) cap = Math.min(cap, +m[1]);
+}
+return cap;
 }
 function bankMaxNum(txt) {
 var nums = String(txt || '').match(/\d+(?:[.,]\d+)?/g) || [], i, v, max = 0;
@@ -254922,7 +255086,6 @@ var kids = bars.map(function (b, bi) {
 var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
-// one part much bigger than the rest must LOOK that way, not be equal slices
 var spans = [];
 if (b.unequal && d > 1) {
 spans.push(0.55);
@@ -255141,6 +255304,17 @@ coord: function (v) {
         if (!ln) return;
         if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
         var m = +ln.m || 0, b = +ln.b || 0;
+        if (ln.expr && root.evalExpr) {
+          var ed = '', ep = false;
+          for (var ei = 0; ei <= 64; ei++) {
+            var ex = xmin + (xmax - xmin) * ei / 64, ey = root.evalExpr(ln.expr, { x: ex });
+            if (!isFinite(ey) || ey > ymax * 3 || ey < ymin * 3) { ep = false; continue; }
+            ed += (ep ? ' L' : ' M') + X(ex).toFixed(1) + ' ' + Y(ey).toFixed(1); ep = true;
+          }
+          g.push(s('path', { d: ed, fill: 'none', stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
+          if (ln.label) putLabel(String(ln.label), W - pd - 4 - String(ln.label).length * 6, pd + 12 + i * 14, 'lbl');
+          return;
+        }
         var x0 = ln.from != null ? +ln.from : xmin, y0 = m * x0 + b, yEnd = m * xmax + b;
         g.push(s('line', { x1: X(x0), y1: Y(y0), x2: X(xmax), y2: Y(yEnd), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
         if (ln.from != null) {
@@ -255204,7 +255378,7 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 
 angle: function (v) {
       var raw = +v.a || 0, deg = ((raw % 360) + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-      if (deg === 0 && raw) deg = 360; // a full turn is 360°, not 0°
+      if (deg === 0 && raw) deg = 360; 
       var a1 = 0, a2 = deg * Math.PI / 180;
       var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
       var large = deg > 180 ? 1 : 0;
@@ -255516,7 +255690,6 @@ t.insertBefore(tr2, t.firstChild);
 return h('div', { class: 'viz' }, [t, caption(o.label)]);
 }
 };
-// what each inline visual shows, for its accessible name
 var VIS_LABEL = {
 grid: 'a grid of counted objects', array: 'an array of objects', table: 'a table',
 numline: 'a number line', tally: 'a tally count', tallychart: 'a tally chart',
@@ -256887,7 +257060,13 @@ for (c = 0; c < cols; c++) {
 var val = cells[r] && cells[r][c];
 if (val == null || val === '') continue;
 pdfBox(g, 72 + c * cw + 2, 30 + r * ch + 2, cw - 4, ch - 4, null, '#d8dbe2');
-pdfTxt(g, val, 72 + c * cw + cw / 2, 30 + r * ch + ch / 2, Math.min(24, cw * .55), '#222');
+var shp = (v.shapes || o.shapes || [])[r * cols + c];
+if (shp === 'half-circle' || shp === 'half-sphere') {
+var hcx = 72 + c * cw + cw / 2, hcy = 30 + r * ch + ch / 2, hr = Math.min(16, ch / 2 - 6);
+g.x.beginPath(); g.x.arc(hcx, hcy, hr, Math.PI, Math.PI * 2); g.x.closePath();
+g.x.fillStyle = '#e8eefc'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+if (shp === 'half-sphere') { g.x.beginPath(); g.x.ellipse(hcx, hcy, hr, hr * .32, 0, 0, Math.PI); g.x.stroke(); }
+} else pdfTxt(g, val, 72 + c * cw + cw / 2, 30 + r * ch + ch / 2, Math.min(24, cw * .55), '#222');
 }
 }
 if (o.label || v.label) pdfTxt(g, o.label || v.label, W / 2, H - 14, 13, '#666');
@@ -256982,7 +257161,11 @@ if (!bars.length && v.parts) bars = [{ n: 0, d: v.parts.length }];
 H = Math.max(100, bars.length * 70 + 36); g = make(H);
 bars.forEach(function (b, k) {
 var dd = b.d || (v.parts ? v.parts.length : 4), nn = b.n || 0, bw = 480, bx = 70, by = 24 + k * 70;
-for (i = 0; i < dd; i++) pdfBox(g, bx + i * bw / dd, by, bw / dd, 34, i < nn ? '#cfe0ff' : '#f7f7fa', '#8b93a7');
+var copies = dd > 0 ? Math.max(1, Math.ceil(nn / dd)) : 1, gap = copies > 1 ? 8 : 0, cw2 = (bw - gap * (copies - 1)) / copies;
+for (var ci = 0; ci < copies; ci++) {
+var shaded = Math.min(dd, nn - ci * dd), x0b = bx + ci * (cw2 + gap);
+for (i = 0; i < dd; i++) pdfBox(g, x0b + i * cw2 / dd, by, cw2 / dd, 34, i < shaded ? '#cfe0ff' : '#f7f7fa', '#8b93a7');
+}
 pdfTxt(g, b.label || (nn + '/' + dd), W / 2, by + 50, 13, '#555');
 });
 break;
@@ -257116,7 +257299,10 @@ case 'circle': {
 H = 210; g = make(H);
 var ccx = W / 2, ccy = 105, crad = 78;
 var sl = v.slices || (o && o.slices) || null;
-g.x.beginPath(); g.x.arc(ccx, ccy, crad, 0, Math.PI * 2); g.x.strokeStyle = '#333'; g.x.lineWidth = 1.5; g.x.stroke();
+var nParts = o.parts ? Math.max(2, Math.min(24, Math.round(+o.parts))) : 0;
+var deg = +((o && o.angle != null) ? o.angle : (v.deg != null ? v.deg : v.a)) || 0;
+var ang0 = Math.max(0, Math.min(360, deg));
+if ((sl && sl.length) || nParts || !ang0) { g.x.beginPath(); g.x.arc(ccx, ccy, crad, 0, Math.PI * 2); g.x.strokeStyle = '#333'; g.x.lineWidth = 1.5; g.x.stroke(); }
 if (sl && sl.length) {
 var tot = sl.reduce(function (q, x) { return q + (+x.v || 0); }, 0) || 1, ang = -Math.PI / 2;
 sl.forEach(function (x, ix) {
@@ -257127,9 +257313,24 @@ var mid = ang + a2 / 2;
 if (x.label) pdfTxt(g, x.label, ccx + Math.cos(mid) * crad * 0.62, ccy + Math.sin(mid) * crad * 0.62, 11, '#333');
 ang += a2;
 });
+} else if (nParts) {
+for (var q = 0; q < nParts; q++) {
+var aa = -Math.PI / 2 + q * 2 * Math.PI / nParts;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.lineTo(ccx + crad * Math.cos(aa), ccy + crad * Math.sin(aa)); g.x.strokeStyle = '#333'; g.x.stroke();
+}
+var take = Math.max(0, Math.min(nParts, Math.round(+o.take || 0)));
+for (q = 0; q < take; q++) {
+var b0 = -Math.PI / 2 + q * 2 * Math.PI / nParts, b1 = b0 + 2 * Math.PI / nParts;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.arc(ccx, ccy, crad, b0, b1); g.x.closePath(); g.x.fillStyle = '#cfe0ff'; g.x.fill();
+}
+} else if (ang0) {
+var e0 = -Math.PI / 2, e1 = e0 + ang0 * Math.PI / 180;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.arc(ccx, ccy, crad, e0, e1); g.x.closePath();
+g.x.fillStyle = '#cfe0ff'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.lineTo(ccx, ccy - crad); g.x.strokeStyle = '#333'; g.x.stroke();
+pdfTxt(g, ang0 + '°', ccx, ccy, 20, '#333');
 } else {
-var deg = +((o && typeof o === 'number') ? o : (v.deg != null ? v.deg : v.a)) || 0;
-pdfTxt(g, deg + '°', ccx, ccy, 20, '#333');
+pdfTxt(g, '0°', ccx, ccy, 20, '#333');
 }
 break;
 }
@@ -257138,6 +257339,22 @@ H = 190; g = make(H);
 var nm = v.shape || (o && o.shape) || 'solid';
 var ww = (o && o.w) || 3, hh2 = (o && o.h) || 3, ll = (o && o.l) || 3;
 var bx = 200, by = 60, bw2 = 130, bh2 = 70, dx = 34, dy = 26;
+if (nm === 'sphere' || nm === 'hemisphere' || nm === 'half-sphere') {
+var scx = W / 2, scy = 78, sr = 48;
+g.x.beginPath();
+if (nm === 'sphere') g.x.arc(scx, scy, sr, 0, Math.PI * 2);
+else g.x.arc(scx, scy, sr, Math.PI, Math.PI * 2);
+g.x.closePath(); g.x.fillStyle = '#eef3ff'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+if (nm === 'sphere') {
+g.x.beginPath(); g.x.ellipse(scx, scy, sr, sr * .3, 0, 0, Math.PI * 2); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1; g.x.stroke();
+g.x.beginPath(); g.x.ellipse(scx, scy, sr * .32, sr, 0, 0, Math.PI * 2); g.x.strokeStyle = '#8b93a7'; g.x.stroke();
+} else {
+g.x.beginPath(); g.x.ellipse(scx, scy, sr, sr * .3, 0, 0, Math.PI * 2); g.x.strokeStyle = '#5b7fd1'; g.x.stroke();
+}
+pdfTxt(g, String(nm).replace(/_/g, ' '), W / 2, H - 34, 15, '#333');
+if (o && o.r != null) pdfTxt(g, 'r = ' + o.r, W / 2, H - 16, 12, '#666');
+break;
+}
 pdfBox(g, bx, by, bw2, bh2, '#eef3ff', '#5b7fd1');
 g.x.strokeStyle = '#5b7fd1'; g.x.beginPath(); g.x.moveTo(bx, by); g.x.lineTo(bx + dx, by - dy); g.x.lineTo(bx + bw2 + dx, by - dy); g.x.lineTo(bx + bw2, by); g.x.stroke();
 g.x.beginPath(); g.x.moveTo(bx + bw2, by); g.x.lineTo(bx + bw2 + dx, by - dy); g.x.lineTo(bx + bw2 + dx, by + bh2 - dy); g.x.lineTo(bx + bw2, by + bh2); g.x.stroke();
@@ -262323,7 +262540,7 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
         if (n + k > 999 && base === 100) n = Math.min(n, 900 - k + R.int(rng, 0, 99));
       }
       var sum = n + k;
-      var t = R.int(rng, 0, 2);
+      var t = R.int(rng, 0, 4);
       if (t === 0) {
         return I_num('What is ' + n + ' + ' + k + '?', sum, {
           explain: ['Line up the place values: ' + n + ' and ' + k + '.', 'Only the ' + (base === 100 ? 'hundreds' : 'tens') + ' digit changes: ' + n + ' + ' + k + ' = ' + sum + '.', 'Therefore the sum is <b>' + sum + '</b>.'],
@@ -262334,6 +262551,19 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
         return I_num(n + ' + ___ = ' + sum + '. What number goes in the blank?', k, {
           explain: ['The total is ' + sum + ' and one part is ' + n + '.', 'Subtract to find the other part: ' + sum + ' − ' + n + ' = ' + k + '.', 'Therefore the missing number is <b>' + k + '</b>.'],
           teach: 'A missing addend is the total minus the known part.', b: 0.2
+        });
+      }
+      if (t === 3) {
+        return I_num('What is ' + k + ' more than ' + n + '?', sum, {
+          explain: ['More than means add: ' + n + ' + ' + k + '.', 'Only the ' + (base === 100 ? 'hundreds' : 'tens') + ' place changes: ' + n + ' + ' + k + ' = ' + sum + '.', 'Therefore ' + k + ' more than ' + n + ' is <b>' + sum + '</b>.'],
+          teach: 'Adding a multiple of ten or a hundred moves that digit, not the ones.', b: 0.15
+        });
+      }
+      if (t === 4) {
+        var sum2 = sum + k;
+        return I_num('What is ' + n + ' + ' + k + ' + ' + k + '?', sum2, {
+          explain: ['Add the first ' + k + ': ' + n + ' + ' + k + ' = ' + sum + '.', 'Add ' + k + ' again: ' + sum + ' + ' + k + ' = ' + sum2 + '.', 'Therefore the total is <b>' + sum2 + '</b>.'],
+          teach: 'Adding the same multiple twice moves that place two steps.', b: 0.25
         });
       }
       var claim = R.chance(rng, 0.5) ? sum : sum + base;
@@ -394832,7 +395062,7 @@ SKILL_GEN[id].__imported = true;
 var YOUNG_BANDS = { PK: 1, K: 1, G1: 1, G2: 1 };
 var BANK_TEX = /(\$(?![0-9])|\\[a-z]{2,}|√|π|∈|≤|≥|≈|∑|∏|⌊|⌋|ℕ|ℝ|ℤ|ℚ|[a-z0-9]\^|°)/i;
 var BANK_SENIOR = /(average|mean\b|median|mode\b|percent|probability|permutation|combination|arrangement|modulo|congruent|matrix|matrices|vector|calculus|derivative|integral|polynomial|quadratic|logarithm|\blog\b|prime\b|fibonacci|theorem|prove|proof|lemma|corollary|eigen|determinant|factorial|factors? of|ordered pair|base \d+|base ten|\bmod\b|digit|tens digit|ones digit|twice as many|half as many|three times as many|[#\d]+ times as many|working together|works? alone|alone in|per (hour|second|minute|day)|every [#\d]+ (seconds?|minutes?|hours?)|lattice|consecutive|mirror|toss|coins?\b|heads|tails|pie chart|survey|in how many ways|how many ways|number of ways|ways to|distinct|choose|selected|partition|schedule|graph with|vertices|topolog|metric space|open, closed|determine (whether|the)|show that|justify|let [a-z]|equation|solve for|sum of (the )?(two|three|\d+) numbers|thunderstorm|honey|seahorses?|diagonals|fifty|hundred\b|thousand|years (old|older)|calculate the age|multiply my number|chose a number|chosen a number|certain number|each (day|hour|minute)|greatest number of|product of|sum of tens|imaginary|\breal numbers?\b|\b[a-z]\s*=\s*[a-z0-9(]|if [a-z][^.]{0,40} then)/i;
-var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+)/i;
+var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+|\bthen\b|each (level|song|gift|student|item|pie|box|bag)|at least two|polyhedron|a (day|week)|seconds later|\d+\s*\+\s*\d+\s*\+\s*\d+)/i;
 function bankYoung(id) {
 var sk = SKILL_BY_ID && SKILL_BY_ID[id];
 return !!(sk && YOUNG_BANDS[sk.band]);
@@ -394849,8 +395079,13 @@ return false;
 }
 var BANK_MAX = { PK: 20, K: 120, G1: 120, G2: 1200 };
 function bankCap(id) {
-var sk = SKILL_BY_ID && SKILL_BY_ID[id];
-return (sk && BANK_MAX[sk.band]) || 0;
+var sk = SKILL_BY_ID && SKILL_BY_ID[id], cap = (sk && BANK_MAX[sk.band]) || 0, m;
+if (!cap || !sk) return 0;
+if (!/money|dollar|cent|coin/i.test(String(sk.name || ''))) {
+m = /up to (\d+)/i.exec(String(sk.name || ''));
+if (m) cap = Math.min(cap, +m[1]);
+}
+return cap;
 }
 function bankMaxNum(txt) {
 var nums = String(txt || '').match(/\d+(?:[.,]\d+)?/g) || [], i, v, max = 0;
@@ -395398,7 +395633,6 @@ var kids = bars.map(function (b, bi) {
 var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
-// one part much bigger than the rest must LOOK that way, not be equal slices
 var spans = [];
 if (b.unequal && d > 1) {
 spans.push(0.55);
@@ -395617,6 +395851,17 @@ coord: function (v) {
         if (!ln) return;
         if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
         var m = +ln.m || 0, b = +ln.b || 0;
+        if (ln.expr && root.evalExpr) {
+          var ed = '', ep = false;
+          for (var ei = 0; ei <= 64; ei++) {
+            var ex = xmin + (xmax - xmin) * ei / 64, ey = root.evalExpr(ln.expr, { x: ex });
+            if (!isFinite(ey) || ey > ymax * 3 || ey < ymin * 3) { ep = false; continue; }
+            ed += (ep ? ' L' : ' M') + X(ex).toFixed(1) + ' ' + Y(ey).toFixed(1); ep = true;
+          }
+          g.push(s('path', { d: ed, fill: 'none', stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
+          if (ln.label) putLabel(String(ln.label), W - pd - 4 - String(ln.label).length * 6, pd + 12 + i * 14, 'lbl');
+          return;
+        }
         var x0 = ln.from != null ? +ln.from : xmin, y0 = m * x0 + b, yEnd = m * xmax + b;
         g.push(s('line', { x1: X(x0), y1: Y(y0), x2: X(xmax), y2: Y(yEnd), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
         if (ln.from != null) {
@@ -395680,7 +395925,7 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 
 angle: function (v) {
       var raw = +v.a || 0, deg = ((raw % 360) + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-      if (deg === 0 && raw) deg = 360; // a full turn is 360°, not 0°
+      if (deg === 0 && raw) deg = 360; 
       var a1 = 0, a2 = deg * Math.PI / 180;
       var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
       var large = deg > 180 ? 1 : 0;
@@ -395992,7 +396237,6 @@ t.insertBefore(tr2, t.firstChild);
 return h('div', { class: 'viz' }, [t, caption(o.label)]);
 }
 };
-// what each inline visual shows, for its accessible name
 var VIS_LABEL = {
 grid: 'a grid of counted objects', array: 'an array of objects', table: 'a table',
 numline: 'a number line', tally: 'a tally count', tallychart: 'a tally chart',
@@ -397363,7 +397607,13 @@ for (c = 0; c < cols; c++) {
 var val = cells[r] && cells[r][c];
 if (val == null || val === '') continue;
 pdfBox(g, 72 + c * cw + 2, 30 + r * ch + 2, cw - 4, ch - 4, null, '#d8dbe2');
-pdfTxt(g, val, 72 + c * cw + cw / 2, 30 + r * ch + ch / 2, Math.min(24, cw * .55), '#222');
+var shp = (v.shapes || o.shapes || [])[r * cols + c];
+if (shp === 'half-circle' || shp === 'half-sphere') {
+var hcx = 72 + c * cw + cw / 2, hcy = 30 + r * ch + ch / 2, hr = Math.min(16, ch / 2 - 6);
+g.x.beginPath(); g.x.arc(hcx, hcy, hr, Math.PI, Math.PI * 2); g.x.closePath();
+g.x.fillStyle = '#e8eefc'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+if (shp === 'half-sphere') { g.x.beginPath(); g.x.ellipse(hcx, hcy, hr, hr * .32, 0, 0, Math.PI); g.x.stroke(); }
+} else pdfTxt(g, val, 72 + c * cw + cw / 2, 30 + r * ch + ch / 2, Math.min(24, cw * .55), '#222');
 }
 }
 if (o.label || v.label) pdfTxt(g, o.label || v.label, W / 2, H - 14, 13, '#666');
@@ -397458,7 +397708,11 @@ if (!bars.length && v.parts) bars = [{ n: 0, d: v.parts.length }];
 H = Math.max(100, bars.length * 70 + 36); g = make(H);
 bars.forEach(function (b, k) {
 var dd = b.d || (v.parts ? v.parts.length : 4), nn = b.n || 0, bw = 480, bx = 70, by = 24 + k * 70;
-for (i = 0; i < dd; i++) pdfBox(g, bx + i * bw / dd, by, bw / dd, 34, i < nn ? '#cfe0ff' : '#f7f7fa', '#8b93a7');
+var copies = dd > 0 ? Math.max(1, Math.ceil(nn / dd)) : 1, gap = copies > 1 ? 8 : 0, cw2 = (bw - gap * (copies - 1)) / copies;
+for (var ci = 0; ci < copies; ci++) {
+var shaded = Math.min(dd, nn - ci * dd), x0b = bx + ci * (cw2 + gap);
+for (i = 0; i < dd; i++) pdfBox(g, x0b + i * cw2 / dd, by, cw2 / dd, 34, i < shaded ? '#cfe0ff' : '#f7f7fa', '#8b93a7');
+}
 pdfTxt(g, b.label || (nn + '/' + dd), W / 2, by + 50, 13, '#555');
 });
 break;
@@ -397592,7 +397846,10 @@ case 'circle': {
 H = 210; g = make(H);
 var ccx = W / 2, ccy = 105, crad = 78;
 var sl = v.slices || (o && o.slices) || null;
-g.x.beginPath(); g.x.arc(ccx, ccy, crad, 0, Math.PI * 2); g.x.strokeStyle = '#333'; g.x.lineWidth = 1.5; g.x.stroke();
+var nParts = o.parts ? Math.max(2, Math.min(24, Math.round(+o.parts))) : 0;
+var deg = +((o && o.angle != null) ? o.angle : (v.deg != null ? v.deg : v.a)) || 0;
+var ang0 = Math.max(0, Math.min(360, deg));
+if ((sl && sl.length) || nParts || !ang0) { g.x.beginPath(); g.x.arc(ccx, ccy, crad, 0, Math.PI * 2); g.x.strokeStyle = '#333'; g.x.lineWidth = 1.5; g.x.stroke(); }
 if (sl && sl.length) {
 var tot = sl.reduce(function (q, x) { return q + (+x.v || 0); }, 0) || 1, ang = -Math.PI / 2;
 sl.forEach(function (x, ix) {
@@ -397603,9 +397860,24 @@ var mid = ang + a2 / 2;
 if (x.label) pdfTxt(g, x.label, ccx + Math.cos(mid) * crad * 0.62, ccy + Math.sin(mid) * crad * 0.62, 11, '#333');
 ang += a2;
 });
+} else if (nParts) {
+for (var q = 0; q < nParts; q++) {
+var aa = -Math.PI / 2 + q * 2 * Math.PI / nParts;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.lineTo(ccx + crad * Math.cos(aa), ccy + crad * Math.sin(aa)); g.x.strokeStyle = '#333'; g.x.stroke();
+}
+var take = Math.max(0, Math.min(nParts, Math.round(+o.take || 0)));
+for (q = 0; q < take; q++) {
+var b0 = -Math.PI / 2 + q * 2 * Math.PI / nParts, b1 = b0 + 2 * Math.PI / nParts;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.arc(ccx, ccy, crad, b0, b1); g.x.closePath(); g.x.fillStyle = '#cfe0ff'; g.x.fill();
+}
+} else if (ang0) {
+var e0 = -Math.PI / 2, e1 = e0 + ang0 * Math.PI / 180;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.arc(ccx, ccy, crad, e0, e1); g.x.closePath();
+g.x.fillStyle = '#cfe0ff'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.lineTo(ccx, ccy - crad); g.x.strokeStyle = '#333'; g.x.stroke();
+pdfTxt(g, ang0 + '°', ccx, ccy, 20, '#333');
 } else {
-var deg = +((o && typeof o === 'number') ? o : (v.deg != null ? v.deg : v.a)) || 0;
-pdfTxt(g, deg + '°', ccx, ccy, 20, '#333');
+pdfTxt(g, '0°', ccx, ccy, 20, '#333');
 }
 break;
 }
@@ -397614,6 +397886,22 @@ H = 190; g = make(H);
 var nm = v.shape || (o && o.shape) || 'solid';
 var ww = (o && o.w) || 3, hh2 = (o && o.h) || 3, ll = (o && o.l) || 3;
 var bx = 200, by = 60, bw2 = 130, bh2 = 70, dx = 34, dy = 26;
+if (nm === 'sphere' || nm === 'hemisphere' || nm === 'half-sphere') {
+var scx = W / 2, scy = 78, sr = 48;
+g.x.beginPath();
+if (nm === 'sphere') g.x.arc(scx, scy, sr, 0, Math.PI * 2);
+else g.x.arc(scx, scy, sr, Math.PI, Math.PI * 2);
+g.x.closePath(); g.x.fillStyle = '#eef3ff'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+if (nm === 'sphere') {
+g.x.beginPath(); g.x.ellipse(scx, scy, sr, sr * .3, 0, 0, Math.PI * 2); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1; g.x.stroke();
+g.x.beginPath(); g.x.ellipse(scx, scy, sr * .32, sr, 0, 0, Math.PI * 2); g.x.strokeStyle = '#8b93a7'; g.x.stroke();
+} else {
+g.x.beginPath(); g.x.ellipse(scx, scy, sr, sr * .3, 0, 0, Math.PI * 2); g.x.strokeStyle = '#5b7fd1'; g.x.stroke();
+}
+pdfTxt(g, String(nm).replace(/_/g, ' '), W / 2, H - 34, 15, '#333');
+if (o && o.r != null) pdfTxt(g, 'r = ' + o.r, W / 2, H - 16, 12, '#666');
+break;
+}
 pdfBox(g, bx, by, bw2, bh2, '#eef3ff', '#5b7fd1');
 g.x.strokeStyle = '#5b7fd1'; g.x.beginPath(); g.x.moveTo(bx, by); g.x.lineTo(bx + dx, by - dy); g.x.lineTo(bx + bw2 + dx, by - dy); g.x.lineTo(bx + bw2, by); g.x.stroke();
 g.x.beginPath(); g.x.moveTo(bx + bw2, by); g.x.lineTo(bx + bw2 + dx, by - dy); g.x.lineTo(bx + bw2 + dx, by + bh2 - dy); g.x.lineTo(bx + bw2, by + bh2); g.x.stroke();
@@ -402799,7 +403087,7 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
         if (n + k > 999 && base === 100) n = Math.min(n, 900 - k + R.int(rng, 0, 99));
       }
       var sum = n + k;
-      var t = R.int(rng, 0, 2);
+      var t = R.int(rng, 0, 4);
       if (t === 0) {
         return I_num('What is ' + n + ' + ' + k + '?', sum, {
           explain: ['Line up the place values: ' + n + ' and ' + k + '.', 'Only the ' + (base === 100 ? 'hundreds' : 'tens') + ' digit changes: ' + n + ' + ' + k + ' = ' + sum + '.', 'Therefore the sum is <b>' + sum + '</b>.'],
@@ -402810,6 +403098,19 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
         return I_num(n + ' + ___ = ' + sum + '. What number goes in the blank?', k, {
           explain: ['The total is ' + sum + ' and one part is ' + n + '.', 'Subtract to find the other part: ' + sum + ' − ' + n + ' = ' + k + '.', 'Therefore the missing number is <b>' + k + '</b>.'],
           teach: 'A missing addend is the total minus the known part.', b: 0.2
+        });
+      }
+      if (t === 3) {
+        return I_num('What is ' + k + ' more than ' + n + '?', sum, {
+          explain: ['More than means add: ' + n + ' + ' + k + '.', 'Only the ' + (base === 100 ? 'hundreds' : 'tens') + ' place changes: ' + n + ' + ' + k + ' = ' + sum + '.', 'Therefore ' + k + ' more than ' + n + ' is <b>' + sum + '</b>.'],
+          teach: 'Adding a multiple of ten or a hundred moves that digit, not the ones.', b: 0.15
+        });
+      }
+      if (t === 4) {
+        var sum2 = sum + k;
+        return I_num('What is ' + n + ' + ' + k + ' + ' + k + '?', sum2, {
+          explain: ['Add the first ' + k + ': ' + n + ' + ' + k + ' = ' + sum + '.', 'Add ' + k + ' again: ' + sum + ' + ' + k + ' = ' + sum2 + '.', 'Therefore the total is <b>' + sum2 + '</b>.'],
+          teach: 'Adding the same multiple twice moves that place two steps.', b: 0.25
         });
       }
       var claim = R.chance(rng, 0.5) ? sum : sum + base;
@@ -535308,7 +535609,7 @@ SKILL_GEN[id].__imported = true;
 var YOUNG_BANDS = { PK: 1, K: 1, G1: 1, G2: 1 };
 var BANK_TEX = /(\$(?![0-9])|\\[a-z]{2,}|√|π|∈|≤|≥|≈|∑|∏|⌊|⌋|ℕ|ℝ|ℤ|ℚ|[a-z0-9]\^|°)/i;
 var BANK_SENIOR = /(average|mean\b|median|mode\b|percent|probability|permutation|combination|arrangement|modulo|congruent|matrix|matrices|vector|calculus|derivative|integral|polynomial|quadratic|logarithm|\blog\b|prime\b|fibonacci|theorem|prove|proof|lemma|corollary|eigen|determinant|factorial|factors? of|ordered pair|base \d+|base ten|\bmod\b|digit|tens digit|ones digit|twice as many|half as many|three times as many|[#\d]+ times as many|working together|works? alone|alone in|per (hour|second|minute|day)|every [#\d]+ (seconds?|minutes?|hours?)|lattice|consecutive|mirror|toss|coins?\b|heads|tails|pie chart|survey|in how many ways|how many ways|number of ways|ways to|distinct|choose|selected|partition|schedule|graph with|vertices|topolog|metric space|open, closed|determine (whether|the)|show that|justify|let [a-z]|equation|solve for|sum of (the )?(two|three|\d+) numbers|thunderstorm|honey|seahorses?|diagonals|fifty|hundred\b|thousand|years (old|older)|calculate the age|multiply my number|chose a number|chosen a number|certain number|each (day|hour|minute)|greatest number of|product of|sum of tens|imaginary|\breal numbers?\b|\b[a-z]\s*=\s*[a-z0-9(]|if [a-z][^.]{0,40} then)/i;
-var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+)/i;
+var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+|\bthen\b|each (level|song|gift|student|item|pie|box|bag)|at least two|polyhedron|a (day|week)|seconds later|\d+\s*\+\s*\d+\s*\+\s*\d+)/i;
 function bankYoung(id) {
 var sk = SKILL_BY_ID && SKILL_BY_ID[id];
 return !!(sk && YOUNG_BANDS[sk.band]);
@@ -535325,8 +535626,13 @@ return false;
 }
 var BANK_MAX = { PK: 20, K: 120, G1: 120, G2: 1200 };
 function bankCap(id) {
-var sk = SKILL_BY_ID && SKILL_BY_ID[id];
-return (sk && BANK_MAX[sk.band]) || 0;
+var sk = SKILL_BY_ID && SKILL_BY_ID[id], cap = (sk && BANK_MAX[sk.band]) || 0, m;
+if (!cap || !sk) return 0;
+if (!/money|dollar|cent|coin/i.test(String(sk.name || ''))) {
+m = /up to (\d+)/i.exec(String(sk.name || ''));
+if (m) cap = Math.min(cap, +m[1]);
+}
+return cap;
 }
 function bankMaxNum(txt) {
 var nums = String(txt || '').match(/\d+(?:[.,]\d+)?/g) || [], i, v, max = 0;
@@ -535874,7 +536180,6 @@ var kids = bars.map(function (b, bi) {
 var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
-// one part much bigger than the rest must LOOK that way, not be equal slices
 var spans = [];
 if (b.unequal && d > 1) {
 spans.push(0.55);
@@ -536093,6 +536398,17 @@ coord: function (v) {
         if (!ln) return;
         if (ln.x != null) { g.push(s('line', { x1: X(ln.x), y1: pd, x2: X(ln.x), y2: H - pd, stroke: PAL[i % PAL.length], 'stroke-width': 2 })); return; }
         var m = +ln.m || 0, b = +ln.b || 0;
+        if (ln.expr && root.evalExpr) {
+          var ed = '', ep = false;
+          for (var ei = 0; ei <= 64; ei++) {
+            var ex = xmin + (xmax - xmin) * ei / 64, ey = root.evalExpr(ln.expr, { x: ex });
+            if (!isFinite(ey) || ey > ymax * 3 || ey < ymin * 3) { ep = false; continue; }
+            ed += (ep ? ' L' : ' M') + X(ex).toFixed(1) + ' ' + Y(ey).toFixed(1); ep = true;
+          }
+          g.push(s('path', { d: ed, fill: 'none', stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
+          if (ln.label) putLabel(String(ln.label), W - pd - 4 - String(ln.label).length * 6, pd + 12 + i * 14, 'lbl');
+          return;
+        }
         var x0 = ln.from != null ? +ln.from : xmin, y0 = m * x0 + b, yEnd = m * xmax + b;
         g.push(s('line', { x1: X(x0), y1: Y(y0), x2: X(xmax), y2: Y(yEnd), stroke: PAL[i % PAL.length], 'stroke-width': 2.2 }));
         if (ln.from != null) {
@@ -536156,7 +536472,7 @@ return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 ' + W + ' ' + H, wid
 
 angle: function (v) {
       var raw = +v.a || 0, deg = ((raw % 360) + 360) % 360, o = v.opts || {}, W = 240, H = 150, vx = 34, vy = H - 26, R = 96;
-      if (deg === 0 && raw) deg = 360; // a full turn is 360°, not 0°
+      if (deg === 0 && raw) deg = 360; 
       var a1 = 0, a2 = deg * Math.PI / 180;
       var p1 = [vx + R * Math.cos(a1), vy - R * Math.sin(a1)], p2 = [vx + R * Math.cos(a2), vy - R * Math.sin(a2)];
       var large = deg > 180 ? 1 : 0;
@@ -536468,7 +536784,6 @@ t.insertBefore(tr2, t.firstChild);
 return h('div', { class: 'viz' }, [t, caption(o.label)]);
 }
 };
-// what each inline visual shows, for its accessible name
 var VIS_LABEL = {
 grid: 'a grid of counted objects', array: 'an array of objects', table: 'a table',
 numline: 'a number line', tally: 'a tally count', tallychart: 'a tally chart',
@@ -537839,7 +538154,13 @@ for (c = 0; c < cols; c++) {
 var val = cells[r] && cells[r][c];
 if (val == null || val === '') continue;
 pdfBox(g, 72 + c * cw + 2, 30 + r * ch + 2, cw - 4, ch - 4, null, '#d8dbe2');
-pdfTxt(g, val, 72 + c * cw + cw / 2, 30 + r * ch + ch / 2, Math.min(24, cw * .55), '#222');
+var shp = (v.shapes || o.shapes || [])[r * cols + c];
+if (shp === 'half-circle' || shp === 'half-sphere') {
+var hcx = 72 + c * cw + cw / 2, hcy = 30 + r * ch + ch / 2, hr = Math.min(16, ch / 2 - 6);
+g.x.beginPath(); g.x.arc(hcx, hcy, hr, Math.PI, Math.PI * 2); g.x.closePath();
+g.x.fillStyle = '#e8eefc'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+if (shp === 'half-sphere') { g.x.beginPath(); g.x.ellipse(hcx, hcy, hr, hr * .32, 0, 0, Math.PI); g.x.stroke(); }
+} else pdfTxt(g, val, 72 + c * cw + cw / 2, 30 + r * ch + ch / 2, Math.min(24, cw * .55), '#222');
 }
 }
 if (o.label || v.label) pdfTxt(g, o.label || v.label, W / 2, H - 14, 13, '#666');
@@ -537934,7 +538255,11 @@ if (!bars.length && v.parts) bars = [{ n: 0, d: v.parts.length }];
 H = Math.max(100, bars.length * 70 + 36); g = make(H);
 bars.forEach(function (b, k) {
 var dd = b.d || (v.parts ? v.parts.length : 4), nn = b.n || 0, bw = 480, bx = 70, by = 24 + k * 70;
-for (i = 0; i < dd; i++) pdfBox(g, bx + i * bw / dd, by, bw / dd, 34, i < nn ? '#cfe0ff' : '#f7f7fa', '#8b93a7');
+var copies = dd > 0 ? Math.max(1, Math.ceil(nn / dd)) : 1, gap = copies > 1 ? 8 : 0, cw2 = (bw - gap * (copies - 1)) / copies;
+for (var ci = 0; ci < copies; ci++) {
+var shaded = Math.min(dd, nn - ci * dd), x0b = bx + ci * (cw2 + gap);
+for (i = 0; i < dd; i++) pdfBox(g, x0b + i * cw2 / dd, by, cw2 / dd, 34, i < shaded ? '#cfe0ff' : '#f7f7fa', '#8b93a7');
+}
 pdfTxt(g, b.label || (nn + '/' + dd), W / 2, by + 50, 13, '#555');
 });
 break;
@@ -538068,7 +538393,10 @@ case 'circle': {
 H = 210; g = make(H);
 var ccx = W / 2, ccy = 105, crad = 78;
 var sl = v.slices || (o && o.slices) || null;
-g.x.beginPath(); g.x.arc(ccx, ccy, crad, 0, Math.PI * 2); g.x.strokeStyle = '#333'; g.x.lineWidth = 1.5; g.x.stroke();
+var nParts = o.parts ? Math.max(2, Math.min(24, Math.round(+o.parts))) : 0;
+var deg = +((o && o.angle != null) ? o.angle : (v.deg != null ? v.deg : v.a)) || 0;
+var ang0 = Math.max(0, Math.min(360, deg));
+if ((sl && sl.length) || nParts || !ang0) { g.x.beginPath(); g.x.arc(ccx, ccy, crad, 0, Math.PI * 2); g.x.strokeStyle = '#333'; g.x.lineWidth = 1.5; g.x.stroke(); }
 if (sl && sl.length) {
 var tot = sl.reduce(function (q, x) { return q + (+x.v || 0); }, 0) || 1, ang = -Math.PI / 2;
 sl.forEach(function (x, ix) {
@@ -538079,9 +538407,24 @@ var mid = ang + a2 / 2;
 if (x.label) pdfTxt(g, x.label, ccx + Math.cos(mid) * crad * 0.62, ccy + Math.sin(mid) * crad * 0.62, 11, '#333');
 ang += a2;
 });
+} else if (nParts) {
+for (var q = 0; q < nParts; q++) {
+var aa = -Math.PI / 2 + q * 2 * Math.PI / nParts;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.lineTo(ccx + crad * Math.cos(aa), ccy + crad * Math.sin(aa)); g.x.strokeStyle = '#333'; g.x.stroke();
+}
+var take = Math.max(0, Math.min(nParts, Math.round(+o.take || 0)));
+for (q = 0; q < take; q++) {
+var b0 = -Math.PI / 2 + q * 2 * Math.PI / nParts, b1 = b0 + 2 * Math.PI / nParts;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.arc(ccx, ccy, crad, b0, b1); g.x.closePath(); g.x.fillStyle = '#cfe0ff'; g.x.fill();
+}
+} else if (ang0) {
+var e0 = -Math.PI / 2, e1 = e0 + ang0 * Math.PI / 180;
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.arc(ccx, ccy, crad, e0, e1); g.x.closePath();
+g.x.fillStyle = '#cfe0ff'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+g.x.beginPath(); g.x.moveTo(ccx, ccy); g.x.lineTo(ccx, ccy - crad); g.x.strokeStyle = '#333'; g.x.stroke();
+pdfTxt(g, ang0 + '°', ccx, ccy, 20, '#333');
 } else {
-var deg = +((o && typeof o === 'number') ? o : (v.deg != null ? v.deg : v.a)) || 0;
-pdfTxt(g, deg + '°', ccx, ccy, 20, '#333');
+pdfTxt(g, '0°', ccx, ccy, 20, '#333');
 }
 break;
 }
@@ -538090,6 +538433,22 @@ H = 190; g = make(H);
 var nm = v.shape || (o && o.shape) || 'solid';
 var ww = (o && o.w) || 3, hh2 = (o && o.h) || 3, ll = (o && o.l) || 3;
 var bx = 200, by = 60, bw2 = 130, bh2 = 70, dx = 34, dy = 26;
+if (nm === 'sphere' || nm === 'hemisphere' || nm === 'half-sphere') {
+var scx = W / 2, scy = 78, sr = 48;
+g.x.beginPath();
+if (nm === 'sphere') g.x.arc(scx, scy, sr, 0, Math.PI * 2);
+else g.x.arc(scx, scy, sr, Math.PI, Math.PI * 2);
+g.x.closePath(); g.x.fillStyle = '#eef3ff'; g.x.fill(); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1.5; g.x.stroke();
+if (nm === 'sphere') {
+g.x.beginPath(); g.x.ellipse(scx, scy, sr, sr * .3, 0, 0, Math.PI * 2); g.x.strokeStyle = '#5b7fd1'; g.x.lineWidth = 1; g.x.stroke();
+g.x.beginPath(); g.x.ellipse(scx, scy, sr * .32, sr, 0, 0, Math.PI * 2); g.x.strokeStyle = '#8b93a7'; g.x.stroke();
+} else {
+g.x.beginPath(); g.x.ellipse(scx, scy, sr, sr * .3, 0, 0, Math.PI * 2); g.x.strokeStyle = '#5b7fd1'; g.x.stroke();
+}
+pdfTxt(g, String(nm).replace(/_/g, ' '), W / 2, H - 34, 15, '#333');
+if (o && o.r != null) pdfTxt(g, 'r = ' + o.r, W / 2, H - 16, 12, '#666');
+break;
+}
 pdfBox(g, bx, by, bw2, bh2, '#eef3ff', '#5b7fd1');
 g.x.strokeStyle = '#5b7fd1'; g.x.beginPath(); g.x.moveTo(bx, by); g.x.lineTo(bx + dx, by - dy); g.x.lineTo(bx + bw2 + dx, by - dy); g.x.lineTo(bx + bw2, by); g.x.stroke();
 g.x.beginPath(); g.x.moveTo(bx + bw2, by); g.x.lineTo(bx + bw2 + dx, by - dy); g.x.lineTo(bx + bw2 + dx, by + bh2 - dy); g.x.lineTo(bx + bw2, by + bh2); g.x.stroke();
@@ -543275,7 +543634,7 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
         if (n + k > 999 && base === 100) n = Math.min(n, 900 - k + R.int(rng, 0, 99));
       }
       var sum = n + k;
-      var t = R.int(rng, 0, 2);
+      var t = R.int(rng, 0, 4);
       if (t === 0) {
         return I_num('What is ' + n + ' + ' + k + '?', sum, {
           explain: ['Line up the place values: ' + n + ' and ' + k + '.', 'Only the ' + (base === 100 ? 'hundreds' : 'tens') + ' digit changes: ' + n + ' + ' + k + ' = ' + sum + '.', 'Therefore the sum is <b>' + sum + '</b>.'],
@@ -543286,6 +543645,19 @@ teach: 'Choose: C(n, k) = n!/(k!(n−k)!); permute: n!/(n−k)!.', b: 0.15
         return I_num(n + ' + ___ = ' + sum + '. What number goes in the blank?', k, {
           explain: ['The total is ' + sum + ' and one part is ' + n + '.', 'Subtract to find the other part: ' + sum + ' − ' + n + ' = ' + k + '.', 'Therefore the missing number is <b>' + k + '</b>.'],
           teach: 'A missing addend is the total minus the known part.', b: 0.2
+        });
+      }
+      if (t === 3) {
+        return I_num('What is ' + k + ' more than ' + n + '?', sum, {
+          explain: ['More than means add: ' + n + ' + ' + k + '.', 'Only the ' + (base === 100 ? 'hundreds' : 'tens') + ' place changes: ' + n + ' + ' + k + ' = ' + sum + '.', 'Therefore ' + k + ' more than ' + n + ' is <b>' + sum + '</b>.'],
+          teach: 'Adding a multiple of ten or a hundred moves that digit, not the ones.', b: 0.15
+        });
+      }
+      if (t === 4) {
+        var sum2 = sum + k;
+        return I_num('What is ' + n + ' + ' + k + ' + ' + k + '?', sum2, {
+          explain: ['Add the first ' + k + ': ' + n + ' + ' + k + ' = ' + sum + '.', 'Add ' + k + ' again: ' + sum + ' + ' + k + ' = ' + sum2 + '.', 'Therefore the total is <b>' + sum2 + '</b>.'],
+          teach: 'Adding the same multiple twice moves that place two steps.', b: 0.25
         });
       }
       var claim = R.chance(rng, 0.5) ? sum : sum + base;
@@ -554462,9 +554834,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var P = function (p) { return [c.W / 2 + (p[0] - cx) * sc, c.H / 2 - (p[1] - cy) * sc]; };
     var ctr = P([xs.reduce(function (a, b) { return a + b; }, 0) / all.length, ys.reduce(function (a, b) { return a + b; }, 0) / all.length]);
 
-    /* Labels are collected first and placed after the geometry, so that two
-       labels that would sit on top of each other (a crowded triangle, a thin
-       quadrilateral) are nudged apart instead of overprinting. */
+    
+
+
     var TL = [];
     var T = function (x, y, t, ex) { TL.push({ x: x, y: y, t: String(t), ex: ex || {} }); };
     var flushLabels = function () {
@@ -555038,7 +555410,6 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       if (o.h != null) dim(232, 114, 'h = ' + o.h);
     } else {
        
-      // a cube is drawn with equal edges; every other solid keeps the wide box
       var isCube = sh === 'cube' || (o.w != null && o.h != null && o.l != null && String(o.w) === String(o.h) && String(o.h) === String(o.l));
       var bx = isCube ? 85 : 80, by = isCube ? 85 : 90, bw = isCube ? 90 : 140, bh = isCube ? 90 : 80, bdx = isCube ? 72 : 40, bdy = isCube ? -54 : -28;
       c.poly([[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]], { fill: fill, stroke: edge });
@@ -555083,7 +555454,6 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var ox = 60, oy = 60;
     var rect = function (x, y, ww, hh, t) {
       c.g.push(S('rect', { x: x, y: y, width: ww, height: hh, fill: 'color-mix(in srgb, var(--accent) 12%, transparent)', stroke: 'var(--accent)', 'stroke-width': 1.6 }));
-      // dimension labels only when the question itself gives the dimensions
       if (t && o.dims) c.text(x + ww / 2, y + hh / 2 + 4, t, { 'font-size': 11 });
     };
     if (kind === 'prism') {
@@ -555117,8 +555487,6 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var horiz = dir === 'right' || dir === 'left';
     var sgn = (dir === 'right' || dir === 'up') ? 1 : -1;
     var W = c.W, H = c.H, pd = 26;
-    // the vertex sits on one edge (or at the bottom/top) and the curve opens
-    // toward the opposite one; the axes cross at the vertex
     var vx = horiz ? (sgn > 0 ? pd + 8 : W - pd - 8) : W / 2;
     var vy = horiz ? H / 2 : (sgn > 0 ? H - pd - 8 : pd + 8);
     var spanX = horiz ? (W - 2 * pd - 16) : (W - 2 * pd);
@@ -555184,10 +555552,10 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       var branches = [[], []];
       for (var t = -2.3; t <= 2.3001; t += 0.1) {
         var ch = Math.cosh(t), sh = Math.sinh(t);
-        var px = vert ? h0 + a * sh : h0 + a * ch;
-        var py = vert ? k0 + b * ch : k0 + b * sh;
+        var px = vert ? h0 + b * sh : h0 + a * ch;
+        var py = vert ? k0 + a * ch : k0 + b * sh;
         branches[0].push([px, py]);
-        branches[1].push([vert ? h0 - a * sh : h0 - a * ch, vert ? k0 - b * ch : k0 - b * sh]);
+        branches[1].push([vert ? h0 - b * sh : h0 - a * ch, vert ? k0 - a * ch : k0 - b * sh]);
       }
       branches.forEach(function (br) {
         var d = br.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' ');
@@ -555247,8 +555615,6 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     c.dot(X(seq[0]), y, { fill: 'var(--accent)' });
     for (var j = 1; j < seq.length; j++) c.dot(X(seq[j]), y, { fill: j === seq.length - 1 ? '#0ea5e9' : 'var(--accent)' });
     var qx = X(seq[seq.length - 1]);
-    // the ? sits under the landing dot; drop it a row when a downward arc
-    // label already occupies that spot
     var qy = downXs.some(function (dx) { return Math.abs(dx - qx) < 16; }) ? y + 62 : y + 40;
     c.text(qx, qy, '?', { 'font-size': 13, fill: 'var(--accent)' });
   }
@@ -555823,10 +556189,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     }
     var qLabs = [];
     if (o.quadrants) {
-      var plx = X(x) + 8, ply = Y(y) - 8; // where the point label will go
+      var plx = X(x) + 8, ply = Y(y) - 8; 
       [['I', maxx * 0.45, maxy * 0.75], ['II', minx * 0.45, maxy * 0.75], ['III', minx * 0.45, miny * 0.75], ['IV', maxx * 0.45, miny * 0.75]].forEach(function (q) {
         var qx = X(q[1]), qy = Y(q[2]);
-        // nudge a quadrant name off the point label rather than overprint it
         if (Math.abs(qx - (plx + 17)) < 26 && Math.abs(qy - ply) < 15) qy += (qy <= Y(y) ? -26 : 26);
         qy = Math.max(pd + 10, Math.min(c.H - pd - 6, qy));
         qLabs.push([qx, qy]);
@@ -555872,7 +556237,6 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       c.line(X(x), Y(y), X(x2), Y(y2), { stroke: 'var(--accent)', 'stroke-width': 2 });
       c.line(X(x), Y(y), X(x2), Y(y), { 'stroke-dasharray': '4 3' });
       c.line(X(x2), Y(y), X(x2), Y(y2), { 'stroke-dasharray': '4 3' });
-      // name the legs but never print their lengths: rise / run is the answer
       c.text((X(x) + X(x2)) / 2, Y(y) + 15, 'run', { 'font-size': 10.5 });
       var riseShort = Math.abs(Y(y2) - Y(y)) < 26;
       c.text(X(x2) + (riseShort ? -8 : 8), (Y(y) + Y(y2)) / 2, 'rise', { 'font-size': 10.5, 'text-anchor': riseShort ? 'end' : 'start' });
@@ -555914,7 +556278,6 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     }
     pt(x, y);
     var lx = X(x) + srcDX, ly = Y(y) + srcDY, anc = srcAnchor;
-    // keep the point label off a quadrant name: flip it to the other side of the dot
     if (anc === 'start' && qLabs.some(function (q) { return Math.abs(q[0] - (lx + 17)) < 24 && Math.abs(q[1] - ly) < 14; })) {
       lx = X(x) - 8; anc = 'end';
     }
@@ -556354,7 +556717,6 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     if (o.showCenter !== false) c.text(X(h0) + 6, Y(k0) + 15, '(' + h0 + ', ' + k0 + ')', { 'font-size': 11, fill: c.accent, 'text-anchor': 'start' });
     if (o.showR !== false) {
       c.line(X(h0), Y(k0), X(h0) + rr, Y(k0), { stroke: c.accent, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' });
-      // the radius label sits at the end of the radius line, clear of the center label
       var rEnd = X(h0) + rr + 5, rAnchor = 'start';
       if (rEnd + 30 > c.W) { rEnd = X(h0) - 5; rAnchor = 'end'; }
       c.text(rEnd, Y(k0) + 4, 'r = ' + r, { 'font-size': 11, fill: c.accent, 'text-anchor': rAnchor });
@@ -556790,11 +557152,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var mcx = /\(x\s*([−+-])\s*(\d+)\)²\s*\/\s*(\d+)/.exec(p);
     var mcy = /\(y\s*([−+-])\s*(\d+)\)²\s*\/\s*(\d+)/.exec(p);
     if (mcx && mcy) {
-      var hh1 = mcx[1] === '−' ? +mcx[2] : -(+mcx[2]);
-      var kk1 = mcy[1] === '−' ? +mcy[2] : -(+mcy[2]);
+      var hh1 = mcx[1] === '-' || mcx[1] === '−' ? +mcx[2] : -(+mcx[2]);
+      var kk1 = mcy[1] === '-' || mcy[1] === '−' ? +mcy[2] : -(+mcy[2]);
       var A1 = +mcx[3], B1 = +mcy[3];
       var xFirst = p.indexOf(mcx[0]) < p.indexOf(mcy[0]);
-      var minus = /²\s*\/\s*\d+\s*−\s*/.test(p);
+      var minus = /²\s*\/\s*\d+\s*[−-]\s*/.test(p);
       if (minus) it.visual = V.geo({ shape: 'conic', conic: 'hyperbola', h: hh1, k: kk1, a: Math.sqrt(xFirst ? A1 : B1), b: Math.sqrt(xFirst ? B1 : A1), vert: !xFirst });
       else it.visual = V.geo({ shape: 'conic', conic: 'ellipse', h: hh1, k: kk1, a: Math.max(Math.sqrt(A1), Math.sqrt(B1)), b: Math.min(Math.sqrt(A1), Math.sqrt(B1)), vert: B1 > A1 });
       return;
@@ -557859,8 +558221,10 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       var fb = GLOB.evalExpr(fex, { x: 0 }), fm = GLOB.evalExpr(fex, { x: 1 }) - fb;
       if (isFinite(fm) && isFinite(fb)) {
         var fpx = +m[2], fpy = fm * fpx + fb;
+        var fq = GLOB.evalExpr(fex, { x: 2 }), fcurve = isFinite(fq) && Math.abs(fq - (2 * fm + fb)) > 1e-9;
+        if (fcurve) fpy = GLOB.evalExpr(fex, { x: fpx });
         var fpw = Math.max(10, Math.abs(fpx) + 2), fph = Math.max(10, Math.abs(fpy) + 3);
-        it.visual = V.coord({ lines: [{ m: fm, b: fb }, { x: fpx }], grid: true, xmin: -fpw, xmax: fpw, ymin: -fph, ymax: fph });
+        it.visual = V.coord({ lines: [fcurve ? { expr: fex } : { m: fm, b: fb }, { x: fpx }], grid: true, xmin: -fpw, xmax: fpw, ymin: -fph, ymax: fph });
         return;
       }
     }
@@ -558523,7 +558887,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
 
-    /* ============= bank sweep: polar curves and cut-out shapes =========== */
+    
     if ((m = /r = (\d+)\((\d+) \+ cos θ\)/.exec(p))) {
       it.visual = V.geo({ shape: 'polar', kind: 'limacon', a: +m[1], b: +m[2] });
       return;
@@ -558581,7 +558945,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
 
-    /* ========== bank sweep: signed moves and a polygon's sides ========== */
+    
     if ((m = /A drone climbs (\d+) feet and then descends (\d+) feet/i.exec(p))) {
       it.visual = V.geo({ shape: 'twomoves', start: 0, moves: [+m[1], -m[2]] });
       return;
@@ -558606,7 +558970,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       }
     }
 
-    /* a bar graph of the data the card states */
+    
     if ((m = /A bar graph shows each weekday.s reading as (\d+)\/(\d+) of a chapter, for (\d+) days/i.exec(p)) && V.bars) {
       var bd = [], bn = Math.min(7, +m[3]);
       for (var bi = 0; bi < bn; bi++) bd.push({ v: +m[1] / +m[2], label: 'day ' + (bi + 1) });
@@ -558617,7 +558981,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       it.visual = V.bars([{ v: +m[1] / +m[2], label: m[1] + '/' + m[2] }], { yMax: 1, label: 'one bar, on a scale of one chapter' });
       return;
     }
-    /* a data set listed in the text, drawn as a dot plot */
+    
     if ((m = /median of ([\d., ]+?)(?:\.|\?|$)/i.exec(p)) && V.lineplot) {
       var md = m[1].split(/[,\s]+/).filter(function (x) { return x !== ''; });
       var cnt = {};
@@ -558647,9 +559011,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
 </script>
 
 <script>
-/* 178-gen-samediff: real matching cards for the Same/Different skills. */
-/* Same and different: the PK/K skills of that family get real matching cards,
-   not whatever the generic fallback happened to produce. */
+
+
+
 (function () {
   'use strict';
   var GLOB = (typeof window !== 'undefined') ? window : globalThis;
@@ -558677,7 +559041,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   function rowOf(cells, label) { return V.grid({ rows: 1, cols: cells.length, cells: [cells], label: label }); }
   function other(rng, arr, not) { return R.pick(rng, arr.filter(function (x) { return x.n !== not.n; })); }
 
-  /* two objects: are they the same, or different? */
+  
   function pairCard(rng, lvl, mode, arr, attr) {
     var same = R.chance(rng, 0.5), a = R.pick(rng, arr), b = same ? a : other(rng, arr, a);
     var vis = rowOf([a.g, b.g], 'two pictures to compare');
@@ -558702,7 +559066,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  /* four objects, exactly one is different */
+  
   function oddCard(rng, lvl, arr) {
     var keep = R.pick(rng, arr), odd = other(rng, arr, keep);
     var set = R.shuffle(rng, [keep, keep, keep, odd]), pos = set.indexOf(odd);
@@ -558716,7 +559080,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  /* first object is a model; find the matching one among the next three */
+  
   function matchFirstCard(rng, lvl, arr) {
     var ref = R.pick(rng, arr), x = other(rng, arr, ref), y = other(rng, arr, x);
     if (y.n === ref.n) y = other(rng, arr, x);
@@ -558731,7 +559095,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  /* count how many share one feature */
+  
   function countCard(rng, lvl, arr) {
     var target = R.pick(rng, arr), n = R.int(rng, 2, 5), cells = [], i;
     for (i = 0; i < n; i++) cells.push(target.g);
@@ -558751,7 +559115,40 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     });
   }
 
-  var list = (typeof SKILLS !== 'undefined' && SKILLS) || GLOB.SKILLS || [];
+  
+  function allSameCard(rng, lvl, arr) {
+    var base = R.pick(rng, arr), all = R.chance(rng, 0.5), cells = [base.g, base.g, base.g], odd2;
+    if (!all) { odd2 = other(rng, arr, base); cells[R.int(rng, 0, 2)] = odd2.g; }
+    return I_bool('Are all of these the same?', all, {
+      visual: rowOf(cells, 'three pictures'),
+      explain: ['Compare the three pictures.', all ? 'All three show the same ' + base.n + '.' : 'One of them is a ' + odd2.n + ', not a ' + base.n + '.',
+        'So the answer is <b>' + (all ? 'yes' : 'no') + '</b>.'],
+      teach: 'All the same means every picture matches every other.',
+      b: bFor(lvl) + 0.1
+    });
+  }
+
+  
+  function countDiffCard(rng, lvl, arr) {
+    var model2 = R.pick(rng, arr), cells2 = [model2.g], n2 = R.int(rng, 1, 3), i2, diff2 = 0;
+    for (i2 = 0; i2 < 3; i2++) {
+      if (i2 < n2) { cells2.push(other(rng, arr, model2).g); diff2++; }
+      else cells2.push(model2.g);
+    }
+    cells2 = [cells2[0]].concat(R.shuffle(rng, cells2.slice(1)));
+    var opts2 = [String(diff2)];
+    R.shuffle(rng, [diff2 + 1, diff2 - 1, 3]).forEach(function (v) { if (v >= 0 && v <= 3 && opts2.indexOf(String(v)) < 0 && opts2.length < 3) opts2.push(String(v)); });
+    var shown2 = R.shuffle(rng, opts2);
+    return I_choice('How many are different from the first one?', shown2, shown2.indexOf(String(diff2)), {
+      visual: rowOf(cells2, 'the first one, then three more'),
+      explain: ['Look at the first picture: a ' + model2.n + '.', 'Count the later pictures that are not a ' + model2.n + '.',
+        'There are <b>' + diff2 + '</b> of them.'],
+      teach: 'Compare each picture with the model, not with the one before it.',
+      b: bFor(lvl) + 0.2
+    });
+  }
+
+  var list = (typeof SKILLS !== 'undefined' && SKILLS) || GLOB.SKILLS;
   function register() {
     list.forEach(function (sk) {
       var nm = String(sk.name || '').toLowerCase();
@@ -558765,18 +559162,21 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
         var attrWord = attr ? (arr === SHAPES ? 'shape' : 'color') : '';
         var forms = [];
         if (want !== 'different') forms.push('pair', 'match', 'count');
+        if (want !== 'same') forms.push('allsame', 'countdiff');
         if (want !== 'same') forms.push('pair', 'odd');
         if (want === 'either') forms.push('pair');
         var form = R.pick(rng, forms);
         if (form === 'odd') return oddCard(rng, lvl, arr);
         if (form === 'match') return matchFirstCard(rng, lvl, arr);
         if (form === 'count') return countCard(rng, lvl, arr);
+        if (form === 'allsame') return allSameCard(rng, lvl, arr);
+        if (form === 'countdiff') return countDiffCard(rng, lvl, arr);
         return pairCard(rng, lvl, want === 'either' ? 'either' : want, arr, attrWord);
       });
     });
   }
   register();
-  /* the imported bank hooks these ids on window load; register again after it. */
+  
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('load', register);
 })();
 </script>
