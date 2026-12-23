@@ -9683,30 +9683,33 @@ const I18N = {
     S.levelSnaps[S.game.stack.length] = { ...L };
     renderLevel();
   }
-  /* Professional dan calibration from the Chinese Weiqi Association rating list
+  /* Professional calibration from the Chinese Weiqi Association rating list
      (中國圍棋等級分): new pros enter at 2240; the nominal anchor is 2240 (初段)
      .. 2560 (九段), 40 points per dan; 2700+ is the super-elite band (record:
-     Ke Jie 2782 in 2020). The move-quality score is mapped to an estimated rating
-     and then to a professional dan band. It is an approximation, not an official rank. */
+     Ke Jie 2782 in 2020). The rating is interpolated from the move-quality score
+     between the amateur 1-dan boundary (q = 82 -> 2240) and a perfect score
+     (q = 100 -> 2560), then cut into 40-point professional dan bands. It is an
+     approximation, not an official rank. */
   function levelRank(q) {
     const s = Math.max(1, Math.min(37, Math.round(0.36 * q + 1)));   /* strength number on the kyu/dan scale above */
     if (s <= 30) return { k: 31 - s };
-    const rating = Math.round(Math.min(2750, 2240 + (s - 31) * 85));
-    const d = Math.max(1, Math.min(9, 1 + Math.round((rating - 2240) / 60)));
-    return { d, pro: true, rating };
+    const d = s - 30;                                                /* amateur 1d..7d, the documented scale */
+    const rating = Math.round(2240 + 320 * Math.max(0, Math.min(1, (q - 82) / 18)));
+    const proDan = Math.max(1, Math.min(9, 1 + Math.round((rating - 2240) / 40)));
+    return { d, pro: true, rating, proDan };
   }
   function renderLevel() {
     const L = S.level, el = $('#level-rank');
     if (!L || !el || !S.game) return;
     const known = L.has && L.n >= 3, r = known ? levelRank(L.q) : null;
     $('#lbl-level').textContent = t('level');
-    el.textContent = r ? (S.lang === 'zh' ? '約 ' : '~') + (r.k != null ? t('rankKyu', r.k) : t(r.pro ? 'rankProDan' : 'rankDan', r.d)) : t('levelLow');
+    el.textContent = r ? (S.lang === 'zh' ? '約 ' : '~') + (r.k != null ? t('rankKyu', r.k) : t('rankDan', r.d)) : t('levelLow');
     const range = L.n >= 15 ? 1 : L.n >= 6 ? 2 : 3;
     $('#level-conf').textContent = L.n ? t('lvSamples', L.n) + (known ? ' · ±' + range : '') : '';
     $('#level-bar-fill').style.transform = 'scaleX(' + (L.has ? Math.min(1, Math.max(0, (L.q - 5) / 95)) : 0) + ')';
     const ai = aiColor();
     const rows = [
-      ...(known && r.pro ? [[t('lvRating'), '≈ ' + r.rating]] : []),
+      ...(known && r.pro ? [[t('lvRating'), '≈ ' + r.rating + ' · ' + t('rankProDan', r.proDan)]] : []),
       [t('lvTop5'), L.rn ? Math.round(100 * L.top5 / L.rn) + '%' : '—'],
       [t('lvAvgRank'), L.rn ? (L.rankSum / L.rn).toFixed(1) : '—'],
       [t('lvSelfAtari'), L.selfAtari],

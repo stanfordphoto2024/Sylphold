@@ -13209,11 +13209,19 @@ G.cams = (() => {
         const scn = G.world.active;
         if (!trackAnchor || trackScene !== scn) {
           trackScene = scn;
-          trackAnchor = camPos.clone();
-          /* a mount sits near the surface in metre scenes */
-          if (scn === 'pad') trackAnchor.y = U.clamp(trackAnchor.y, 18, 90);
-          else if (scn === 'moon' || scn === 'mars') trackAnchor.y = U.clamp(trackAnchor.y, 10, 60);
-          trackDir.copy(camLook).sub(trackAnchor);
+          /* Anchor per scene from the SUBJECT, never from camPos: on the first
+             frame after a scene switch camPos still holds the previous scene's
+             coordinates (the pad camera's metres read as kilometres in space and
+             put the mount inside the Earth). */
+          if (scn === 'pad') trackAnchor = new THREE.Vector3(207, 26, 259);
+          else if (scn === 'moon' || scn === 'mars') trackAnchor = new THREE.Vector3(posV.x + 420, 16, posV.z + 320);
+          else {
+            const pb = primaryBody(posV);
+            trackAnchor = pb
+              ? posV.clone().addScaledVector(posV.clone().sub(pb.pos).normalize(), Math.max(8000, pb.r * 2))
+              : posV.clone().add(new THREE.Vector3(2000, 800, 2000));
+          }
+          trackDir.copy(posV).sub(trackAnchor);
           if (trackDir.lengthSq() < 1e-8) trackDir.set(0, 0.2, -1);
           trackDir.normalize();
         }
@@ -13239,6 +13247,16 @@ G.cams = (() => {
              (the range-camera discipline: never a wide angle) */
           const frac = U.clamp(0.16 / zoom, 0.05, 0.42);
           fovW = U.clamp(2 * Math.atan(L * 0.5 / (dTrack * frac)) * 180 / Math.PI, 7, 30);
+          /* in space the vehicle is a dot by design (true scale): never let the
+             lens lose the body that carries the shot - a black frame with a
+             speck is not a tracking shot. Widen until the primary fits. */
+          if (scn === 'space') {
+            const pb = primaryBody(posV);
+            if (pb) {
+              const angR = Math.asin(U.clamp(pb.r / Math.max(trackAnchor.distanceTo(pb.pos), pb.r), 0, 1)) * 180 / Math.PI;
+              fovW = Math.max(fovW, Math.min(angR * 2 * 1.15, 60));
+            }
+          }
           /* user drag pans the mount */
           const look = trackDir.clone();
           if (yawOff) look.applyAxisAngle(up, yawOff);
@@ -13248,8 +13266,9 @@ G.cams = (() => {
           }
           wantPos = trackAnchor;
           wantLook = trackAnchor.clone().addScaledVector(look, dTrack);
-          /* webcast grammar: subject in the upper third */
-          wantLook.y -= dTrack * Math.tan(fovW * Math.PI / 360) * 0.16;
+          /* webcast grammar: the vehicle rides the upper third (0.28 of the
+             half-frame puts its centre ~15 % above the middle) */
+          wantLook.y -= dTrack * Math.tan(fovW * Math.PI / 360) * 0.28;
         }
       } else {  // chase / surface
         const hint = G.mission.viewHint || {};
