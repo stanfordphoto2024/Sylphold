@@ -1444,6 +1444,20 @@ return { ok: true };
 return { ok: false, why: 'unknown-spec' };
 }
 
+function dropPointlessModel(o) {
+var v = o && o.visual;
+if (!v || (v.k !== 'grid' && v.k !== 'array')) return;
+var opts = v.opts || {}, cells = opts.cells || v.cells || [], marks = 0;
+if (!Array.isArray(cells)) return;
+cells.forEach(function (row) {
+row = row || [];
+for (var c = 0; c < row.length; c++) if (row[c] != null && String(row[c]).trim() !== '') marks++;
+});
+if (marks !== 1) return;
+var noun = String(opts.noun || v.noun || '').trim().toLowerCase();
+if (['sides', 'corners', 'vertices', 'vertex', 'faces', 'edges'].indexOf(noun) < 0) return;
+o.visual = null;
+}
 function mkItem(o) {
 if (!o.explain || !o.explain.length) throw new Error('item needs explain steps: ' + (o.prompt || '').slice(0, 40));
 if (!o.teach) throw new Error('item needs teach sentence: ' + (o.prompt || '').slice(0, 40));
@@ -1494,6 +1508,7 @@ return g1 + (g2 || '') + o.answerText + (g4 || '');
 });
 } }
 }
+dropPointlessModel(o);
 hideLeakedModel(o);
 return o;
 }
@@ -1511,6 +1526,7 @@ try {
 if (v.whole != null && captionLeaks(String(v.whole), o)) hideWhole = true;
 (v.parts || []).forEach(function (p, i) { if (captionLeaks(String(p), o)) hideParts.push(i); });
 } catch (e) { hideWhole = true; }
+if (hideParts.length >= (v.parts || []).length) hideParts = hideParts.slice(0, Math.max(0, (v.parts || []).length - 1));
 if (hideWhole) v.hideWhole = true;
 if (hideParts.length) v.hideParts = hideParts;
 if (v.opts) delete v.opts.label;
@@ -1967,7 +1983,7 @@ while (guard++ < 10) {
 item = g(rng, lvl);
 if (!item) throw new Error('generator returned nothing for ' + skillId);
 item.skill = skillId;
-if (pol) item = pol(item, sk, lvl) || item;
+if (pol) item = pol(item, sk, lvl) || item; dropPointlessModel(item);
 if (!leaksAnswer(item)) break;          
 }
 if (leaksAnswer(item)) return null;       
@@ -16066,9 +16082,9 @@ teach: 'A measurement table lets you compare without lining the objects up side 
 function () {
 var right = s.key === 'weight' ? 'how heavy it is' : s.key === 'capacity' ? 'how much it holds' : s.key === 'width' ? 'how wide it is' : s.key === 'height' ? 'how tall it is' : s.key === 'area' ? 'how much surface it covers' : 'how long it is';
 var wrongs = ATTRIBUTE_WORDS.filter(function (x) { return x !== right; }).concat(s.key === 'area' ? [] : ['how much surface it covers']);
-return MC(rng, ct + ', ' + w + ' compares two things to answer: ' + A.q + ' Which attribute is ' + w + ' comparing?', right, wrongs, {
+return MC(rng, ct + ', ' + w + ' compares two things' + (A.q ? ' to answer: ' + A.q : '') + ' Which attribute is ' + w + ' comparing?', right, wrongs, {
 b: 0.5,
-explain: ['The question asks ' + A.q.replace('?', ''), 'That question measures with ' + A.unit + ', so it is a question about ' + right + ', and the attribute being compared is <b>' + right + '</b>.'],
+explain: [(A.q ? 'The question asks ' + A.q.replace('?', '') + '.' : 'The card compares two objects.'), 'That comparison measures with ' + A.unit + ', so it is about ' + right + ', and the attribute being compared is <b>' + right + '</b>.'],
 teach: 'Every comparison has one attribute: decide what is being measured before you compare.'
 });
 },
@@ -16268,7 +16284,7 @@ teach: 'Compare shapes by counting each one’s sides or corners first.', b: 0.2
 }
 ARCH('compareNumbers', function (rng, lvl, p, sk) {
 SOFIN = SOFIN.map(function (s) { return s === 'Which means <b>' ? 'Which means the answer is <b>' : s; });
-var L = cap(p.limit || 10, 2, 1000), mode = p.mode || 'two', w = pick(rng, WHO), w2 = pick(rng, WHO), ct = pick(rng, CTX), o = pick(rng, OBJ);
+var L = cap(p.limit || 10, 2, 1000), mode = p.mode || 'two', w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; })), ct = pick(rng, CTX), o = pick(rng, OBJ);
 var nmG = String((sk && sk.name) || '').toLowerCase();
 if (/sides|corners|vertices/.test(nmG)) return sSidesCornersGen(rng, lvl, p, sk);
 var two = pair(rng, L), lo = lvl <= 2 ? -0.4 : lvl === 3 ? 0 : 0.5;
@@ -16934,9 +16950,17 @@ if (s && s.start != null && !covers(s.start)) return null;
 return V.grid({ rows: hiRow, cols: cols, cells: cells, label: 'part of a hundred chart' });
 }
 if (ask === 'numberline' || ask === 'skip' || ask === 'forward' || ask === 'backward' || ask === 'both') {
-var marks = [{ x: s.start, label: String(s.start), arrow: true }];
-if (s.st === 1 && s.land <= 20) marks.push({ x: s.land, label: String(s.land) });
-return V.numline(0, cap(s.L, cap(s.land + 1, 5, 130), 1000), marks, {});
+var pts = [s.start, s.land];
+if (blank != null && isFinite(+blank)) pts.push(+blank);
+var mn = Math.min.apply(null, pts), mx = Math.max.apply(null, pts);
+var pad = Math.max(2, Math.round((mx - mn) * 0.25));
+var lo = Math.max(0, mn - pad), hi = Math.min(s.L, mx + pad);
+if (hi - lo < 10) { hi = Math.min(s.L, lo + 10); lo = Math.max(0, hi - 10); }
+var aStart = blank == null || +blank !== s.start, aLand = blank != null && +blank === s.land;
+var marks = [{ x: s.start, label: aStart ? String(s.start) : '?', arrow: true }];
+if (s.land !== s.start) marks.push({ x: s.land, label: aLand ? '?' : String(s.land), arrow: aLand });
+if (blank != null && isFinite(+blank) && +blank !== s.start && +blank !== s.land) marks.push({ x: +blank, label: '?', arrow: true });
+return V.numline(lo, hi, marks, {});
 }
 return null;
 }
@@ -16952,7 +16976,7 @@ if (/word problem|story|\bwords\b/.test(n)) return 'story';
 return null;
 }
 ARCH('countNumberLine', function (rng, lvl, p, sk) {
-var s = sit(rng, p, lvl), w = pick(rng, WHO), w2 = pick(rng, WHO), ct = pick(rng, CTX);
+var s = sit(rng, p, lvl), w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; })), ct = pick(rng, CTX);
  
 if (/hundred/i.test(String((sk && sk.name) || '')) && rng() < 0.3) s = sit(rng, { limit: 1000, step: 100, ask: p.ask }, lvl);
 var st = s.st, L = s.L, lo = lvl <= 2 ? -0.4 : lvl === 3 ? 0 : 0.5;
@@ -17591,7 +17615,7 @@ teach: 'Two equal parts make a double; halving the total finds each part.'
 var ASW = { story: 1, family: 2, judge: 5, sentence: 6, make: 4 };
 ARCH('addSubMixed', function (rng, lvl, p, sk) {
 var ts = (GLOB.TM || { shape: function () { return { task: null }; } }).shape(sk);
-var L = cap(p.limit || 10, 2, 100000), w = pick(rng, WHO), w2 = pick(rng, WHO), ct = pick(rng, CTX), o = pick(rng, OBJ);
+var L = cap(p.limit || 10, 2, 100000), w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; })), ct = pick(rng, CTX), o = pick(rng, OBJ);
 var e = eq(rng, 'both', L, lvl), lo = lvl <= 2 ? -0.4 : lvl === 3 ? 0 : 0.5, vis = modelOf(rng, e, p);
 var teach = 'Read the situation first: joining means add, taking away means subtract.';
 return build(rng, [
@@ -17789,7 +17813,7 @@ if (t.length < 2) t.push('0 \u00d7 1');
 return t.join(' + ');
 }
 ARCH('money', function (rng, lvl, p, sk) {
-var kind = p.kind || 'count', f = drawCoins(rng, p, lvl), w = pick(rng, WHO), w2 = pick(rng, WHO);
+var kind = p.kind || 'count', f = drawCoins(rng, p, lvl), w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; }));
 var a = allowed(p), lo = lvl <= 2 ? -0.4 : lvl === 3 ? 0 : 0.5;
 var item = function (cents) { return cents; };
 return build(rng, [
@@ -18397,7 +18421,7 @@ cmp: function (rng, L, lvl) { var a = R.int(rng, 1, L), b = a; var g = 0; while 
  * rows through the addition situation, so a multiply row was served
  * "collected a and b more". The named operation decides the story. */
 function mulDivWP(rng, lvl, p, sk, t, L, op) {
-var o = pick(rng, OBJ), ct = pick(rng, CTX), w = pick(rng, WHO), w2 = pick(rng, WHO);
+var o = pick(rng, OBJ), ct = pick(rng, CTX), w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; }));
 if (w2 === w) w2 = WHO[(WHO.indexOf(w) + 1) % WHO.length];
 var lo = lvl <= 2 ? -0.4 : lvl === 3 ? 0 : 0.5;
 var isDiv = op === 'div' || (/division/.test(t) && /multiplication/.test(t) && R.chance(rng, 0.5));
@@ -18479,7 +18503,7 @@ else if (/money|price|cost|dollars|cents|coins\b/.test(t)) { o = pick(rng, ['dol
 else if (/table|chairs?|rows|arrangement|seats/.test(t)) { o = pick(rng, ['chairs', 'tables', 'seats', 'cushions']); ct = pick(rng, ['in the cafeteria', 'in the gym', 'for the class party']); }
 else if (/swim|race|jump|run|practice|training/.test(t)) { o = pick(rng, ['laps', 'jumps', 'meters', 'points']); ct = pick(rng, ['at swim practice', 'at the sports field', 'in gym class']); }
 var lo = lvl <= 2 ? -0.4 : lvl === 3 ? 0 : 0.5;
-var w = pick(rng, WHO), w2 = pick(rng, WHO);
+var w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; }));
 if (w2 === w) w2 = WHO[(WHO.indexOf(w) + 1 + Math.floor(rng() * (WHO.length - 1))) % WHO.length];
 var big = Math.max(s.a, s.b), small = Math.min(s.a, s.b), diff = big - small, tot = s.a + s.b;
 var more = s.a >= s.b ? w : w2, less = s.a >= s.b ? w2 : w;
@@ -18715,7 +18739,7 @@ if (s.op === 'add' && second > 0) { for (i = 0; i < cols; i++) r2.push(i < secon
 return V.grid({ rows: 1, cols: cols, cells: [r1], label: s.op === 'sub' ? s.c + ' counters, ' + s.b + ' crossed out' : s.a + ' counters' });
 }
 function story(rng, s) {
-var w = pick(rng, WHO), w2 = pick(rng, WHO), o = pick(rng, OBJ), one = o.replace(/s$/, ''), ct = pick(rng, CTX);
+var w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; })), o = pick(rng, OBJ), one = o.replace(/s$/, ''), ct = pick(rng, CTX);
 if (s.op === 'sub') return ct + ', ' + w + ' has ' + s.c + ' ' + o + ' and ' + w2 + ' takes away ' + s.b + '. How many are left?';
 return ct + ', ' + w + ' has ' + s.a + ' ' + (s.a === 1 ? one : o) + ' and ' + w2 + ' adds ' + s.b + ' more. How many in all?';
 }
@@ -19564,7 +19588,7 @@ return { a: a, b: b, d: d, lim: lim };
 }
 function model(rng, f, p) {
 var m = p.model || 'none', keep = f.d, gone = f.b, cols = cap(f.a, 1, 14), row = [], i;
-if (m === 'tenframe') return V.tenframe(f.a, { frames: f.a > 10 ? 2 : 1, label: f.a + ' counters, take ' + f.b });
+if (m === 'tenframe') return V.tenframe(f.a, { frames: f.a > 10 ? 2 : 1, cross: f.b, label: f.a + ' counters, take ' + f.b });
 if (m === 'models' && f.a < 1000) { var h = Math.floor(f.a / 100), te = Math.floor(f.a / 10) % 10, on = f.a % 10; return V.blocks(h, te, on, { label: 'base-ten blocks for ' + f.a }); }
 if (m === 'cubes' || m === 'pictures') {
 if (f.a > 14) return null;   
@@ -20114,7 +20138,7 @@ need = d - n;
 if (need < 1) return null;
 }
 return I_num('This ' + shp + ' has ' + n + ' of ' + d + ' equal parts shaded. How many more parts must be shaded to show ' + targetName + '?', need, {
-visual: V.frac({ n: n, d: d, label: 'how many more to reach ' + targetName + '?' }), b: 1.0,
+visual: V.frac({ n: n, d: d, label: 'how many more to reach ' + targetName + '?', shape: shp }), b: 1.0,
 explain: [targetName === 'exactly half' ? 'Half of ' + d + ' equal parts is ' + target + ' parts shaded.'
 : targetName === 'a whole' ? 'A whole ' + shp + ' needs all ' + d + ' parts shaded.'
 : targetName + ' of ' + d + ' equal parts is ' + target + ' parts shaded.',
@@ -22671,7 +22695,7 @@ function () { return MC(rng, 'What is the rule for this table?', sym + ' ' + k, 
 function () { var nx = inp[3] + 1; return I_num('Use the rule. What is the Out number when In is ' + nx + '?', useSub ? nx - k : nx + k, { visual: vis, b: lo + 0.2, explain: ['The rule is ' + sym + ' ' + k + '.', nx + ' ' + sym + ' ' + k + ' = ' + (useSub ? nx - k : nx + k) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (useSub ? nx - k : nx + k) + '</b>.'], teach: teach }); },
 function () { var nx = inp[0] - 1 > 0 ? inp[0] - 1 : inp[3] + 2; return I_num('The Out number is ' + (useSub ? nx - k : nx + k) + '. What was the In number?', nx, { visual: vis, b: 0.4, explain: ['Undo the rule: ' + (useSub ? '+' : '−') + ' ' + k + '.', (useSub ? nx + k : nx - k) + ' ' + (useSub ? '− ' : '+ ') + k + ' = ' + nx + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + nx + '</b>.'], teach: 'Undo the rule to work backward.' }); },
 function () { var wrong = useSub ? '+' + k : '−' + k; return I_bool('Is the rule for this table ' + wrong + '?', false, { visual: vis, b: 0.5, explain: ['Test the rule on the first row.', inp[0] + ' ' + wrong.replace(' ', '') + ' ' + k + ' is not ' + out[0] + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + 'No</b>.'], teach: teach }); },
-function () { var j = R.int(rng, 0, 3); return I_num('Fill the table: when In is ' + inp[j] + ', Out is ___', out[j], { visual: vis, b: 0.3, explain: ['Apply ' + sym + ' ' + k + ' to ' + inp[j] + '.', inp[j] + ' ' + sym + ' ' + k + ' = ' + out[j] + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + out[j] + '</b>.'], teach: teach }); },
+function () { var j = R.int(rng, 0, 3); var visB = V.table(['In', 'Out'], inp.map(function (v, q) { return [String(v), q === j ? '___' : String(out[q])]; })); return I_num('Fill the table: when In is ' + inp[j] + ', Out is ___', out[j], { visual: visB, b: 0.3, explain: ['Apply ' + sym + ' ' + k + ' to ' + inp[j] + '.', inp[j] + ' ' + sym + ' ' + k + ' = ' + out[j] + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + out[j] + '</b>.'], teach: teach }); },
 function () { var j = R.int(rng, 0, 3); return MC(rng, 'Which row follows the rule ' + sym + ' ' + k + '?', inp[j] + ' → ' + out[j], [inp[j] + ' → ' + cap(out[j] + 1, 0, 30), inp[j] + ' → ' + cap(out[j] - 1, 0, 30)], { visual: vis, b: 0.7, explain: ['Apply the rule to each In number.', 'Only one Out number matches.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + inp[j] + ' → ' + out[j] + '</b>.'], teach: teach }); },
 function () { return I_bool('Does every Out number equal its In number ' + sym + ' ' + k + '?', true, { visual: vis, b: 0.8, explain: ['Check row by row.', 'Every row follows ' + sym + ' ' + k + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + 'Yes</b>.'], teach: teach }); },
 function () { var j = R.int(rng, 0, 3); return MC(rng, 'Which change is the rule: from In ' + inp[j] + ' to Out ' + out[j] + '?', sym + ' ' + k, [sym + ' ' + cap(k + 2, 1, 9), (sym === '+' ? '−' : '+') + ' ' + k], { visual: vis, b: 1.0, explain: ['Count the gap between ' + inp[j] + ' and ' + out[j] + '.', 'The gap is ' + k + ' in the ' + (useSub ? 'down' : 'up') + ' direction.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + sym + ' ' + k + '</b>.'], teach: teach }); }
@@ -22770,7 +22794,7 @@ var useSub = op === 'sub' ? true : op === 'add' ? false : R.chance(rng, 0.5);
 var a = R.int(rng, lo10, hi10), b = useSub ? R.int(rng, 1, cap(a - 1, 1, a)) : R.int(rng, 1, cap(hi10 - a, 1, hi10));
 if (!isFinite(b) || b < 1) b = 8;
 var c = useSub ? a - b : a + b, sym = useSub ? '−' : '+', lo = lvl <= 2 ? -0.4 : lvl === 3 ? 0 : 0.5;
-var w = pick(rng, WHO), w2 = pick(rng, WHO), o = pick(rng, OBJ), ct = pick(rng, CTX);
+var w = pick(rng, WHO), w2 = pick(rng, WHO.filter(function (x) { return x !== w; })), o = pick(rng, OBJ), ct = pick(rng, CTX);
 var teach = 'A number sentence keeps the numbers in the order the story tells them.';
 return six(rng, [
 function () { return I_parts(ct + ', ' + (useSub ? w + ' had ' + a + ' ' + o + ' and ' + w2 + ' took ' + b + ' away.' : w + ' had ' + a + ' ' + o + ' and ' + w2 + ' gave ' + b + ' more.') + ' Write the numbers of the sentence.', ['first', 'second', 'answer'], [{ k: 'n', v: useSub ? a : a }, { k: 'n', v: b }, { k: 'n', v: c }], { b: lo, explain: ['The story numbers are ' + a + ' and ' + b + '.', 'The result is ' + c + '.', 'The sentence is <b>' + a + ' ' + sym + ' ' + b + ' = ' + c + '</b>.'], teach: teach }); },
@@ -79882,8 +79906,8 @@ else if (/least|smallest/.test(n)) lead = function (r, l, pp, ss) { return sNume
 return route(rng, lvl, p, sk, lead);
 });
 if (typeof G === 'function') {
-G('pk-fewer', function (rng, lvl, p, sk) { return route(rng, lvl, p || { limit: 10 }, sk, function (r, l, pp, ss) { return sGroups(r, l, pp, ss, false); }); });
-G('pk-more', function (rng, lvl, p, sk) { return route(rng, lvl, p || { limit: 10 }, sk, function (r, l, pp, ss) { return sGroups(r, l, pp, ss, true); }); });
+G('pk-fewer', function (rng, lvl, p, sk) { return route(rng, lvl, p || { limit: 10 }, sk || GLOB.SKILL_BY_ID['pk-fewer'], function (r, l, pp, ss) { return sGroups(r, l, pp, ss, false); }); });
+G('pk-more', function (rng, lvl, p, sk) { return route(rng, lvl, p || { limit: 10 }, sk || GLOB.SKILL_BY_ID['pk-more'], function (r, l, pp, ss) { return sGroups(r, l, pp, ss, true); }); });
 }
 })();
 </script>
@@ -80386,10 +80410,10 @@ teach: 'Counting back moves left on the line and the numbers get smaller.', b: 0
 function sBeforeAfter(rng, lvl, p, sk) {
 var lim = cap((p && p.limit) || 10, 5, 100), s = stepOf(p);
 var at = int(rng, s, Math.max(s, lim - s)), before = chance(rng, 0.5);
-var ans = before ? at - s : at + s;
+var ans = before ? at - 1 : at + 1;
 return mc(rng, sk, say(rng, sk, 'What number comes right ' + (before ? 'before' : 'after') + ' ' + at + '?',
 'What comes ' + (before ? 'before' : 'after') + ' ' + at + '?'), ans,
-near(ans, [s, -s, 0.5], lim).concat(near(at, [s, -s], lim)), {
+near(ans, [1, -1, 2], lim).concat(near(at, [1, -1], lim)), {
 visual: plainLine(Math.max(0, ans - 2 * s), Math.min(100, at + 2 * s), at, 'one step at a time'),
 explain: ['Find ' + at + ' on the line.', before ? 'One step back is ' + ans + '.' : 'One step on is ' + ans + '.',
 'So the answer is <b>' + ans + '</b>.'],
@@ -80448,7 +80472,11 @@ var SHAPES = [sGap, sCountOn, sCountBack, sBeforeAfter, sBetween, sArrow, sJumps
 if (!BC || !BC.ARCHB) return;
 BC.ARCHB('countNumberLine', ['PK', 'K'], function (rng, lvl, p, sk) {
 var ask = String((p && p.ask) || '').toLowerCase(), lead = null;
-if (ask === 'next' || ask === 'numberline' || ask === 'chart') lead = sGap;
+if (ask === 'chart' && REG.countNumberLine && typeof REG.countNumberLine.fn === 'function') {
+var chartIt = REG.countNumberLine.fn(rng, lvl, p, sk);
+if (chartIt) return chartIt;
+}
+if (ask === 'next' || ask === 'numberline') lead = sGap;
 else if (ask === 'skip') lead = sJumps;
 else if (ask === 'backward' || ask === 'subLine') lead = sCountBack;
 else if (ask === 'forward') lead = sCountOn;
@@ -80619,10 +80647,10 @@ if (mode !== 'larger' && mode !== 'largest' && mode !== 'smaller' && mode !== 's
 mode = chance(rng, 0.5) ? 'larger' : 'smaller';
 }
 var lim = ceil(p, sk), many = /largest|smallest/.test(mode);
-var a = int(rng, lvl <= 2 ? 1 : 3, lim), b = int(rng, 1, lim), c = int(rng, 1, lim), guard = 0;
-while ((b === a || b === c) && guard++ < 20) b = int(rng, 0, lim);
-while ((c === a || c === b) && guard++ < 40) c = int(rng, 0, lim);
-if (b === c) c = cap(c + 1, 0, lim);
+var a = int(rng, lvl <= 2 ? 1 : 3, lim), nums = [a], guard = 0;
+while (nums.length < 3 && guard++ < 80) { var nx = int(rng, 0, lim); if (nums.indexOf(nx) < 0) nums.push(nx); }
+for (var nx2 = 0; nums.length < 3 && nx2 <= lim; nx2++) if (nums.indexOf(nx2) < 0) nums.push(nx2);
+var b = nums[1], c = nums[2];
 var set = many ? [a, b, c] : [a, b];
 var hi = set[0], lo = set[0], i;
 for (i = 1; i < set.length; i++) { if (set[i] > hi) hi = set[i]; if (set[i] < lo) lo = set[i]; }
@@ -80631,7 +80659,7 @@ var opts = [];
 for (i = 0; i < set.length; i++) opts.push(String(set[i]));
 return mc(rng, sk, say(rng, sk, 'Which number is ' + mode + '?', 'Which number is ' + mode + '?'),
 ans, opts.filter(function (v) { return v !== String(ans); }), {
-visual: rowOf(Math.min(lim, Math.max(3, ans)), pick(rng, NOUNS)),
+visual: V.grid({ rows: set.length, cols: Math.max.apply(null, set), cells: set.map(function (v) { var rr = [], qq, mx = Math.max.apply(null, set); for (qq = 0; qq < mx; qq++) rr.push(qq < v ? '●' : ''); return rr; }), rowLabels: set.length === 3 ? ['top', 'middle', 'bottom'] : ['top', 'bottom'], noun: pick(rng, NOUNS), label: 'compare the rows' }),
 explain: ['Say each number out loud.', ans === hi ? 'The biggest of them is ' + ans + '.' : 'The smallest of them is ' + ans + '.',
 'So the answer is <b>' + ans + '</b>.'],
 teach: 'The bigger number is the one that comes later in the count.', b: 0.1
@@ -80675,7 +80703,7 @@ var ids = { 'pk-which_number_is_larger': 'larger', 'pk-which_number_is_smaller':
 Object.keys(ids).forEach(function (id) {
 var mode = ids[id];
 G(id, function (rng, lvl, p, sk) {
-return byTitle(rng, lvl, p || { limit: 10 }, sk || { name: 'which number is ' + mode });
+return byTitle(rng, lvl, p || { limit: 10 }, sk || GLOB.SKILL_BY_ID[id] || { name: 'which number is ' + mode });
 });
 });
 }
@@ -81042,7 +81070,7 @@ var focusC = solidRow ? null : namedShape(sk, ['triangle', 'square', 'circle'], 
 var q = solidRow ? pair[0] : focusC === 'circle' ? pair[2] : focusC === 'square' ? pair[1] : focusC === 'triangle' ? pair[0] : pick(rng, pair);
 return mcStr(rng, sk, say(rng, sk, 'Two ' + q[0] + 's put together make a \u2026', 'Two ' + q[0] + 's make a \u2026'),
 q[2], ['circle', 'hexagon', 'oval'], {
-visual: V.grid({ rows: 1, cols: 2, cells: [['●', '●']], noun: q[0], label: 'put them together' }),
+visual: V.grid({ rows: 1, cols: 2, cells: [['●', '●']], noun: q[0], shapes: [q[0], q[0]], label: 'put them together' }),
 explain: ['Put the two ' + q[0] + 's together along a side.', 'The resulting shape is a ' + q[2] + '.',
 'So the answer is <b>' + q[2] + '</b>.'],
 teach: 'Two shapes put together make a new, larger shape.', b: 0.2
@@ -81079,7 +81107,7 @@ var TR = [['cube', 'square'], ['cylinder', 'circle'], ['cone', 'circle'], ['sphe
 var t = pick(rng, TR), right = t[1];
 var wrongs = ['triangle', 'circle', 'square', 'rectangle'].filter(function (v) { return v !== right; }).slice(0, 3);
 return mc(rng, sk, 'You trace around one flat face of a ' + t[0] + '. What shape do you get?', right, wrongs, {
-visual: V.grid({ rows: 1, cols: 1, cells: [['●']], noun: right, label: 'the traced face' }),
+visual: V.solid(/pyramid/.test(t[0]) ? 'pyramid' : /prism/.test(t[0]) ? 'prism' : t[0], { label: 'the solid' }),
 explain: ['A face of a solid is flat.', 'The flat face of a ' + t[0] + ' is a ' + right + '.', 'So the traced shape is <b>' + right + '</b>.'],
 teach: 'Tracing a face of a solid gives a flat shape.', b: 0.2
 });
@@ -96968,9 +96996,8 @@ var pr = R.pick(rng, pairs);
 vis = V.array(pr[0], pr[1], { label: 'count the ' + named(noun, n), noun: named(noun, n) });
 } else if (kind === 'line') {
 
-var hi2 = Math.max(n + 1, Math.min(lim + 1, n + 3));
-var marks = []; for (var q = 0; q <= n; q++) marks.push(q);
-vis = V.numline(0, hi2, marks, { label: 'count the ' + named(noun, n) + ' on the line', noun: named(noun, n) });
+var perL = n <= 10 ? n : 10, rowsL = Math.max(1, Math.floor(n / perL)), leftL = n - rowsL * perL;
+vis = V.array(rowsL, perL, { label: 'count the ' + named(noun, n), noun: named(noun, n), extra: leftL });
 } else if (kind === 'bar') {
 
 vis = V.bar([{ v: n }], { label: 'the bar shows ' + named(noun, n), noun: named(noun, n) });
@@ -103544,7 +103571,7 @@ return I_choice('The line plot shows the membership of four after-school clubs. 
 opts3, opts3.indexOf(right3), {
 teach: 'Read the height of each mark: the largest value is the tallest.',
 explain: explainOk(['The counts, in the order plotted, are ' + counts.join(', ') + '.', 'The largest of these is 12.', 'The club with the most members is <b>' + right3 + '</b>.'], right3),
-visual: V.lineplot({ labels: labs, counts: counts }) });
+visual: V.lineplot(labs, counts) });
 },
 function () {
 if (!FAM.test(ttl)) return null;
@@ -103554,7 +103581,7 @@ return ask(rng, sk, 'A line plot records ' + ca + ' responses for ' + la[0] + ' 
 [ca + cb, ca - cb + 1, Math.abs(ca - cb) * 2], { lim: 40,
 teach: 'Comparing two frequencies means finding their difference.',
 explain: explainOk(['The larger count is ' + ca + ' and the smaller is ' + cb + '.', ca + ' − ' + cb + ' = ' + (ca - cb) + '.', 'There were <b>' + (ca - cb) + '</b> more responses for ' + la[0] + '.'], ca - cb),
-visual: V.lineplot({ labels: la, counts: [ca, cb] }) });
+visual: V.lineplot(la, [ca, cb]) });
 },
 function () {
 if (!FAM.test(ttl)) return null;
@@ -104599,6 +104626,7 @@ for (j = 0; j < list.length; j++) if (list[j] && t.indexOf(list[j]) >= 0) return
 }
 return false;
 }
+GLOB.titleTokens = titleTokens;
 
 
 var SAMPLE_BUDGET = 40000, THIN_VISUAL = [], THIN_KEPT = 0;
@@ -105987,6 +106015,7 @@ if (R.chance(rng, p)) {
 for (var t = 0; t < items.length; t++) {
 var it = items[Math.floor(rng() * items.length)](rng, lvl);
 if (!it) continue;
+if (typeof bankServes === 'function' && !bankServes(id, it)) continue;
 it.b = bump(lvl);
 if (typeof LEAK === 'function') {
 it.skill = id;
@@ -120738,7 +120767,7 @@ return card(rng, sk, 'What temperature in Fahrenheit equals ' + cC + ' degrees C
 'Use F = 9/5 times C + 32: 9/5 times ' + cC + ' + 32.',
 'Celsius and Fahrenheit temperatures are connected by a linear conversion.', bFor(lvl));
 }
-if (/\bmeters?\b|\bcentimeters?\b|\bkilometers?\b|\bmillimeters?\b|\bgrams?\b|\bliters?\b|\blitres?\b/.test(title)) {
+if (/\bmeters?\b|\bcentimeters?\b|\bkilometers?\b|\bmillimeters?\b|\bgrams?\b|\bliters?\b|\blitres?\b|\bmetric\b/.test(title)) {
 var conv = pick(rng, [['meters', 'centimeters', 100], ['kilometers', 'meters', 1000], ['kilograms', 'grams', 1000], ['liters', 'milliliters', 1000], ['meters', 'millimeters', 1000]]);
 var qty = int(rng, 2, 9);
 return card(rng, sk, 'How many ' + conv[1] + ' are in ' + qty + ' ' + conv[0] + '?', String(qty * conv[2]),
@@ -254464,6 +254493,7 @@ if (R.chance(rng, p)) {
 for (var t = 0; t < items.length; t++) {
 var it = items[Math.floor(rng() * items.length)](rng, lvl);
 if (!it) continue;
+if (typeof bankServes === 'function' && !bankServes(id, it)) continue;
 it.b = bump(lvl);
 if (typeof LEAK === 'function') {
 it.skill = id;
@@ -254476,18 +254506,69 @@ return orig(rng, lvl);
 };
 SKILL_GEN[id].__imported = true;
 }
+var YOUNG_BANDS = { PK: 1, K: 1, G1: 1, G2: 1 };
+var BANK_TEX = /(\$(?![0-9])|\\[a-z]{2,}|√|π|∈|≤|≥|≈|∑|∏|⌊|⌋|ℕ|ℝ|ℤ|ℚ|[a-z0-9]\^|°)/i;
+var BANK_SENIOR = /(average|mean\b|median|mode\b|percent|probability|permutation|combination|arrangement|modulo|congruent|matrix|matrices|vector|calculus|derivative|integral|polynomial|quadratic|logarithm|\blog\b|prime\b|fibonacci|theorem|prove|proof|lemma|corollary|eigen|determinant|factorial|factors? of|ordered pair|base \d+|base ten|\bmod\b|digit|tens digit|ones digit|twice as many|half as many|three times as many|[#\d]+ times as many|working together|works? alone|alone in|per (hour|second|minute|day)|every [#\d]+ (seconds?|minutes?|hours?)|lattice|consecutive|mirror|toss|coins?\b|heads|tails|pie chart|survey|in how many ways|how many ways|number of ways|ways to|distinct|choose|selected|partition|schedule|graph with|vertices|topolog|metric space|open, closed|determine (whether|the)|show that|justify|let [a-z]|equation|solve for|sum of (the )?(two|three|\d+) numbers|thunderstorm|honey|seahorses?|diagonals|fifty|hundred\b|thousand|years (old|older)|calculate the age|multiply my number|chose a number|chosen a number|certain number|each (day|hour|minute)|greatest number of|product of|sum of tens|imaginary|\breal numbers?\b|\b[a-z]\s*=\s*[a-z0-9(]|if [a-z][^.]{0,40} then)/i;
+var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+)/i;
+function bankYoung(id) {
+var sk = SKILL_BY_ID && SKILL_BY_ID[id];
+return !!(sk && YOUNG_BANDS[sk.band]);
+}
+function bankText(it) {
+return String(it.p || '') + ' ' + (it.c || []).join(' ') + ' ' + (it.e || []).join(' ') + ' ' + String(it.t || '');
+}
+function bankTitled(id, txt) {
+if (typeof titleTokens !== 'function') return true;
+var toks = titleTokens((SKILL_BY_ID[id] || {}).name), i, j;
+txt = String(txt || '').toLowerCase();
+for (i = 0; i < toks.length; i++) for (j = 0; j < toks[i].length; j++) if (toks[i][j] && txt.indexOf(toks[i][j]) >= 0) return true;
+return false;
+}
+var BANK_MAX = { PK: 20, K: 120, G1: 120, G2: 1200 };
+function bankCap(id) {
+var sk = SKILL_BY_ID && SKILL_BY_ID[id];
+return (sk && BANK_MAX[sk.band]) || 0;
+}
+function bankMaxNum(txt) {
+var nums = String(txt || '').match(/\d+(?:[.,]\d+)?/g) || [], i, v, max = 0;
+for (i = 0; i < nums.length; i++) { v = Math.abs(parseFloat(String(nums[i]).replace(/,/g, ''))); if (isFinite(v) && v > max) max = v; }
+return max;
+}
+function bankServes(id, it) {
+var cap = bankCap(id), txt;
+if (!cap) return true;
+txt = String(it.prompt || '') + ' ' + (it.choices || []).join(' ');
+if (BANK_STEPS.test(txt)) return false;
+return bankMaxNum(txt) <= cap;
+}
+function bankFits(id, it) {
+if (!bankYoung(id)) return true;
+var cap = bankCap(id);
+if (cap && bankMaxNum(it.p) > cap) return false;
+var txt = bankText(it);
+if (String(it.p || '').replace(/#/g, '12').length > 180) return false;
+if (/%/.test(String(it.p || '') + ' ' + (it.c || []).join(' '))) return false;
+if (BANK_TEX.test(txt) || BANK_SENIOR.test(txt) || BANK_STEPS.test(txt)) return false;
+return bankTitled(id, txt);
+}
+function bankRows(id) {
+var rows = DATA[id], keep = [], i;
+for (i = 0; i < rows.length; i++) if (bankFits(id, rows[i])) keep.push(rows[i]);
+return keep;
+}
 var P = 0.15;
 for (var id in DATA) {
 if (!Object.prototype.hasOwnProperty.call(DATA, id)) continue;
-if (!SKILL_GEN[id]) { SKILL_GEN[id] = mk(DATA[id][0]); hook(id, DATA[id].map(mk), 1); }
-else if (!SKILL_GEN[id].__imported) hook(id, DATA[id].map(mk), P);
+var rows = bankRows(id);
+if (!SKILL_GEN[id]) { if (!rows.length) rows = DATA[id]; SKILL_GEN[id] = mk(rows[0]); hook(id, rows.map(mk), 1); }
+else if (!SKILL_GEN[id].__imported && rows.length) hook(id, rows.map(mk), P);
 if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true;
 }
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('load', function () {
 for (var id in DATA) {
 if (!Object.prototype.hasOwnProperty.call(DATA, id)) continue;
 var g = SKILL_GEN[id];
-if (typeof g === 'function' && !g.__imported) { hook(id, DATA[id].map(mk), P); if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true; }
+if (typeof g === 'function' && !g.__imported) { var rows = bankRows(id); if (rows.length) hook(id, rows.map(mk), P); if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true; }
 }
 });
 if (typeof GLOB.__exactFormPass === 'function') GLOB.__exactFormPass();
@@ -254575,6 +254656,8 @@ function ycSoft(i, band) { return (band === 'PK' || band === 'K') ? 'color-mix(i
 function caption(t) { return t ? h('div', { class: 'cap', html: TEX.html(String(t)) }) : null; }
 
 var SHAPE_ATTR = {
+'half-circle': ['path', { d: 'M2 12 A10 10 0 0 1 22 12 Z' }],
+'half-sphere': ['path', { d: 'M2 13 A10 10 0 0 1 22 13 A10 4 0 0 0 2 13 Z' }],
 circle: ['circle', { cx: 12, cy: 12, r: 10 }],
 oval: ['ellipse', { cx: 12, cy: 12, rx: 11, ry: 8 }],
 square: ['rect', { x: 2, y: 2, width: 20, height: 20, rx: 2 }],
@@ -254777,7 +254860,7 @@ if (o.kind === 'cubes') art = { cube: 1 };
 if (art.cyc) art = { shape: SHAPE_CYCLE[(idx || 0) % SHAPE_CYCLE.length] };
 
 var col = yc(idx || 0, band);
-if (art.shape) { var n = shapeNode(art.shape, col); if (n) return h('span', { class: 'obj' }, [n]); }
+if (art.shape) { var n = shapeNode(art.shape, col); if (n) { n.setAttribute('role', 'img'); n.setAttribute('aria-label', 'a ' + art.shape); if (art.shape === 'sphere') n.appendChild(s('ellipse', { cx: 12, cy: 12, rx: 9.5, ry: 3.4, fill: 'none', stroke: '#ffffff', 'stroke-opacity': .7, 'stroke-width': 1.1 })); } if (n) return h('span', { class: 'obj' }, [n]); }
 if (art.cube) return h('span', { class: 'obj' }, [cubeNode(col)]);
 if (art.ball) return h('span', { class: 'obj' }, [ballNode(col)]);
 if (art.ring) return h('span', { class: 'obj' }, [ringNode(col)]);
@@ -254866,6 +254949,12 @@ tenframe: function (v, band) {
 var o = v.opts || {};
 
 var named = o.noun || o.shape || o.kind || o.em;
+      var crossMark = function () {
+        return s('svg', { viewBox: '0 0 20 20', width: '100%', height: '100%', 'aria-hidden': 'true', style: 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none' }, [
+          s('path', { d: 'M4 4 L16 16 M16 4 L4 16', fill: 'none', stroke: 'var(--card)', 'stroke-width': 4.4, 'stroke-linecap': 'round' }),
+          s('path', { d: 'M4 4 L16 16 M16 4 L4 16', fill: 'none', stroke: 'var(--bad)', 'stroke-width': 2.2, 'stroke-linecap': 'round' })
+        ]);
+      };
 
 var frames = clamp(v.frames || Math.max(1, Math.ceil((v.n || 0) / 10)), 1, 10);
 var left = Math.max(0, Math.min(v.n || 0, frames * 10));
@@ -254873,9 +254962,9 @@ var wrap = h('div', { class: 'tf' + (frames >= 5 ? ' dense' : '') });
 for (var f = 0; f < frames; f++) {
 var fr = h('div', { class: 'frame' });
 for (var i = 0; i < 10; i++) {
-var idx = f * 10 + i;
-if (named && idx < left) fr.appendChild(h('div', { class: 'cell on objcell' }, [objectNode(o, idx, band)]));
-else fr.appendChild(h('div', { class: 'cell' + (idx < left ? ' on' : '') }));
+var idx = f * 10 + i, gone = idx < left && idx >= left - Math.max(0, Math.round(+v.cross || +o.cross || 0));
+if (named && idx < left) fr.appendChild(h('div', { class: 'cell on objcell' + (gone ? ' gone' : ''), style: gone ? { position: 'relative' } : null }, [objectNode(o, idx, band), gone ? crossMark() : null]));
+else fr.appendChild(h('div', { class: 'cell' + (idx < left ? ' on' : '') + (gone ? ' gone' : ''), style: gone ? { position: 'relative' } : null }, [gone ? crossMark() : null]));
 }
 wrap.appendChild(fr);
 }
@@ -254905,7 +254994,7 @@ numline: function (v, band) {
       });
       var H = 74 + 15 * rows, y = 40 + 15 * rows;
       var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
       for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
         var px = X(t);
         var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
@@ -255108,7 +255197,7 @@ g.push(s('line', { x1: C, y1: C, x2: C + Math.sin(ha) * 26, y2: C - Math.cos(ha)
 g.push(s('line', { x1: C, y1: C, x2: C + Math.sin(ma) * 40, y2: C - Math.cos(ma) * 40, stroke: 'var(--accent)', 'stroke-width': 2.6, 'stroke-linecap': 'round' }));
 g.push(s('circle', { cx: C, cy: C, r: 3.4, fill: 'currentColor' }));
 
-var label = v.noTotal ? null : ((v.opts && v.opts.label) || (hh + ':' + ('0' + mm).slice(-2)));
+var label = v.noTotal ? null : ((v.opts && v.opts.label) || ((hh || 12) + ':' + ('0' + mm).slice(-2)));
 return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 120 120', width: 150, height: 150 }, g), caption(label)]);
 },
 
@@ -255421,8 +255510,8 @@ g.push(s('path', { d: 'M110 22 L172 118 L48 118 Z', fill: 'color-mix(in srgb, va
 g.push(s('path', { d: 'M110 22 L110 118', stroke: 'var(--accent)', 'stroke-dasharray': '4 4', fill: 'none' }));
 if (o.b != null) dim(110, 134, 'b = ' + o.b); if (o.h != null) dim(140, 70, 'h = ' + o.h);
 } else {
-g.push(s('rect', { x: 46, y: 44, width: 110, height: 74, fill: 'color-mix(in srgb, var(--accent) 18%, transparent)', stroke: 'var(--accent)' }));
-g.push(s('path', { d: 'M46 44 L74 24 L184 24 L156 44 M156 44 L184 24 L184 98 L156 118', fill: 'none', stroke: 'var(--accent)' }));
+g.push(s('rect', { x: 46, y: 44, width: sh === 'cube' ? 90 : 110, height: sh === 'cube' ? 90 : 74, fill: 'color-mix(in srgb, var(--accent) 18%, transparent)', stroke: 'var(--accent)' }));
+g.push(s('path', { d: sh === 'cube' ? 'M46 44 L74 24 L164 24 L136 44 M136 44 L164 24 L164 114 L136 134' : 'M46 44 L74 24 L184 24 L156 44 M156 44 L184 24 L184 98 L156 118', fill: 'none', stroke: 'var(--accent)' }));
 if (o.w != null) dim(101, 134, 'w = ' + o.w); if (o.h != null) dim(28, 82, 'h = ' + o.h); if (o.l != null) dim(176, 18, 'l = ' + o.l);
 }
 if (g._tint) {
@@ -395057,6 +395146,7 @@ if (R.chance(rng, p)) {
 for (var t = 0; t < items.length; t++) {
 var it = items[Math.floor(rng() * items.length)](rng, lvl);
 if (!it) continue;
+if (typeof bankServes === 'function' && !bankServes(id, it)) continue;
 it.b = bump(lvl);
 if (typeof LEAK === 'function') {
 it.skill = id;
@@ -395069,18 +395159,69 @@ return orig(rng, lvl);
 };
 SKILL_GEN[id].__imported = true;
 }
+var YOUNG_BANDS = { PK: 1, K: 1, G1: 1, G2: 1 };
+var BANK_TEX = /(\$(?![0-9])|\\[a-z]{2,}|√|π|∈|≤|≥|≈|∑|∏|⌊|⌋|ℕ|ℝ|ℤ|ℚ|[a-z0-9]\^|°)/i;
+var BANK_SENIOR = /(average|mean\b|median|mode\b|percent|probability|permutation|combination|arrangement|modulo|congruent|matrix|matrices|vector|calculus|derivative|integral|polynomial|quadratic|logarithm|\blog\b|prime\b|fibonacci|theorem|prove|proof|lemma|corollary|eigen|determinant|factorial|factors? of|ordered pair|base \d+|base ten|\bmod\b|digit|tens digit|ones digit|twice as many|half as many|three times as many|[#\d]+ times as many|working together|works? alone|alone in|per (hour|second|minute|day)|every [#\d]+ (seconds?|minutes?|hours?)|lattice|consecutive|mirror|toss|coins?\b|heads|tails|pie chart|survey|in how many ways|how many ways|number of ways|ways to|distinct|choose|selected|partition|schedule|graph with|vertices|topolog|metric space|open, closed|determine (whether|the)|show that|justify|let [a-z]|equation|solve for|sum of (the )?(two|three|\d+) numbers|thunderstorm|honey|seahorses?|diagonals|fifty|hundred\b|thousand|years (old|older)|calculate the age|multiply my number|chose a number|chosen a number|certain number|each (day|hour|minute)|greatest number of|product of|sum of tens|imaginary|\breal numbers?\b|\b[a-z]\s*=\s*[a-z0-9(]|if [a-z][^.]{0,40} then)/i;
+var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+)/i;
+function bankYoung(id) {
+var sk = SKILL_BY_ID && SKILL_BY_ID[id];
+return !!(sk && YOUNG_BANDS[sk.band]);
+}
+function bankText(it) {
+return String(it.p || '') + ' ' + (it.c || []).join(' ') + ' ' + (it.e || []).join(' ') + ' ' + String(it.t || '');
+}
+function bankTitled(id, txt) {
+if (typeof titleTokens !== 'function') return true;
+var toks = titleTokens((SKILL_BY_ID[id] || {}).name), i, j;
+txt = String(txt || '').toLowerCase();
+for (i = 0; i < toks.length; i++) for (j = 0; j < toks[i].length; j++) if (toks[i][j] && txt.indexOf(toks[i][j]) >= 0) return true;
+return false;
+}
+var BANK_MAX = { PK: 20, K: 120, G1: 120, G2: 1200 };
+function bankCap(id) {
+var sk = SKILL_BY_ID && SKILL_BY_ID[id];
+return (sk && BANK_MAX[sk.band]) || 0;
+}
+function bankMaxNum(txt) {
+var nums = String(txt || '').match(/\d+(?:[.,]\d+)?/g) || [], i, v, max = 0;
+for (i = 0; i < nums.length; i++) { v = Math.abs(parseFloat(String(nums[i]).replace(/,/g, ''))); if (isFinite(v) && v > max) max = v; }
+return max;
+}
+function bankServes(id, it) {
+var cap = bankCap(id), txt;
+if (!cap) return true;
+txt = String(it.prompt || '') + ' ' + (it.choices || []).join(' ');
+if (BANK_STEPS.test(txt)) return false;
+return bankMaxNum(txt) <= cap;
+}
+function bankFits(id, it) {
+if (!bankYoung(id)) return true;
+var cap = bankCap(id);
+if (cap && bankMaxNum(it.p) > cap) return false;
+var txt = bankText(it);
+if (String(it.p || '').replace(/#/g, '12').length > 180) return false;
+if (/%/.test(String(it.p || '') + ' ' + (it.c || []).join(' '))) return false;
+if (BANK_TEX.test(txt) || BANK_SENIOR.test(txt) || BANK_STEPS.test(txt)) return false;
+return bankTitled(id, txt);
+}
+function bankRows(id) {
+var rows = DATA[id], keep = [], i;
+for (i = 0; i < rows.length; i++) if (bankFits(id, rows[i])) keep.push(rows[i]);
+return keep;
+}
 var P = 0.15;
 for (var id in DATA) {
 if (!Object.prototype.hasOwnProperty.call(DATA, id)) continue;
-if (!SKILL_GEN[id]) { SKILL_GEN[id] = mk(DATA[id][0]); hook(id, DATA[id].map(mk), 1); }
-else if (!SKILL_GEN[id].__imported) hook(id, DATA[id].map(mk), P);
+var rows = bankRows(id);
+if (!SKILL_GEN[id]) { if (!rows.length) rows = DATA[id]; SKILL_GEN[id] = mk(rows[0]); hook(id, rows.map(mk), 1); }
+else if (!SKILL_GEN[id].__imported && rows.length) hook(id, rows.map(mk), P);
 if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true;
 }
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('load', function () {
 for (var id in DATA) {
 if (!Object.prototype.hasOwnProperty.call(DATA, id)) continue;
 var g = SKILL_GEN[id];
-if (typeof g === 'function' && !g.__imported) { hook(id, DATA[id].map(mk), P); if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true; }
+if (typeof g === 'function' && !g.__imported) { var rows = bankRows(id); if (rows.length) hook(id, rows.map(mk), P); if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true; }
 }
 });
 if (typeof GLOB.__exactFormPass === 'function') GLOB.__exactFormPass();
@@ -395168,6 +395309,8 @@ function ycSoft(i, band) { return (band === 'PK' || band === 'K') ? 'color-mix(i
 function caption(t) { return t ? h('div', { class: 'cap', html: TEX.html(String(t)) }) : null; }
 
 var SHAPE_ATTR = {
+'half-circle': ['path', { d: 'M2 12 A10 10 0 0 1 22 12 Z' }],
+'half-sphere': ['path', { d: 'M2 13 A10 10 0 0 1 22 13 A10 4 0 0 0 2 13 Z' }],
 circle: ['circle', { cx: 12, cy: 12, r: 10 }],
 oval: ['ellipse', { cx: 12, cy: 12, rx: 11, ry: 8 }],
 square: ['rect', { x: 2, y: 2, width: 20, height: 20, rx: 2 }],
@@ -395370,7 +395513,7 @@ if (o.kind === 'cubes') art = { cube: 1 };
 if (art.cyc) art = { shape: SHAPE_CYCLE[(idx || 0) % SHAPE_CYCLE.length] };
 
 var col = yc(idx || 0, band);
-if (art.shape) { var n = shapeNode(art.shape, col); if (n) return h('span', { class: 'obj' }, [n]); }
+if (art.shape) { var n = shapeNode(art.shape, col); if (n) { n.setAttribute('role', 'img'); n.setAttribute('aria-label', 'a ' + art.shape); if (art.shape === 'sphere') n.appendChild(s('ellipse', { cx: 12, cy: 12, rx: 9.5, ry: 3.4, fill: 'none', stroke: '#ffffff', 'stroke-opacity': .7, 'stroke-width': 1.1 })); } if (n) return h('span', { class: 'obj' }, [n]); }
 if (art.cube) return h('span', { class: 'obj' }, [cubeNode(col)]);
 if (art.ball) return h('span', { class: 'obj' }, [ballNode(col)]);
 if (art.ring) return h('span', { class: 'obj' }, [ringNode(col)]);
@@ -395459,6 +395602,12 @@ tenframe: function (v, band) {
 var o = v.opts || {};
 
 var named = o.noun || o.shape || o.kind || o.em;
+      var crossMark = function () {
+        return s('svg', { viewBox: '0 0 20 20', width: '100%', height: '100%', 'aria-hidden': 'true', style: 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none' }, [
+          s('path', { d: 'M4 4 L16 16 M16 4 L4 16', fill: 'none', stroke: 'var(--card)', 'stroke-width': 4.4, 'stroke-linecap': 'round' }),
+          s('path', { d: 'M4 4 L16 16 M16 4 L4 16', fill: 'none', stroke: 'var(--bad)', 'stroke-width': 2.2, 'stroke-linecap': 'round' })
+        ]);
+      };
 
 var frames = clamp(v.frames || Math.max(1, Math.ceil((v.n || 0) / 10)), 1, 10);
 var left = Math.max(0, Math.min(v.n || 0, frames * 10));
@@ -395466,9 +395615,9 @@ var wrap = h('div', { class: 'tf' + (frames >= 5 ? ' dense' : '') });
 for (var f = 0; f < frames; f++) {
 var fr = h('div', { class: 'frame' });
 for (var i = 0; i < 10; i++) {
-var idx = f * 10 + i;
-if (named && idx < left) fr.appendChild(h('div', { class: 'cell on objcell' }, [objectNode(o, idx, band)]));
-else fr.appendChild(h('div', { class: 'cell' + (idx < left ? ' on' : '') }));
+var idx = f * 10 + i, gone = idx < left && idx >= left - Math.max(0, Math.round(+v.cross || +o.cross || 0));
+if (named && idx < left) fr.appendChild(h('div', { class: 'cell on objcell' + (gone ? ' gone' : ''), style: gone ? { position: 'relative' } : null }, [objectNode(o, idx, band), gone ? crossMark() : null]));
+else fr.appendChild(h('div', { class: 'cell' + (idx < left ? ' on' : '') + (gone ? ' gone' : ''), style: gone ? { position: 'relative' } : null }, [gone ? crossMark() : null]));
 }
 wrap.appendChild(fr);
 }
@@ -395498,7 +395647,7 @@ numline: function (v, band) {
       });
       var H = 74 + 15 * rows, y = 40 + 15 * rows;
       var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
       for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
         var px = X(t);
         var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
@@ -395701,7 +395850,7 @@ g.push(s('line', { x1: C, y1: C, x2: C + Math.sin(ha) * 26, y2: C - Math.cos(ha)
 g.push(s('line', { x1: C, y1: C, x2: C + Math.sin(ma) * 40, y2: C - Math.cos(ma) * 40, stroke: 'var(--accent)', 'stroke-width': 2.6, 'stroke-linecap': 'round' }));
 g.push(s('circle', { cx: C, cy: C, r: 3.4, fill: 'currentColor' }));
 
-var label = v.noTotal ? null : ((v.opts && v.opts.label) || (hh + ':' + ('0' + mm).slice(-2)));
+var label = v.noTotal ? null : ((v.opts && v.opts.label) || ((hh || 12) + ':' + ('0' + mm).slice(-2)));
 return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 120 120', width: 150, height: 150 }, g), caption(label)]);
 },
 
@@ -396014,8 +396163,8 @@ g.push(s('path', { d: 'M110 22 L172 118 L48 118 Z', fill: 'color-mix(in srgb, va
 g.push(s('path', { d: 'M110 22 L110 118', stroke: 'var(--accent)', 'stroke-dasharray': '4 4', fill: 'none' }));
 if (o.b != null) dim(110, 134, 'b = ' + o.b); if (o.h != null) dim(140, 70, 'h = ' + o.h);
 } else {
-g.push(s('rect', { x: 46, y: 44, width: 110, height: 74, fill: 'color-mix(in srgb, var(--accent) 18%, transparent)', stroke: 'var(--accent)' }));
-g.push(s('path', { d: 'M46 44 L74 24 L184 24 L156 44 M156 44 L184 24 L184 98 L156 118', fill: 'none', stroke: 'var(--accent)' }));
+g.push(s('rect', { x: 46, y: 44, width: sh === 'cube' ? 90 : 110, height: sh === 'cube' ? 90 : 74, fill: 'color-mix(in srgb, var(--accent) 18%, transparent)', stroke: 'var(--accent)' }));
+g.push(s('path', { d: sh === 'cube' ? 'M46 44 L74 24 L164 24 L136 44 M136 44 L164 24 L164 114 L136 134' : 'M46 44 L74 24 L184 24 L156 44 M156 44 L184 24 L184 98 L156 118', fill: 'none', stroke: 'var(--accent)' }));
 if (o.w != null) dim(101, 134, 'w = ' + o.w); if (o.h != null) dim(28, 82, 'h = ' + o.h); if (o.l != null) dim(176, 18, 'l = ' + o.l);
 }
 if (g._tint) {
@@ -535650,6 +535799,7 @@ if (R.chance(rng, p)) {
 for (var t = 0; t < items.length; t++) {
 var it = items[Math.floor(rng() * items.length)](rng, lvl);
 if (!it) continue;
+if (typeof bankServes === 'function' && !bankServes(id, it)) continue;
 it.b = bump(lvl);
 if (typeof LEAK === 'function') {
 it.skill = id;
@@ -535662,18 +535812,69 @@ return orig(rng, lvl);
 };
 SKILL_GEN[id].__imported = true;
 }
+var YOUNG_BANDS = { PK: 1, K: 1, G1: 1, G2: 1 };
+var BANK_TEX = /(\$(?![0-9])|\\[a-z]{2,}|√|π|∈|≤|≥|≈|∑|∏|⌊|⌋|ℕ|ℝ|ℤ|ℚ|[a-z0-9]\^|°)/i;
+var BANK_SENIOR = /(average|mean\b|median|mode\b|percent|probability|permutation|combination|arrangement|modulo|congruent|matrix|matrices|vector|calculus|derivative|integral|polynomial|quadratic|logarithm|\blog\b|prime\b|fibonacci|theorem|prove|proof|lemma|corollary|eigen|determinant|factorial|factors? of|ordered pair|base \d+|base ten|\bmod\b|digit|tens digit|ones digit|twice as many|half as many|three times as many|[#\d]+ times as many|working together|works? alone|alone in|per (hour|second|minute|day)|every [#\d]+ (seconds?|minutes?|hours?)|lattice|consecutive|mirror|toss|coins?\b|heads|tails|pie chart|survey|in how many ways|how many ways|number of ways|ways to|distinct|choose|selected|partition|schedule|graph with|vertices|topolog|metric space|open, closed|determine (whether|the)|show that|justify|let [a-z]|equation|solve for|sum of (the )?(two|three|\d+) numbers|thunderstorm|honey|seahorses?|diagonals|fifty|hundred\b|thousand|years (old|older)|calculate the age|multiply my number|chose a number|chosen a number|certain number|each (day|hour|minute)|greatest number of|product of|sum of tens|imaginary|\breal numbers?\b|\b[a-z]\s*=\s*[a-z0-9(]|if [a-z][^.]{0,40} then)/i;
+var BANK_STEPS = /(took some|now (he|she|they|it) has|some more|jugs?\b|pour|weigh|sequence|olympiad|arrange|Pascal|divisor|for all|\bdrain\b|m\/s|initial speed|out of \d+|\d+\s*[x×*]\s*\d+\s*[x×*]\s*\d+|\d+\s*[×*]\s*\d+)/i;
+function bankYoung(id) {
+var sk = SKILL_BY_ID && SKILL_BY_ID[id];
+return !!(sk && YOUNG_BANDS[sk.band]);
+}
+function bankText(it) {
+return String(it.p || '') + ' ' + (it.c || []).join(' ') + ' ' + (it.e || []).join(' ') + ' ' + String(it.t || '');
+}
+function bankTitled(id, txt) {
+if (typeof titleTokens !== 'function') return true;
+var toks = titleTokens((SKILL_BY_ID[id] || {}).name), i, j;
+txt = String(txt || '').toLowerCase();
+for (i = 0; i < toks.length; i++) for (j = 0; j < toks[i].length; j++) if (toks[i][j] && txt.indexOf(toks[i][j]) >= 0) return true;
+return false;
+}
+var BANK_MAX = { PK: 20, K: 120, G1: 120, G2: 1200 };
+function bankCap(id) {
+var sk = SKILL_BY_ID && SKILL_BY_ID[id];
+return (sk && BANK_MAX[sk.band]) || 0;
+}
+function bankMaxNum(txt) {
+var nums = String(txt || '').match(/\d+(?:[.,]\d+)?/g) || [], i, v, max = 0;
+for (i = 0; i < nums.length; i++) { v = Math.abs(parseFloat(String(nums[i]).replace(/,/g, ''))); if (isFinite(v) && v > max) max = v; }
+return max;
+}
+function bankServes(id, it) {
+var cap = bankCap(id), txt;
+if (!cap) return true;
+txt = String(it.prompt || '') + ' ' + (it.choices || []).join(' ');
+if (BANK_STEPS.test(txt)) return false;
+return bankMaxNum(txt) <= cap;
+}
+function bankFits(id, it) {
+if (!bankYoung(id)) return true;
+var cap = bankCap(id);
+if (cap && bankMaxNum(it.p) > cap) return false;
+var txt = bankText(it);
+if (String(it.p || '').replace(/#/g, '12').length > 180) return false;
+if (/%/.test(String(it.p || '') + ' ' + (it.c || []).join(' '))) return false;
+if (BANK_TEX.test(txt) || BANK_SENIOR.test(txt) || BANK_STEPS.test(txt)) return false;
+return bankTitled(id, txt);
+}
+function bankRows(id) {
+var rows = DATA[id], keep = [], i;
+for (i = 0; i < rows.length; i++) if (bankFits(id, rows[i])) keep.push(rows[i]);
+return keep;
+}
 var P = 0.15;
 for (var id in DATA) {
 if (!Object.prototype.hasOwnProperty.call(DATA, id)) continue;
-if (!SKILL_GEN[id]) { SKILL_GEN[id] = mk(DATA[id][0]); hook(id, DATA[id].map(mk), 1); }
-else if (!SKILL_GEN[id].__imported) hook(id, DATA[id].map(mk), P);
+var rows = bankRows(id);
+if (!SKILL_GEN[id]) { if (!rows.length) rows = DATA[id]; SKILL_GEN[id] = mk(rows[0]); hook(id, rows.map(mk), 1); }
+else if (!SKILL_GEN[id].__imported && rows.length) hook(id, rows.map(mk), P);
 if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true;
 }
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('load', function () {
 for (var id in DATA) {
 if (!Object.prototype.hasOwnProperty.call(DATA, id)) continue;
 var g = SKILL_GEN[id];
-if (typeof g === 'function' && !g.__imported) { hook(id, DATA[id].map(mk), P); if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true; }
+if (typeof g === 'function' && !g.__imported) { var rows = bankRows(id); if (rows.length) hook(id, rows.map(mk), P); if (SKILL_GEN[id]) SKILL_GEN[id].__imported = true; }
 }
 });
 if (typeof GLOB.__exactFormPass === 'function') GLOB.__exactFormPass();
@@ -535761,6 +535962,8 @@ function ycSoft(i, band) { return (band === 'PK' || band === 'K') ? 'color-mix(i
 function caption(t) { return t ? h('div', { class: 'cap', html: TEX.html(String(t)) }) : null; }
 
 var SHAPE_ATTR = {
+'half-circle': ['path', { d: 'M2 12 A10 10 0 0 1 22 12 Z' }],
+'half-sphere': ['path', { d: 'M2 13 A10 10 0 0 1 22 13 A10 4 0 0 0 2 13 Z' }],
 circle: ['circle', { cx: 12, cy: 12, r: 10 }],
 oval: ['ellipse', { cx: 12, cy: 12, rx: 11, ry: 8 }],
 square: ['rect', { x: 2, y: 2, width: 20, height: 20, rx: 2 }],
@@ -535963,7 +536166,7 @@ if (o.kind === 'cubes') art = { cube: 1 };
 if (art.cyc) art = { shape: SHAPE_CYCLE[(idx || 0) % SHAPE_CYCLE.length] };
 
 var col = yc(idx || 0, band);
-if (art.shape) { var n = shapeNode(art.shape, col); if (n) return h('span', { class: 'obj' }, [n]); }
+if (art.shape) { var n = shapeNode(art.shape, col); if (n) { n.setAttribute('role', 'img'); n.setAttribute('aria-label', 'a ' + art.shape); if (art.shape === 'sphere') n.appendChild(s('ellipse', { cx: 12, cy: 12, rx: 9.5, ry: 3.4, fill: 'none', stroke: '#ffffff', 'stroke-opacity': .7, 'stroke-width': 1.1 })); } if (n) return h('span', { class: 'obj' }, [n]); }
 if (art.cube) return h('span', { class: 'obj' }, [cubeNode(col)]);
 if (art.ball) return h('span', { class: 'obj' }, [ballNode(col)]);
 if (art.ring) return h('span', { class: 'obj' }, [ringNode(col)]);
@@ -536052,6 +536255,12 @@ tenframe: function (v, band) {
 var o = v.opts || {};
 
 var named = o.noun || o.shape || o.kind || o.em;
+      var crossMark = function () {
+        return s('svg', { viewBox: '0 0 20 20', width: '100%', height: '100%', 'aria-hidden': 'true', style: 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none' }, [
+          s('path', { d: 'M4 4 L16 16 M16 4 L4 16', fill: 'none', stroke: 'var(--card)', 'stroke-width': 4.4, 'stroke-linecap': 'round' }),
+          s('path', { d: 'M4 4 L16 16 M16 4 L4 16', fill: 'none', stroke: 'var(--bad)', 'stroke-width': 2.2, 'stroke-linecap': 'round' })
+        ]);
+      };
 
 var frames = clamp(v.frames || Math.max(1, Math.ceil((v.n || 0) / 10)), 1, 10);
 var left = Math.max(0, Math.min(v.n || 0, frames * 10));
@@ -536059,9 +536268,9 @@ var wrap = h('div', { class: 'tf' + (frames >= 5 ? ' dense' : '') });
 for (var f = 0; f < frames; f++) {
 var fr = h('div', { class: 'frame' });
 for (var i = 0; i < 10; i++) {
-var idx = f * 10 + i;
-if (named && idx < left) fr.appendChild(h('div', { class: 'cell on objcell' }, [objectNode(o, idx, band)]));
-else fr.appendChild(h('div', { class: 'cell' + (idx < left ? ' on' : '') }));
+var idx = f * 10 + i, gone = idx < left && idx >= left - Math.max(0, Math.round(+v.cross || +o.cross || 0));
+if (named && idx < left) fr.appendChild(h('div', { class: 'cell on objcell' + (gone ? ' gone' : ''), style: gone ? { position: 'relative' } : null }, [objectNode(o, idx, band), gone ? crossMark() : null]));
+else fr.appendChild(h('div', { class: 'cell' + (idx < left ? ' on' : '') + (gone ? ' gone' : ''), style: gone ? { position: 'relative' } : null }, [gone ? crossMark() : null]));
 }
 wrap.appendChild(fr);
 }
@@ -536091,7 +536300,7 @@ numline: function (v, band) {
       });
       var H = 74 + 15 * rows, y = 40 + 15 * rows;
       var g = [s('line', { x1: x0 - 8, y1: y, x2: x1 + 8, y2: y, class: 'ax' })];
-      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 12 ? 1 : (span <= 30 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
+      var span = max - min, step = span <= 1 ? (span <= 0.2 ? 0.1 : 0.2) : (span <= 20 ? 1 : (span <= 40 ? 5 : (span <= 120 ? 10 : Math.ceil(span / 10 / 50) * 50)));
       for (var t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) {
         var px = X(t);
         var major = Math.abs(t / (step * (span <= 12 ? 1 : 5)) - Math.round(t / (step * (span <= 12 ? 1 : 5)))) < 1e-9;
@@ -536294,7 +536503,7 @@ g.push(s('line', { x1: C, y1: C, x2: C + Math.sin(ha) * 26, y2: C - Math.cos(ha)
 g.push(s('line', { x1: C, y1: C, x2: C + Math.sin(ma) * 40, y2: C - Math.cos(ma) * 40, stroke: 'var(--accent)', 'stroke-width': 2.6, 'stroke-linecap': 'round' }));
 g.push(s('circle', { cx: C, cy: C, r: 3.4, fill: 'currentColor' }));
 
-var label = v.noTotal ? null : ((v.opts && v.opts.label) || (hh + ':' + ('0' + mm).slice(-2)));
+var label = v.noTotal ? null : ((v.opts && v.opts.label) || ((hh || 12) + ':' + ('0' + mm).slice(-2)));
 return h('div', { class: 'viz' }, [s('svg', { viewBox: '0 0 120 120', width: 150, height: 150 }, g), caption(label)]);
 },
 
@@ -536607,8 +536816,8 @@ g.push(s('path', { d: 'M110 22 L172 118 L48 118 Z', fill: 'color-mix(in srgb, va
 g.push(s('path', { d: 'M110 22 L110 118', stroke: 'var(--accent)', 'stroke-dasharray': '4 4', fill: 'none' }));
 if (o.b != null) dim(110, 134, 'b = ' + o.b); if (o.h != null) dim(140, 70, 'h = ' + o.h);
 } else {
-g.push(s('rect', { x: 46, y: 44, width: 110, height: 74, fill: 'color-mix(in srgb, var(--accent) 18%, transparent)', stroke: 'var(--accent)' }));
-g.push(s('path', { d: 'M46 44 L74 24 L184 24 L156 44 M156 44 L184 24 L184 98 L156 118', fill: 'none', stroke: 'var(--accent)' }));
+g.push(s('rect', { x: 46, y: 44, width: sh === 'cube' ? 90 : 110, height: sh === 'cube' ? 90 : 74, fill: 'color-mix(in srgb, var(--accent) 18%, transparent)', stroke: 'var(--accent)' }));
+g.push(s('path', { d: sh === 'cube' ? 'M46 44 L74 24 L164 24 L136 44 M136 44 L164 24 L164 114 L136 134' : 'M46 44 L74 24 L184 24 L156 44 M156 44 L184 24 L184 98 L156 118', fill: 'none', stroke: 'var(--accent)' }));
 if (o.w != null) dim(101, 134, 'w = ' + o.w); if (o.h != null) dim(28, 82, 'h = ' + o.h); if (o.l != null) dim(176, 18, 'l = ' + o.l);
 }
 if (g._tint) {
@@ -549027,8 +549236,8 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
   function compareClocks(rng) {
     var h1 = R.int(rng, 1, 12), m1 = MIN[R.int(rng, 0, 3)], h2 = R.int(rng, 1, 12), m2 = MIN[R.int(rng, 0, 3)];
-    var v1 = h1 * 60 + m1, v2 = h2 * 60 + m2;
-    if (v1 === v2) v2 += 15;
+    if (h1 === h2 && m1 === m2) m2 = (m2 + 15) % 60;
+    var v1 = (h1 % 12) * 60 + m1, v2 = (h2 % 12) * 60 + m2;
     var right = v1 < v2 ? 'the first time' : 'the second time';
     var o = R.shuffle(rng, [right, v1 < v2 ? 'the second time' : 'the first time', 'they are equal', 'cannot tell']);
     return I_choice('Which time is earlier: ' + tm(h1, m1) + ' or ' + tm(h2, m2) + '?', o, o.indexOf(right), {
@@ -549671,6 +549880,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     return c;
   }
   function tableText(c) { return c.map(function (x) { return x[0] + ': ' + x[1]; }).join(', '); }
+  function marks(n, ch) { var r = [], i; for (i = 0; i < n; i++) r.push(ch); return r; }
 
    
   function barInterpret(rng) {
@@ -549720,12 +549930,14 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     while (m === k) m = m % 9 + 2;
     if (R.chance(rng, 0.5)) {
       return I_num('In a picture graph, 1 symbol = ' + k + ' votes. ' + m + ' symbols are drawn for apples. How many votes is that?', m * k, {
+        visual: V.grid({ rows: 1, cols: m, cells: [marks(m, '🍎')], label: '1 symbol = ' + k + ' votes' }),
         explain: ['Each symbol stands for ' + k + '.', m + ' symbols: ' + m + ' × ' + k + '.', 'That is <b>' + (m * k) + '</b> votes.'],
         teach: 'Multiply symbols by the value of one symbol.'
       });
     }
     var votes = k * m;
     return I_num('In a picture graph, 1 symbol = ' + k + ' votes. There are ' + votes + ' votes for pears. How many symbols are drawn?', m, {
+      visual: V.grid({ rows: 1, cols: m, cells: [marks(m, '🍐')], label: '1 symbol = ' + k + ' votes' }),
       explain: ['Each symbol stands for ' + k + '.', 'Divide the votes by the value: ' + votes + ' ÷ ' + k + '.', 'That is <b>' + m + '</b> symbols.'],
       teach: 'To go from votes to symbols, divide by the symbol value.'
     });
@@ -550128,13 +550340,13 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
 
    
-  function wordsToSentence(rng) {
-    var nm = names(rng), a = R.int(rng, 1, 6), b = R.int(rng, 1, 6), add = R.chance(rng, 0.6), c = add ? a + b : a - b;
+  function wordsToSentence(rng, mode) {
+    var nm = names(rng), a = R.int(rng, 1, 6), b = R.int(rng, 1, 6), add = mode === 'add' ? true : mode === 'sub' ? false : R.chance(rng, 0.6), c = add ? a + b : a - b;
     if (!add && a <= b) { a = b + R.int(rng, 1, 3); c = a - b; }
     var story = add ? nm[0] + ' has ' + a + ' stickers and gets ' + b + ' more.'
                     : nm[0] + ' has ' + a + ' stickers and gives ' + b + ' away.';
     var right = sent(a, add ? '+' : '−', b, c);
-    var o = opts(rng, right, [sent(a, '+', b, a + b), sent(a, '−', b, Math.abs(a - b)), sent(b, add ? '+' : '−', a, c)]);
+    var o = opts(rng, right, [sent(a, '+', b, a + b), sent(a, '−', b, Math.abs(a - b)), sent(b, '−', a, c)]);
     return I_choice(story + ' Which sentence matches?', o, o.indexOf(right), {
       explain: [add ? 'Getting more means addition.' : 'Giving away means subtraction.', 'The numbers in the story are ' + a + ' and ' + b + '.', 'The sentence that matches the story is <b>' + right + '</b>.'],
       teach: 'Match the story to the operation, then to the sentence.'
@@ -550263,7 +550475,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
    
   function whichSign(rng) {
     var a = R.int(rng, 2, 9), b = R.int(rng, 1, 9), plus = R.chance(rng, 0.5);
-    var shown = plus ? a + b : Math.abs(a - b);
+    if (plus && a * b === a + b) b += 1;
+    if (!plus && a < b) { var t = a; a = b; b = t; }
+    var shown = plus ? a + b : a - b;
     var right = plus ? '+' : '−';
     var o = R.shuffle(rng, ['+', '−', '×', '=']);
     return I_choice(a + ' ? ' + b + ' = ' + shown + '. Which sign makes it true?', o, o.indexOf(right), {
@@ -550334,11 +550548,12 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   reg(['g1-addition_sentences_which_is_true', 'g1-subtraction_sentences_which_is_true',
        'g1-addition_and_subtraction_sentences_to_10_which_is_true',
        'g1-addition_and_subtraction_sentences_to_20_which_is_true'], whichTrue);
-  reg(['g1-turn_words_into_an_addition_sentence_sums_up_to_10', 'g1-turn_words_into_a_subtraction_sentence_up_to_10',
-       'g1-write_addition_sentences_for_word_problems_with_pictures_sums_up_to_10',
+  reg(['g1-turn_words_into_an_addition_sentence_sums_up_to_10',
+       'g1-write_addition_sentences_for_word_problems_with_pictures_sums_up_to_10'], function (rng) { return wordsToSentence(rng, 'add'); });
+  reg(['g1-turn_words_into_a_subtraction_sentence_up_to_10',
        'g1-write_subtraction_sentences_for_pictures_up_to_10',
        'g1-write_subtraction_sentences_for_word_problems_with_pictures_up_to_10',
-       'k-write_subtraction_sentences_for_pictures_up_to_10'], wordsToSentence);
+       'k-write_subtraction_sentences_for_pictures_up_to_10'], function (rng) { return wordsToSentence(rng, 'sub'); });
   reg(['k-addition_word_problems_sums_up_to_10', 'k-addition_word_problems_with_pictures_sums_up_to_5',
        'k-addition_and_subtraction_word_problems', 'k-addition_and_subtraction_word_problems_with_pictures',
        'g1-addition_and_subtraction_word_problems_with_pictures_up_to_10',
@@ -550453,7 +550668,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   }
 
    
-  var SOLIDFIG = { cube: 'prism', 'rectangular prism': 'prism', 'triangular prism': 'triPrism', 'square pyramid': 'pyramid', 'triangular pyramid': 'triPyramid' };
+  var SOLIDFIG = { cube: 'cube', 'rectangular prism': 'prism', 'triangular prism': 'triPrism', 'square pyramid': 'pyramid', 'triangular pyramid': 'triPyramid' };
   function solidParts(rng) {
     var keys = Object.keys(SOLID), name = keys[R.int(rng, 0, keys.length - 1)], s = SOLID[name];
     var which = ['vertices', 'edges', 'faces'][R.int(rng, 0, 2)], v = which === 'vertices' ? s.V : which === 'edges' ? s.E : s.F;
@@ -550469,11 +550684,11 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var cases = [
       ['6 square faces', 'cube'], ['2 circular faces and 1 curved surface', 'cylinder'],
       ['1 circular face and a point', 'cone'], ['no faces: perfectly round', 'sphere'],
-      ['4 triangular faces', 'triangular pyramid'], ['1 square base and 4 triangular faces', 'square pyramid']
+      ['exactly 4 faces, all triangular', 'triangular pyramid'], ['1 square base and 4 triangular faces', 'square pyramid']
     ];
     var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
     var ch = choiceOf(rng, right, ['cube', 'cylinder', 'cone', 'sphere', 'square pyramid']);
-    var SF = { cube: 'prism', cylinder: 'cylinder', cone: 'cone', sphere: 'sphere', 'triangular pyramid': 'triPyramid', 'square pyramid': 'pyramid' };
+    var SF = { cube: 'cube', cylinder: 'cylinder', cone: 'cone', sphere: 'sphere', 'triangular pyramid': 'triPyramid', 'square pyramid': 'pyramid' };
     return I_choice('Which solid has ' + c[0] + '?', ch.o, ch.i, {
       visual: V.geo({ shape: 'solid', solid: SF[right] || 'prism' }),
       explain: ['Match the faces to the solid.', c[0] + ' describes a ' + right + '.'],
@@ -550486,7 +550701,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var cases = [['a ball', 'sphere'], ['a soup can', 'cylinder'], ['an ice-cream cone', 'cone'], ['a dice', 'cube'], ['a cereal box', 'rectangular prism']];
     var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
     var ch = choiceOf(rng, right, ['sphere', 'cylinder', 'cone', 'cube', 'rectangular prism']);
-    var SF = { sphere: 'sphere', cylinder: 'cylinder', cone: 'cone', cube: 'prism', 'rectangular prism': 'prism' };
+    var SF = { sphere: 'sphere', cylinder: 'cylinder', cone: 'cone', cube: 'cube', 'rectangular prism': 'prism' };
     return I_choice('Which solid shape is ' + c[0] + ' most like?', ch.o, ch.i, {
       visual: V.geo({ shape: 'solid', solid: SF[right] || 'prism' }),
       explain: ['Look at the faces and curves of the object.', c[0] + ' is shaped like a ' + right + '.'],
@@ -550496,9 +550711,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
 
    
   function compose(rng) {
-    var cases = [['two congruent right triangles', 'rectangle'], ['two squares', 'rectangle'], ['two triangles', 'quadrilateral'], ['two trapezoids', 'parallelogram'], ['two cubes', 'rectangular prism']];
+    var cases = [['two congruent right triangles', 'rectangle', ['circle', 'pentagon', 'hexagon']], ['two squares', 'rectangle', ['circle', 'triangle', 'pentagon']], ['two triangles', 'quadrilateral', ['circle', 'pentagon', 'hexagon']], ['two trapezoids', 'parallelogram', ['circle', 'pentagon', 'hexagon']], ['two cubes', 'rectangular prism', ['sphere', 'cone', 'pyramid']]];
     var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
-    var ch = choiceOf(rng, right, ['rectangle', 'triangle', 'parallelogram', 'square', 'circle']);
+    var ch = choiceOf(rng, right, c[2]);
     return I_choice('Put ' + c[0] + ' together. Which shape can they make?', ch.o, ch.i, {
       explain: ['Join the pieces edge to edge.', c[0] + ' can make a ' + right + '.'],
       teach: 'Composing puts shapes together; decomposing cuts them apart.'
@@ -550955,7 +551170,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
 
    
   function measuringTool(rng) {
-    var cases = [['a pencil', 'a ruler'], ['a room', 'a tape measure'], ['a football field', 'a yardstick'], ['a piece of paper', 'a ruler']];
+    var cases = [['a pencil', 'a ruler'], ['a room', 'a tape measure'], ['a football field', 'a tape measure'], ['a piece of paper', 'a ruler']];
     var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
     var ch = choiceOf(rng, right, ['a ruler', 'a yardstick', 'a tape measure', 'a scale']);
     return I_choice('Which tool is best for measuring ' + c[0] + '?', ch.o, ch.i, {
@@ -551000,7 +551215,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
    
   function convert(rng) {
     var pairs = [['feet', 'inches', 12], ['yards', 'feet', 3], ['pounds', 'ounces', 16], ['quarts', 'pints', 2],
-                 ['gallons', 'quarts', 4], ['cups', 'pints', 2], ['hours', 'minutes', 60]];
+                 ['gallons', 'quarts', 4], ['pints', 'cups', 2], ['hours', 'minutes', 60]];
     var p = pairs[R.int(rng, 0, pairs.length - 1)], n = R.int(rng, 2, 7);
     return I_num(n + ' ' + p[0] + ' = ? ' + p[1], n * p[2], {
       explain: ['1 ' + p[0] + ' = ' + p[2] + ' ' + p[1] + '.', n + ' × ' + p[2] + ' = ' + (n * p[2]) + '.', 'So it is <b>' + (n * p[2]) + '</b> ' + p[1] + '.'],
@@ -552188,7 +552403,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var a = R.int(rng, 3, 9), b = R.int(rng, 1, a - 1), right = a + ' − ' + b + ' = ' + (a - b);
     var o = opts(rng, right, [a + ' − ' + b + ' = ' + (a - b + 1), a + ' + ' + b + ' = ' + (a + b), a + ' − ' + (b + 1) + ' = ' + (a - b - 1)]);
     return I_choice('A model starts with ' + a + ' counters and ' + b + ' are taken away. Which sentence matches?', o, o.indexOf(right), {
-      visual: V.tenframe(a),
+      visual: V.tenframe(a, { cross: b }),
       explain: ['Taking away means subtraction.', a + ' counters, ' + b + ' taken away.', 'That is <b>' + right + '</b>.'],
       teach: 'A model with some crossed out is a subtraction.'
     });
@@ -552476,9 +552691,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   });
 
   G('g2-compose_two_dimensional_shapes', function (rng) {
-    var cases = [['two right triangles', 'rectangle'], ['two squares', 'rectangle'], ['two trapezoids', 'parallelogram'], ['two equilateral triangles', 'rhombus']];
+    var cases = [['two right triangles', 'rectangle', ['circle', 'pentagon', 'hexagon']], ['two squares', 'rectangle', ['circle', 'triangle', 'pentagon']], ['two trapezoids', 'parallelogram', ['circle', 'pentagon', 'hexagon']], ['two equilateral triangles', 'rhombus', ['circle', 'pentagon', 'hexagon']]];
     var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
-    var o = opts(rng, right, ['rectangle', 'triangle', 'parallelogram', 'rhombus', 'circle']);
+    var o = opts(rng, right, c[2]);
     return I_choice('Put ' + c[0] + ' together. Which shape can they make?', o, o.indexOf(right), {
       explain: ['Join the pieces edge to edge.', c[0] + ' can make a ' + right + '.'],
       teach: 'Composing puts shapes together.'
@@ -552717,7 +552932,9 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
   G('k-show_a_number_greater_than_less_than_or_equal_to_a_given_number_up_to_5', function (rng) {
     var n = R.int(rng, 1, 4), more = R.chance(rng, 0.5);
     var right = String(more ? n + 1 : Math.max(0, n - 1));
-    var o = opts(rng, right, [String(n), String(Math.min(5, n + 2)), String(Math.max(0, n - 2))]);
+    var pool = [];
+    for (var q = 0; q <= 5; q++) if ((more ? q <= n : q >= n) && String(q) !== right) pool.push(String(q));
+    var o = opts(rng, right, R.shuffle(rng, pool).slice(0, 3));
     return I_choice('Which number is ' + (more ? 'greater than' : 'less than') + ' ' + n + '?', o, o.indexOf(right), {
       explain: ['Greater than means further right on the number line.', 'Less than means further left.', 'So <b>' + right + '</b> works.'],
       teach: 'Compare on a number line: right is greater.'
@@ -554178,15 +554395,18 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       if (o.h != null) dim(232, 114, 'h = ' + o.h);
     } else {
        
-      c.poly([[80, 90], [220, 90], [220, 170], [80, 170]], { fill: fill, stroke: edge });
-      c.poly([[80, 90], [120, 62], [260, 62], [220, 90]], { fill: fill, stroke: edge });
-      c.poly([[220, 90], [260, 62], [260, 142], [220, 170]], { fill: fill, stroke: edge });
-      c.line(80, 170, 120, 142, { stroke: edge, 'stroke-dasharray': '4 4' });
-      c.line(120, 142, 120, 62, { stroke: edge, 'stroke-dasharray': '4 4' });
-      c.line(120, 142, 260, 142, { stroke: edge, 'stroke-dasharray': '4 4' });
-      if (o.w != null) dim(150, 188, 'w = ' + o.w);
-      if (o.h != null) dim(56, 132, 'h = ' + o.h);
-      if (o.l != null) dim(266, 104, 'l = ' + o.l);
+      // a cube is drawn with equal edges; every other solid keeps the wide box
+      var isCube = sh === 'cube' || (o.w != null && o.h != null && o.l != null && String(o.w) === String(o.h) && String(o.h) === String(o.l));
+      var bx = isCube ? 85 : 80, by = isCube ? 85 : 90, bw = isCube ? 90 : 140, bh = isCube ? 90 : 80, bdx = isCube ? 72 : 40, bdy = isCube ? -54 : -28;
+      c.poly([[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]], { fill: fill, stroke: edge });
+      c.poly([[bx, by], [bx + bdx, by + bdy], [bx + bw + bdx, by + bdy], [bx + bw, by]], { fill: fill, stroke: edge });
+      c.poly([[bx + bw, by], [bx + bw + bdx, by + bdy], [bx + bw + bdx, by + bh + bdy], [bx + bw, by + bh]], { fill: fill, stroke: edge });
+      c.line(bx, by + bh, bx + bdx, by + bh + bdy, { stroke: edge, 'stroke-dasharray': '4 4' });
+      c.line(bx + bdx, by + bh + bdy, bx + bdx, by + bdy, { stroke: edge, 'stroke-dasharray': '4 4' });
+      c.line(bx + bdx, by + bh + bdy, bx + bw + bdx, by + bh + bdy, { stroke: edge, 'stroke-dasharray': '4 4' });
+      if (o.w != null) dim(bx + bw / 2, by + bh + 18, 'w = ' + o.w);
+      if (o.h != null) dim(bx - 24, by + bh / 2 + 2, 'h = ' + o.h);
+      if (o.l != null) dim(bx + bw + bdx + 6, by + bdy + bh / 2 + 2, 'l = ' + o.l);
     }
     if (o.cut) {
       var cy0 = num(o.cutY, 125);
