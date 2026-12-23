@@ -7806,10 +7806,22 @@ window.__QVAL__ = (bytes, i) => {
   v &= (1 << q) - 1;
   return (v & (1 << (q - 1))) ? v - (1 << q) : v;
 };
-if (window.__B28_W_B64__ && !window.__B28_W_F32_BYTES__) {   /* dequant int8/int4 -> f32 once */
+window.__B28_DQ__ = () => {   /* dequant int8/int4 -> f32 once, on demand: phones cannot hold the weights twice at page load */
+  if (window.__B28_W_F32_BYTES__) return window.__B28_W_F32_BYTES__;
   const sc = window.__B28_SCALES__, mf = window.__B28_MANIFEST__;
-  const b = atob(window.__B28_W_B64__); const bytes = new Uint8Array(b.length);
-  for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
+  if (!window.__B28_W_INT8_BYTES__ && window.__B28_W_B64__) {   /* base64 -> int8 bytes, chunked so no second full-size string is materialised */
+    const b64 = window.__B28_W_B64__;
+    const u8 = new Uint8Array(Math.floor(b64.length * 3 / 4)); let o = 0;
+    const CH = 1 << 21;
+    for (let i = 0; i < b64.length; i += CH) {
+      const bin = atob(b64.slice(i, Math.min(i + CH, b64.length)));
+      for (let j = 0; j < bin.length; j++) u8[o++] = bin.charCodeAt(j);
+    }
+    window.__B28_W_INT8_BYTES__ = o === u8.length ? u8 : u8.subarray(0, o);
+    window.__B28_W_B64__ = null;   /* the decoded copy is enough */
+  }
+  const bytes = window.__B28_W_INT8_BYTES__;
+  if (!bytes) return null;
   const f32 = new Float32Array(window.__QN__(mf));
   const scaleAt = (shape, s, i) => {
     if (!Array.isArray(s)) return s;
@@ -7822,7 +7834,8 @@ if (window.__B28_W_B64__ && !window.__B28_W_F32_BYTES__) {   /* dequant int8/int
   for (const [name, [shape, off]] of Object.entries(mf)) { const n = shape.reduce((a, bb) => a * bb, 1), s2 = sc[name];
     for (let i = 0; i < n; i++) f32[off + i] = window.__QVAL__(bytes, off + i) * scaleAt(shape, s2, i); }
   window.__B28_W_F32_BYTES__ = f32.buffer;
-}
+  return f32.buffer;
+};
 // Pure-JS inference for b28c512nbt (v15, 22 planes + 19 globals), exact parity target: python training code.
 
 
@@ -7830,14 +7843,13 @@ if (window.__B28_W_B64__ && !window.__B28_W_F32_BYTES__) {   /* dequant int8/int
 const N = 19, POS = 361;
 const CFG = window.__B28_CONFIG__;
 const MANIFEST = window.__B28_MANIFEST__;
-const WBIN = { buffer: window.__B28_W_F32_BYTES__ };
-const WBUF = WBIN.buffer.slice(WBIN.byteOffset || 0, (WBIN.byteOffset || 0) + (WBIN.byteLength || WBIN.buffer.byteLength));
+const WSRC = () => window.__B28_W_F32_BYTES__ || window.__B28_DQ__();   /* lazy: the GPU backend frees the CPU copy after upload */
 
 function W(name, len) {
   const e = MANIFEST[name];
   if (!e) throw new Error('missing weight ' + name);
   const n = len ?? e[0].reduce((a, b) => a * b, 1);
-  const arr = new Float32Array(WBUF, e[1] * 4, n);
+  const arr = new Float32Array(WSRC(), e[1] * 4, n);
   if (CFG.gamma_weight_decay_center_1 && name.endsWith('gamma')) { const c = Float32Array.from(arr); for (let i = 0; i < n; i++) c[i] += 1; return c; }
   return arr;
 }
@@ -8752,34 +8764,28 @@ window.__B28_BOOT__ = async function () {
     for (let p = 0; p < 361; p++) for (let c = 0; c < C; c++) out[c * 361 + p] = src[p * C + c];
     return out;
   };
-  if (window.__B28_W_B64__ && !window.__B28_W_INT8_BYTES__) {   /* base64 -> int8 bytes */
-    const bin = atob(window.__B28_W_B64__); const u8 = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    window.__B28_W_INT8_BYTES__ = u8;
-  }
   let backend;
   try {
     if (navigator.gpu) {
-      const bytes = window.__B28_W_INT8_BYTES__;
-      if (bytes) {   /* dequantize int8/int4 payload -> f32 for upload */
-        const f32 = new Float32Array(window.__QN__(manifest));
-        for (const [name, [shape, off]] of Object.entries(manifest)) {
-          const n = shape.reduce((a, b) => a * b, 1), s = scales[name];
-          for (let i = 0; i < n; i++) f32[off + i] = window.__QVAL__(bytes, off + i) * window.__SCALE_AT__(shape, s, i);
-        }
-        window.__B28_W_F32_BYTES__ = f32.buffer;
-      }
-      const eng = await window.__WG.createEngine(new Float32Array(window.__B28_W_F32_BYTES__), manifest, config, 3); backend = { eval: (b, g) => eng.evalPos(b, g), get slots() { return eng.slots; } }; window.__WG_ENGINE__ = eng;
+      const wbuf = window.__B28_DQ__();   /* decode + dequantize once, only when a backend needs the weights */
+      if (!wbuf) throw new Error('no weights');
+      const eng = await window.__WG.createEngine(new Float32Array(wbuf), manifest, config, 3); backend = { eval: (b, g) => eng.evalPos(b, g), get slots() { return eng.slots; } }; window.__WG_ENGINE__ = eng;
       window.__B28_MODE__ = 'webgpu';
+      window.__B28_W_F32_BYTES__ = null; window.__B28_W_INT8_BYTES__ = null;   /* weights now live on the GPU: drop the CPU copies */
     }
   } catch (e) { console.warn('WebGPU engine failed, JS fallback:', e.message); }
-  if (!backend) {   /* JS GEMM fallback — slow (~20s/eval) but exact */
-    window.__B28_W_F32_BYTES__ = window.__B28_W_F32_BYTES__ || (() => {
-      const scales = window.__B28_SCALES__, manifest = window.__B28_MANIFEST__;
-      const bytes = window.__B28_W_INT8_BYTES__; const f32 = new Float32Array(window.__QN__(manifest));
-      for (const [name, [shape, off]] of Object.entries(manifest)) { const n = shape.reduce((a, b) => a * b, 1), s = scales[name];
-        for (let i = 0; i < n; i++) f32[off + i] = window.__QVAL__(bytes, off + i) * window.__SCALE_AT__(shape, s, i); }
-      return f32.buffer; })();
+  if (!backend) {
+    /* The big net on a JS-only backend costs seconds per evaluation, which makes the live
+       analysis (and the AI) unusable on phones. Keep the fast built-in net there instead.
+       Set __B28_ALLOW_JS_BIG__ = true before boot to force the exact JS backend. */
+    const phone = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
+    if (phone && !window.__B28_ALLOW_JS_BIG__) {
+      window.__B28_MODE__ = 'small';
+      window.__B28_BOOT_PENDING__ = false;   /* nothing will ever become ready: do not let waitForEngine burn 20 s */
+      window.__B28_W_B64__ = null; window.__B28_W_INT8_BYTES__ = null;   /* the big net will not run here: release its payload */
+      return false;   /* __MAKE_SEARCH__ keeps answering from the built-in net */
+    }
+    window.__B28_W_F32_BYTES__ = window.__B28_W_F32_BYTES__ || window.__B28_DQ__();
     backend = { eval: async (bin, glob) => { const o = window.__KN.forward(bin, glob);
       const row = new Float32Array(362); for (let p = 0; p < 361; p++) row[p] = o.policy.pol[p]; row[361] = o.policy.pass2[0];
       return { pol6: row, value: o.value, misc: o.misc, more: o.more }; }, timeoutMs: 1800000 };
