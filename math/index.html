@@ -1689,6 +1689,7 @@ explain: o.explain, teach: o.teach, hint: o.hint, b: o.b, mis: o.mis
 var V = {
 tenframe: function (n, opts) { opts = opts || {}; return { k: 'tenframe', n: n, frames: opts.frames || Math.max(1, Math.ceil(n / 10)), label: opts.label, opts: opts }; },
 numline: function (min, max, marks, opts) {
+if (min && typeof min === 'object') { opts = min.opts || {}; marks = min.marks; max = min.max; min = min.min; }
 var mk = marks || [], lo = min, hi = max, mi;
 if (typeof lo === 'number' && typeof hi === 'number') for (mi = 0; mi < mk.length; mi++) { var mx = mk[mi] && mk[mi].x; if (typeof mx !== 'number' || !isFinite(mx)) continue; if (mx < lo) lo = Math.floor(mx); if (mx > hi) hi = Math.ceil(mx); }
 var mLo = Infinity, mHi = -Infinity;
@@ -17149,8 +17150,10 @@ var QUAD = [
 ARCH('geometryLines', function (rng, lvl, p) {
 var hard = lvl >= 4 ? 0.5 : lvl === 3 ? 0.1 : -0.4;
 var DRAWABLE = ['circle', 'oval', 'square', 'rectangle', 'triangle', 'diamond', 'hexagon', 'star', 'heart', 'crescent'];
+var SHAPE_ALIAS = { equilateral: 'triangle' };
 var shapeVis = function (n) {
-if (DRAWABLE.indexOf(n) >= 0) return V.grid({ rows: 1, cols: 1, cells: [['●']], noun: n, label: 'the ' + n });
+var nn = SHAPE_ALIAS[n] || n;
+if (DRAWABLE.indexOf(nn) >= 0) return V.grid({ rows: 1, cols: 1, cells: [['●']], noun: nn, label: 'the ' + n });
 if (V.geoKnown && V.geoKnown(n)) return V.geo({ shape: 'poly', named: n, ticks: 'equal' });
 return V.table(['Shape'], [[n]]);
 };
@@ -18688,12 +18691,14 @@ teach: 'A story sentence keeps the numbers in the order the sentence tells them.
 function () {
 var base = join ? whole : s.a, k = R.int(rng, 1, cap(Math.floor(Math.max(3, base) / 3), 1, 9));
 if (join) {
+parts[0] += k; vis = p.model === 'cubes' ? model(partLabs, w + ' and ' + w2) : vis;
 return I_num(story + ' Then ' + w + ' collects ' + k + ' more. How many ' + o + ' are there in all now?', base + k, {
 visual: vis, b: 1.0,
 explain: ['First find how many there are in all: ' + base + '.', 'Then add ' + k + ': ' + base + ' + ' + k + ' = ' + (base + k) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (base + k) + '</b>.'],
 teach: 'A two-step story is solved one step at a time, in the order things happened.'
 });
 }
+parts[0] = Math.max(0, parts[0] - k); vis = p.model === 'cubes' ? model(partLabs, w + ' and ' + w2) : vis;
 return I_num(story + ' Then ' + w + ' gives ' + k + ' more away. How many ' + o + ' does ' + w + ' have now?', base - k, {
 visual: vis, b: 1.0,
 explain: ['First find how many ' + w + ' has left: ' + base + '.', 'Then take away ' + k + ' more: ' + base + ' − ' + k + ' = ' + (base - k) + '.', SOFIN[Math.floor((typeof rng === 'function' ? rng() : Math.random()) * SOFIN.length)] + (base - k) + '</b>.'],
@@ -19116,8 +19121,10 @@ var flatNamed = function (n) { for (var i = 0; i < FLAT.length; i++) if (FLAT[i]
 
 
 var DRAWABLE = ['circle', 'oval', 'square', 'rectangle', 'triangle', 'diamond', 'hexagon', 'star', 'heart', 'crescent'];
+var SHAPE_ALIAS = { equilateral: 'triangle' };
 var shapeVis = function (n) {
-if (DRAWABLE.indexOf(n) >= 0) return V.grid({ rows: 1, cols: 1, cells: [['●']], noun: n, label: 'the ' + n });
+var nn = SHAPE_ALIAS[n] || n;
+if (DRAWABLE.indexOf(nn) >= 0) return V.grid({ rows: 1, cols: 1, cells: [['●']], noun: nn, label: 'the ' + n });
 if (V.geoKnown && V.geoKnown(n)) return V.geo({ shape: 'poly', named: n, ticks: 'equal' });
 return V.table(['Shape'], [[n]]);
 };
@@ -24145,7 +24152,7 @@ var p = 'The graph shown is a V with its vertex at (' + h + ', ' + k + '). Which
 var ans = 'y = ' + absText(h, k);
 if (HS.leaksText(p, ans)) return null;
 return HS.mc(rng, p, ans, ['y = ' + absText(-h, k), 'y = ' + absText(h, -k), 'y = ' + absText(h + 2, k)], {
-visual: V.graph([{ expr: absExpr(h, k), label: 'y = ' + absText(h, k) }]),
+visual: V.graph([{ expr: absExpr(h, k) }]),
 explain: [LIM ? 'Approaching the vertex from both sides, the limit is ' + k + ', so the equation is ' + ans + ' at that point.' : 'A graph of y = |x - h| + k has its vertex at (' + h + ', ' + k + ').',
 'The horizontal shift moves in the opposite direction from the sign inside the bars.',
 'The equation is <b>' + ans + '</b>.'],
@@ -26947,7 +26954,7 @@ teach: 'On a grid the height is a vertical distance, not a slanted count.'
 function areaCompare() {
 var p = 'A triangle and a parallelogram have the same base and the same height. Is the triangle\u2019s area half of the parallelogram\u2019s?';
 return HS.judge(p, true, {
-visual: V.table(['Figure', 'Area'], [['triangle', 'half of parallelogram'], ['parallelogram', 'whole']]),
+
 explain: ['Parallelogram area = b \u00D7 h, and triangle area = b \u00D7 h \u00F7 2.',
 'With the same base and the same height the triangle is exactly half.',
 'So the answer is <b>Yes</b>.'],
@@ -44229,8 +44236,10 @@ var BC = GLOB.BC, UP = GLOB.UP, R = GLOB.R, V = GLOB.V;
 var I_NUM = GLOB.I_num, I_BOOL = GLOB.I_bool, I_PARTS = GLOB.I_parts;
 function calc(rng, cfg) { return UP.facts(rng, cfg); }
 var DRAWABLE = ['circle', 'oval', 'square', 'rectangle', 'triangle', 'diamond', 'hexagon', 'star', 'heart', 'crescent'];
+var SHAPE_ALIAS = { equilateral: 'triangle' };
 var shapeVis = function (n) {
-if (DRAWABLE.indexOf(n) >= 0) return V.grid({ rows: 1, cols: 1, cells: [['●']], noun: n, label: 'the ' + n });
+var nn = SHAPE_ALIAS[n] || n;
+if (DRAWABLE.indexOf(nn) >= 0) return V.grid({ rows: 1, cols: 1, cells: [['●']], noun: nn, label: 'the ' + n });
 if (V.geoKnown && V.geoKnown(n)) return V.geo({ shape: 'poly', named: n, ticks: 'equal' });
 return V.table(['Shape'], [[n]]);
 };
@@ -48517,7 +48526,7 @@ var wrongs = [dshow(D(n, p)), dshow(D(n * dpow(extra) + dpow(p), p + extra)), ds
 return choose(rng, lead(rng, ['Which decimal is equivalent to ' + dshow(D(n, p)) + '?',
 'Which number names the same amount as ' + dshow(D(n, p)) + '?']),
 ans, wrongs.filter(function (s, i, a) { return s !== ans && s !== dshow(D(n, p)) && a.indexOf(s) === i; }), {
-visual: twoAmountBars(dshow(D(n, p)), ans),
+
 steps: [dshow(D(n, p)) + ' is ' + n + ' tenth' + (n > 1 ? 's' : '') + '.',
 'Writing it in ' + (p + extra) + ' places: ' + n + ' × ' + dpow(extra) + ' = ' + (n * dpow(extra)) + ' ' + ['ones', 'tenths', 'hundredths', 'thousandths', 'ten-thousandths'][p + extra] + ' → ' + ans + '.',
 'Same amount, more digits: <b>' + ans + '</b>.'],
@@ -48532,7 +48541,7 @@ var wrong = dshow(D(n * 10 + n, 2));
 var others = [dshow(D(n * 10, 2)), dshow(D(n * 100, 3))];
 return choose(rng, lead(rng, ['Which decimal does NOT equal ' + keep + '?', 'One of these is different. Which one?']),
 wrong, others.concat([dshow(D(n * 5, 2))]).filter(function (s, i, a) { return s !== wrong && a.indexOf(s) === i; }), {
-visual: twoAmountBars(keep, wrong),
+
 steps: [keep + ' = ' + dshow(D(n * 10, 2)) + ' = ' + dshow(D(n * 100, 3)) + '.',
 wrong + ' is ' + dshow(D(n * 10, 2)) + ' plus ' + dshow(D(n, 2)) + ' more — a different amount.'],
 teach: 'Equivalent decimals name the same point on the number line.',
@@ -48858,7 +48867,7 @@ var wrongs = dslips(ans, [D(t * m, 2), D(t * (m + 1), 1)]);
 if (wrongs.length < 2) return null;
 return choose(rng, lead(rng, ['Work out ' + dstr(D(t, 1)) + ' × ' + m + '.', 'Find the area of a ' + m + ' × ' + dstr(D(t, 1)) + ' rectangle.']),
 dstr(ans), wrongs, {
-visual: V.area(m, 1, { label: 'each row is ' + dstr(D(t, 1)) + ' wide' }),
+visual: V.geo({ shape: 'poly', named: 'rectangle', sides: [{ t: String(m) }, { t: dstr(D(t, 1)) }, {}, {}] }),
 steps: ['Split ' + m + ': ' + dstr(D(t, 1)) + ' × ' + Math.floor(m / 10) * 10 + ' = ' + dstr(D(t * Math.floor(m / 10) * 10, 1)) + '.',
 dstr(D(t, 1)) + ' × ' + (m % 10) + ' = ' + dstr(D(t * (m % 10), 1)) + '.',
 'Add the parts: ' + dstr(ans) + '.'],
@@ -81179,7 +81188,7 @@ other = shuffle(rng, other).slice(0, 2);
 var all = shuffle(rng, [list[0]].concat(other));
 return mc(rng, sk, say(rng, sk, 'Which one is a ' + k + '?', 'Which one is a ' + k + '?'),
 list[0], other, {
-visual: V.grid({ rows: 1, cols: 1, cells: [['●']], noun: list[0], label: 'this one' }),
+visual: V.grid({ rows: 1, cols: all.length, cells: [all], noun: '', label: '' }),
 explain: ['Look at the shape of each thing.', 'The ' + list[0] + ' has the shape of a ' + k + '.',
 'So the answer is <b>' + list[0] + '</b>.'],
 teach: 'Shapes hide inside real things: a clock is a circle.', b: 0.1
@@ -81277,12 +81286,11 @@ var lim = limOf(p, sk), w = pick(rng, PICT), n = int(rng, 1, Math.max(1, lim));
 var wrongs = [], g = 0, v;
 while (wrongs.length < 2 && g++ < 60) { v = int(rng, 1, Math.max(2, lim)); if (v !== n && wrongs.indexOf(v) < 0) wrongs.push(v); }
 var labels = [n, wrongs[0], wrongs[1]];
-var rows = [row(n), row(wrongs[0]), row(wrongs[1])];
 var cells = [], i;
-for (i = 0; i < labels.length; i++) cells.push([w + ' x ' + labels[i]]);
+for (i = 0; i < labels.length; i++) cells.push(row(labels[i]));
 return mc(rng, sk, say(rng, sk, 'Pick the group with ' + n + ' ' + w + '.', 'Which group has ' + n + '?'),
 w + ' x ' + n, labels.filter(function (v2) { return v2 !== n; }).map(function (v2) { return w + ' x ' + v2; }), {
-visual: V.grid({ rows: 3, cols: 1, cells: cells, rowLabels: ['top', 'middle', 'bottom'], label: 'count each group' }),
+visual: V.grid({ rows: 3, cols: Math.max(n, wrongs[0], wrongs[1]), cells: cells, rowLabels: ['top', 'middle', 'bottom'], noun: w, label: 'count each group' }),
 explain: ['Count each group: top, middle and bottom.',
 'The group with ' + n + ' is <b>' + w + ' x ' + n + '</b>.'],
 teach: 'Count each group before you choose it.', b: 0
@@ -95676,7 +95684,7 @@ var W = R.int(rng, 1, Math.max(1, L - 1));
 var P = 2 * (L + W);
 var t = (lvl - 3) * 0.3;
 var mode = R.int(rng, 0, 6);
-var model = V.area(L, W, {});
+var model = V.area(L, W, { noTotal: true });
 if (mode === 0) {
 return MC(rng, 'Each small square is a centimeter cube. What is the perimeter of the rectangle?', P, [L * W, P + 1, P - 1], {
 visual: model, unit: 'cm', b: t,
@@ -99245,7 +99253,7 @@ return ask(rng, sk, 'The markers are packed in rows of ' + fmt(b) + ' each and m
 [a + b, v - b, v + 1], { lim: Math.max(cap, v * 2),
 teach: 'Rows of equal size are multiplied.',
 explain: explainOk([fmt(a) + ' rows with ' + fmt(b) + ' markers in each.', fmt(a) + ' × ' + fmt(b) + ' = ' + fmt(v) + '.', 'There are <b>' + fmt(v) + '</b> markers.'], v),
-visual: PICT ? V.array(Math.min(a, 12), Math.min(b, 12), { label: fmt(a) + ' rows of ' + fmt(b) }) : null });
+visual: V.array(Math.min(a, 12), Math.min(b, 12), { label: fmt(a) + ' rows of ' + fmt(b) }) });
 }
 return ask(rng, sk, 'After collecting ' + fmt(b) + ' more ' + th[0] + ', ' + nm + ' has ' + fmt(v) + ' in all. How many did ' + nm + ' have before?', a,
 [v, v + b, a + 1], { lim: Math.max(cap, v * 2),
@@ -99260,13 +99268,13 @@ return ask(rng, sk, 'The picture shows ' + fmt(a) + ' rows of ' + fmt(b) + '. Ho
 [a + b, v - a, v + b], { lim: Math.max(cap, v * 2),
 teach: 'An array is equal rows: multiply the number of rows by the number in each row.',
 explain: explainOk(['There are ' + fmt(a) + ' rows with ' + fmt(b) + ' in each row.', fmt(a) + ' × ' + fmt(b) + ' = ' + fmt(v) + '.', 'In all that is <b>' + fmt(v) + '</b>.'], v),
-visual: PICT ? V.array(Math.min(a, 12), Math.min(b, 12), { label: fmt(a) + ' rows of ' + fmt(b) }) : null });
+visual: V.array(Math.min(a, 12), Math.min(b, 12), { label: fmt(a) + ' rows of ' + fmt(b) }) });
 }
 return ask(rng, sk, 'The picture shows ' + fmt(a) + ' counters in ' + fmt(b) + ' equal rows. How many counters are in each row?', v,
 [b, a - b, v + 1], { lim: Math.max(cap, a),
 teach: 'Equal rows in a picture are division: the total divided by the number of rows.',
 explain: explainOk([fmt(a) + ' counters stand in ' + fmt(b) + ' equal rows.', fmt(a) + ' ÷ ' + fmt(b) + ' = ' + fmt(v) + '.', 'Each row has <b>' + fmt(v) + '</b> counters.'], v),
-visual: PICT ? V.array(Math.min(b, 12), Math.min(v, 12), { label: fmt(a) + ' counters in ' + fmt(b) + ' rows' }) : null });
+visual: V.array(Math.min(b, 12), Math.min(v, 12), { label: fmt(a) + ' counters in ' + fmt(b) + ' rows' }) });
 },
 
 function () {
@@ -100870,11 +100878,11 @@ var b = -m * a;
 if (Math.abs(b) > 9) return null;
 var xs = [];
 for (var q = a - 2; q <= a + 2; q++) xs.push([q, m * q + b]);
-return ask(rng, sk, 'The figure shows the line y = ' + m + 'x ' + (b < 0 ? '− ' + (-b) : '+ ' + b) + ' and a table of its values. At which value of x does the line cross the x-axis?', a,
+return ask(rng, sk, 'The figure shows the line y = ' + m + 'x ' + (b < 0 ? '− ' + (-b) : '+ ' + b) + '. At which value of x does the line cross the x-axis?', a,
 [a + 1, a - 1, b], { lim: 30,
-visual: V.coord({ lines: [{ m: m, b: b }], pts: [{ x: a, y: 0 }], xmin: -6, xmax: 6, ymin: -8, ymax: 8 }),
+visual: V.coord({ lines: [{ m: m, b: b }], xmin: -6, xmax: 6, ymin: -8, ymax: 8 }),
 teach: 'The line crosses the x-axis where y = 0; solve the equation that makes the right-hand side zero.',
-explain: explainOk(['On the x-axis y = 0.', 'Solving 0 = ' + m + 'x ' + (b < 0 ? '− ' + (-b) : '+ ' + b) + ' gives x = ' + a + '.', 'The table shows y changing sign at x = ' + a + ' as well.', 'The line crosses the x-axis at <b>' + a + '</b>.'], a) });
+explain: explainOk(['On the x-axis y = 0.', 'Solving 0 = ' + m + 'x ' + (b < 0 ? '− ' + (-b) : '+ ' + b) + ' gives x = ' + a + '.', 'At x = ' + a + ', y = 0.', 'The line crosses the x-axis at <b>' + a + '</b>.'], a) });
 },
 function () {
 if (!FAM.test(ttl)) return null;
@@ -100959,7 +100967,7 @@ var opts4 = R.shuffle(rng, uniq([ans4, d1, d2, d3]));
 if (opts4.indexOf(ans4) < 0 || opts4.length < 4) return null;
 return I_choice('The two lines drawn in the figure are y = ' + m4 + 'x ' + (b4 < 0 ? '− ' + (-b4) : '+ ' + b4) + ' and y = ' + m5 + 'x ' + (b5 < 0 ? '− ' + (-b5) : '+ ' + b5) + '. Which ordered pair solves both equations?',
 opts4, opts4.indexOf(ans4), {
-visual: V.coord({ lines: [{ m: m4, b: b4 }, { m: m5, b: b5 }], pts: [{ x: xs4, y: ys4 }], xmin: -6, xmax: 6, ymin: -8, ymax: 8 }),
+visual: V.coord({ lines: [{ m: m4, b: b4 }, { m: m5, b: b5 }], xmin: -6, xmax: 6, ymin: -8, ymax: 8 }),
 teach: 'The solution of a system is the point where the two graphs meet; read it from the crossing and check it in both equations.',
 explain: explainOk(['A point that solves both equations is exactly where the lines cross.', 'Substituting x = ' + xs4 + ' gives y = ' + (m4 * xs4 + b4) + ' in the first equation and ' + (m5 * xs4 + b5) + ' in the second.', 'The solution is <b>' + ans4 + '</b>.'], ans4) });
 },
@@ -105137,10 +105145,7 @@ var half = Math.max(6, Math.abs(xs) * 0.6 + 4);
 var lo = xs - half, hi = xs + half;
 return V.numline(Math.round(lo * 2) / 2, Math.round(hi * 2) / 2, [{
 x: xs,
-shade: (rightSide ? '>' : '<') + (closed ? '=' : ''),
-
-label: 'x ' + (rightSide ? (closed ? '\u2265' : '>') : (closed ? '\u2264' : '<')) +
-' ' + (Math.round(xs * 100) / 100)
+shade: (rightSide ? '>' : '<') + (closed ? '=' : '')
 }], {});
 }
 function inequalityFigure(text) {
@@ -105197,7 +105202,7 @@ lines.push({ m: -got[i2].a / got[i2].b, b: got[i2].c / got[i2].b });
 }
 if (lines.length < 2) return null;
 var w = Math.max(6, Math.abs(xs) + 2, Math.abs(ys) + 2);
-return V.coord({ lines: lines, pts: [{ x: xs, y: ys, label: '(' + (Math.round(xs * 100) / 100) + ', ' + (Math.round(ys * 100) / 100) + ')' }],
+return V.coord({ lines: lines,
 xmin: -w, xmax: w, ymin: -w, ymax: w });
 }
 
@@ -105222,9 +105227,7 @@ if (!m || !b) return null;
 var k = parseFloat(m[1]), c = parseFloat(b[1]);
 if (!isFinite(k) || !isFinite(c) || Math.abs(k) > 24 || Math.abs(c) > 60) return null;
 var r = function (x) { return Math.round(x * 100) / 100; };
-return V.graph([{ expr: r(k) + '*x' + (c < 0 ? '-' : '+') + r(Math.abs(c)),
-label: 'y = ' + r(k) + 'x ' + (c < 0 ? '- ' : '+ ') + r(Math.abs(c)) }],
-{ label: 'slope ' + r(k) + ', y-intercept ' + r(c) });
+return V.graph([{ expr: r(k) + '*x' + (c < 0 ? '-' : '+') + r(Math.abs(c)) }], {});
 }
 
 
@@ -105282,8 +105285,7 @@ if (!isFinite(a) || !isFinite(b) || !isFinite(c) || b === 0) return null;
 var slope = -a / b, inter = c / b;
 if (Math.abs(inter) > 60 || Math.abs(slope) > 40) return null;
 var r = function (x) { return Math.round(x * 100) / 100; };
-return V.graph([{ expr: r(slope) + '*x' + (inter < 0 ? '-' : '+') + r(Math.abs(inter)),
-label: 'y = ' + r(slope) + 'x ' + (inter < 0 ? '- ' : '+ ') + r(Math.abs(inter)) }],
+return V.graph([{ expr: r(slope) + '*x' + (inter < 0 ? '-' : '+') + r(Math.abs(inter)) }],
 { label: 'the line ' + (a === 1 ? '' : a) + 'x ' + (b < 0 ? '- ' : '+ ') + (Math.abs(b) === 1 ? '' : Math.abs(b)) + 'y = ' + c });
 }
 function pointOnLineFigure(text) {
@@ -105314,7 +105316,16 @@ if (/\b(is|does)\s+[a-z]\s*=?\s*[-\d]+\s+a solution/i.test(t)) return null;
 var m = /([0-9a-z+\-*/(). ]{2,26}?)[ ]*=[ ]*([0-9a-z+\-*/(). ]{1,26})/i.exec(t);
 if (!m) return null;
 var L = linearOf(m[1]), R2 = linearOf(m[2]);
-if (!L || !R2 || L.a === R2.a) return null;
+if (!L || !R2) return null;
+if (/^\s*y\s*$/i.test(m[1])) {
+var lines = [{ m: R2.a, b: R2.c }];
+var andM = /\band\s+y\s*=\s*([^.,?]+)/i.exec(t);
+var R3 = andM ? linearOf(andM[1]) : null;
+if (R3 && !(R3.a === R2.a && R3.c === R2.c)) lines.push({ m: R3.a, b: R3.c });
+var span = Math.max(6, lines.reduce(function (mx, li) { return Math.max(mx, Math.abs(li.b) + 2); }, 0));
+return V.coord({ lines: lines, xmin: -span, xmax: span, ymin: -span, ymax: span });
+}
+if (L.a === R2.a) return null;
 var xs = (R2.c - L.c) / (L.a - R2.a);
 if (!isFinite(xs) || Math.abs(xs) > 40) return null;
 var ys = L.a * xs + L.c;
@@ -105322,7 +105333,6 @@ if (Math.abs(ys) > 60) return null;
 var xw = Math.max(6, Math.abs(xs) + 2), yw = Math.max(8, Math.abs(ys) + 3);
 return V.coord({
 lines: [{ m: L.a, b: L.c }, { m: R2.a, b: R2.c }],
-pts: [{ x: xs, y: ys }],
 xmin: -xw, xmax: xw, ymin: -yw, ymax: yw
 });
 }
@@ -254780,7 +254790,7 @@ return h('div', { class: 'viz' }, [grid, caption(o.label)]);
 frac: function (v, band) {
 var bars = v.bars || [];
 var kids = bars.map(function (b, bi) {
-var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
+var d = clamp(Math.round(b.d || 1), 1, 100), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
 // one part much bigger than the rest must LOOK that way, not be equal slices
@@ -395077,7 +395087,7 @@ return h('div', { class: 'viz' }, [grid, caption(o.label)]);
 frac: function (v, band) {
 var bars = v.bars || [];
 var kids = bars.map(function (b, bi) {
-var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
+var d = clamp(Math.round(b.d || 1), 1, 100), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
 // one part much bigger than the rest must LOOK that way, not be equal slices
@@ -535374,7 +535384,7 @@ return h('div', { class: 'viz' }, [grid, caption(o.label)]);
 frac: function (v, band) {
 var bars = v.bars || [];
 var kids = bars.map(function (b, bi) {
-var d = clamp(Math.round(b.d || 1), 1, 12), n = clamp(Math.round(b.n || 0), 0, d * 3);
+var d = clamp(Math.round(b.d || 1), 1, 100), n = clamp(Math.round(b.n || 0), 0, d * 3);
 var shape = String(b.shape || 'strip').toLowerCase();
 var lab = b.label ? h('div', { class: 'lab', text: String(b.label) }) : null;
 // one part much bigger than the rest must LOOK that way, not be equal slices
@@ -553002,7 +553012,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     var c = cases[R.int(rng, 0, cases.length - 1)], right = c[1];
     var o = opts(rng, right, ['cube', 'cylinder', 'triangular pyramid', 'square pyramid', 'triangular prism']);
     return I_choice('A net is ' + c[0] + '. Which solid does it fold into?', o, o.indexOf(right), {
-      visual: V.geo({ shape: 'net', net: right === 'cylinder' ? 'cylinder' : /pyramid/.test(right) ? 'pyramid' : 'prism', w: 3, d: 2, h: 2.5, r: 1.2 }),
+      visual: V.geo({ shape: 'net', net: right === 'cylinder' ? 'cylinder' : right === 'cube' ? 'prism' : right === 'triangular pyramid' ? 'triPyramid' : right === 'triangular prism' ? 'triPrism' : 'pyramid', w: 3, d: right === 'cube' ? 3 : 2, h: right === 'cube' ? 3 : 2.5, r: 1.2 }),
       explain: ['Match the faces in the net to the faces of the solid.', c[0] + ' folds into a ' + right + '.'],
       teach: 'A net is the solid unfolded.'
     });
@@ -556517,6 +556527,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
       return;
     }
      
+    if (/\brectangle\b/i.test(p) && /four equal sides/i.test(p)) { it.visual = V.geo({ shape: 'poly', named: 'rectangle', arcs: [{ at: 0, right: true }, { at: 1, right: true }] }); return; }
     var RID = [
       [/four equal sides and four right angles/i, { named: 'square', arcs: [{ at: 0, right: true }, { at: 1, right: true }], sides: [{ ticks: 1 }, { ticks: 1 }, { ticks: 1 }, { ticks: 1 }] }],
       [/four right angles but not all sides equal/i, { named: 'rectangle', arcs: [{ at: 0, right: true }, { at: 1, right: true }] }],
@@ -557505,7 +557516,7 @@ G('g2-regroup_tens_and_ones', function (rng, lvl) {
     }
      
     if ((m = /If f\(x\) = ([^,]+), what is f\((\d+)\)\?/i.exec(p)) && GLOB.evalExpr) {
-      var fex = m[1].replace(/−/g, '-').replace(/(\d)\s*x/g, '$1*x');
+      var fex = m[1].replace(/−/g, '-').replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4').replace(/(\d)\s*x/g, '$1*x');
       var fb = GLOB.evalExpr(fex, { x: 0 }), fm = GLOB.evalExpr(fex, { x: 1 }) - fb;
       if (isFinite(fm) && isFinite(fb)) {
         var fpx = +m[2], fpy = fm * fpx + fb;
