@@ -1291,7 +1291,7 @@ const NN = 361, N = 19, PLANES = 16, PASS = NN;
 let C = 32, PH = 8, VH = 4, RESB = 5;
 
 
-const _colbuf = new Float32Array(64 * 32 * 9);   
+const _colbuf = new Float32Array(64 * 64 * 9);   /* sized for up to 64 input channels (was 32; larger student nets need more) */
 function conv3x3(X, W, b, KC, Cout, out, relu) {
   const cin9 = KC * 9;
   const BLK = 64;
@@ -1578,10 +1578,30 @@ class NN_MCTS {
     if (seed != null) this.rand = mulberry32_js(seed);
     this.seen = new Set([this.g.board.join(',')]);
     this.board = Uint8Array.from(this.g.board); this.passes = 0; this.lastMove = this.g.lastMove;
-    this.moveNo = 0; this.nodes = 0; this.root = this._mkRoot(); this.noised = false;
+    this.moveNo = this.g.stack ? this.g.stack.length : 0; this.nodes = 0;
+    /* Root history planes must be the last 4 real boards (newest first), not just
+       the current board: the net was trained on 4-board history, and a 1-board
+       root is out of distribution for every mid/late-game position. Rebuild by
+       undoing the recorded moves from the current board (captures restored). */
+    this._rootHist = [Uint8Array.from(this.board)];
+    {
+      let cur = this.board;
+      const st = this.g.stack || [];
+      for (let i = st.length - 1; i >= 0 && this._rootHist.length < 4; i--) {
+        const rec = st[i], nb = Uint8Array.from(cur);
+        if (!rec.pass) {
+          const enemy = rec.color === BLACK ? WHITE : BLACK;
+          nb[rec.p] = EMPTY;
+          for (const s of rec.captured || []) nb[s] = enemy;
+          for (const s of rec.ownRemoved || []) if (s !== rec.p) nb[s] = rec.color;
+        }
+        this._rootHist.push(nb); cur = nb;
+      }
+    }
+    this.root = this._mkRoot(); this.noised = false;
   }
   _mkRoot() { const nd = new Node(); nd.board = Uint8Array.from(this.board); nd.col = this.rootColor;
-    nd.last = this.lastMove; nd.hist = [Uint8Array.from(this.board)]; this.nodes++; return nd; }
+    nd.last = this.lastMove; nd.hist = this._rootHist ? this._rootHist.slice() : [Uint8Array.from(this.board)]; this.nodes++; return nd; }
 
   
   descend() {
@@ -1638,8 +1658,10 @@ class NN_MCTS {
         for (const s of groupStones(nb, q, enemy)) nb[s] = EMPTY; }
       if (!caps && groupLibs(nb, a, parent.col) === 0) return null;      
     }
-    if (this.seen.has(nb.join(','))) return null;                        
+    const seenKey = nb.join(',');
+    if (this.seen.has(seenKey)) return null;
     if (this.nodes > this.opts.maxNodes) return null;
+    this.seen.add(seenKey);   /* actually record it: otherwise superko/ko repeats inside the tree are never pruned */
     const nd = new Node(); nd.board = nb; nd.col = enemy; nd.move = a; nd.parent = parent;
     nd.last = a; nd.hist = [nb].concat(parent.hist.slice(0, 4)); this.nodes++;
     return nd;
@@ -1686,9 +1708,11 @@ class NN_MCTS {
     const acts = this.root.acts || (legalList(this.board, this.root.col).concat([PASS]));
     const top = acts.map((a, i) => {
       const n = this.root.nvec ? this.root.nvec[i] : 0;
-      const q = n ? this.root.wvec[i] / n : 0;
-      
       const ch = this.root.ch && this.root.ch.get(a);
+      /* Q of a root move is child.w/child.n (wins for the mover into the child),
+         as in descend() and the B28 stats. root.wvec accumulates the opposite
+         perspective, so blending it in inverted the reported win rates. */
+      const q = ch && ch.n ? ch.w / ch.n : 0.5;
       const v = ch && ch.evaluated ? 1 - ch.val : null;   
       const wr = v == null ? q : (n * q + WR_BLEND * v) / (n + WR_BLEND);
       return { p: a, n, wr, se: n ? Math.sqrt(Math.max(1e-9, wr * (1 - wr) / n)) : 1, prior: this.root.prior[a] };
@@ -8730,14 +8754,19 @@ window.__B28_BOOT__ = async function () {
     return out;
   };
   const phone = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
-  if (phone && !window.__B28_ALLOW_JS_BIG__ && !window.__B28_ALLOW_BIG__) {
-    /* Big net (300-950 MB f32) + WebGPU upload exhausts mobile memory and stalls/kills the
-       page, so auto-analysis never answers. Keep the fast built-in net on phones.
-       Set __B28_ALLOW_BIG__ before boot to force the big net on a capable device. */
+  if (phone && !navigator.gpu && !window.__B28_ALLOW_JS_BIG__ && !window.__B28_ALLOW_BIG__) {
+    /* Phones WITHOUT WebGPU could only run the big net on the JS CPU backend
+       (~292 MB f32, minutes per evaluation): it would never answer in time.
+       Those phones fall back to 'small' mode, where __MAKE_SEARCH__ answers
+       from the tactical rollout MCTS instead of the tiny built-in net (the
+       tiny net has a near-constant value head and ignores local fights, so
+       playing with it looked like random moves). Phones WITH WebGPU boot the
+       big net below exactly like desktop. Set __B28_ALLOW_BIG__ before boot
+       to force the big net on a capable device. */
     window.__B28_MODE__ = 'small';
     window.__B28_BOOT_PENDING__ = false;
     window.__B28_W_B64__ = null; window.__B28_W_INT8_BYTES__ = null; window.__B28_W_F32_BYTES__ = null;
-    return false;   /* __MAKE_SEARCH__ keeps answering from the built-in net */
+    return false;   /* __MAKE_SEARCH__ keeps answering in 'small' mode */
   }
   let backend;
   try {
@@ -8750,7 +8779,16 @@ window.__B28_BOOT__ = async function () {
     }
   } catch (e) { console.warn('WebGPU engine failed, JS fallback:', e.message); }
   if (!backend) {
-    /* phone guard above already handled mobile browsers */
+    /* Phones: WebGPU was absent or failed — do NOT fall through to the JS big
+       backend (292 MB decode + minutes per eval on a phone CPU). Use 'small'
+       mode (tactical rollout MCTS via __MAKE_SEARCH__) instead. */
+    if (phone && !window.__B28_ALLOW_JS_BIG__) {
+      window.__B28_MODE__ = 'small';
+      window.__B28_BOOT_PENDING__ = false;
+      window.__B28_W_B64__ = null; window.__B28_W_INT8_BYTES__ = null; window.__B28_W_F32_BYTES__ = null;
+      return false;
+    }
+    /* desktop only reaches the exact JS backend */
     window.__B28_W_F32_BYTES__ = window.__B28_W_F32_BYTES__ || window.__B28_DQ__();
     backend = { eval: async (bin, glob) => { const o = window.__KN.forward(bin, glob);
       const row = new Float32Array(362); for (let p = 0; p < 361; p++) row[p] = o.policy.pol[p]; row[361] = o.policy.pass2[0];
@@ -8788,8 +8826,10 @@ window.__B28_BOOT__ = async function () {
 
 if (window.__B28_W_B64__ || window.__B28_W_INT8_BYTES__) {
   const phone = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
-  if (phone && !window.__B28_ALLOW_JS_BIG__ && !window.__B28_ALLOW_BIG__) {
-    /* Skip the big-net boot entirely on phones: no 300-950 MB decode, no 20 s boot wait. */
+  if (phone && !navigator.gpu && !window.__B28_ALLOW_JS_BIG__ && !window.__B28_ALLOW_BIG__) {
+    /* No WebGPU on this phone: skip the big-net boot entirely (no 292 MB decode,
+       no boot wait) and play in 'small' mode. Phones with WebGPU boot the big
+       net like desktop — see __B28_BOOT__. */
     window.__B28_MODE__ = 'small';
     window.__B28_BOOT_PENDING__ = false;
     window.__B28_W_B64__ = null; window.__B28_W_INT8_BYTES__ = null; window.__B28_W_F32_BYTES__ = null;
@@ -8802,9 +8842,16 @@ if (window.__B28_W_B64__ || window.__B28_W_INT8_BYTES__) {
 }
 
 const orig = window.__MAKE_SEARCH__;
+const _phoneDevice = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
 window.__MAKE_SEARCH__ = (game, opts) => {
   if (window.__B28_READY__ && window.__B28_MAKE__ && game && game.board && game.board.length === 361) return window.__B28_MAKE__(game, opts);
-  return orig ? orig(game, opts) : null;
+  /* Phone fallback (no WebGPU big net, or big boot still running/failed): do
+     not hand the tiny built-in net the move — its value head is near-constant
+     and its policy ignores captures/rescues, so its MCTS plays near-random
+     far-corner moves. The tactical rollout MCTS (captures, ladders, atari
+     saves, eye avoidance) plays coherent Go instead. Desktop keeps orig. */
+  if ((_phoneDevice || window.__B28_MODE__ === 'small') && typeof MCTS !== 'undefined') return new MCTS(game, opts);
+  return orig ? orig(game, opts) : new MCTS(game, opts);
 };
 })();
 
@@ -9032,7 +9079,7 @@ const I18N = {
     size: 19, komiCN: 7.5, komiJP: 6.5,
     scoring: 'area',            
     koMode: 'psk',
-    youColor: BLACK, katagoVisits: 400, visitsCap: 20000, aiDelay: 260,
+    youColor: BLACK, katagoVisits: 3000, visitsCap: 60000, aiDelay: 260,
     overlay: true, sound: true, autoSuggest: true,
     game: null, marks: new Set(),
     suggestions: [], pinned: null, previewPoint: null, previewResult: null,
@@ -9041,8 +9088,9 @@ const I18N = {
     log: [], lastAnalyze: null, aiSeed: 1,
     level: null, levelSnaps: {},   
   };
-  const AI_THINK_MS = 12000;   
-  const SUGGEST_MS = 5000;     
+  const AI_THINK_MS = 20000;   /* max-strength budget per AI/auto-play move (time-boxed; visitsCap is the other cap) */
+  const SUGGEST_MS = 10000;    /* max-strength budget for live suggestion analysis */
+  const PHONE_UI = (() => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 1; } catch (e) { return false; } })();
   const t = (k, ...a) => { const d = I18N[S.lang]; let v = d; for (const p of k.split('.')) v = v && v[p]; return typeof v === 'function' ? v(...a) : (v == null ? k : v); };
   const coordName = p => p < 0 ? '—' : COLS[p % S.size] + (S.size - Math.floor(p / S.size));
 
@@ -9304,7 +9352,11 @@ const I18N = {
 
   async function waitForEngine(cancel) {
     if (window.__B28_READY__ || !window.__B28_BOOT_PENDING__) return 'ready';
-    const t0 = performance.now(), cap = 20000;
+    /* On phones the big-net boot (decode+upload) can take far longer than on
+       desktop; don't stall every early move for the full 20 s waiting for it.
+       After this short wait the move is answered from the fallback search,
+       and later moves use the big net once boot completes. */
+    const t0 = performance.now(), cap = PHONE_UI ? 4000 : 20000;
     const poll = (async () => {
       for (;;) {
         if (window.__B28_READY__) return 'ready';
@@ -9524,7 +9576,7 @@ const I18N = {
 
     if (cancelStale()) return;   
     const searchOpts = { rolloutCap: S.size >= 19 ? 110 : 70, rootChildren: 34, children: 16, c: 1.25, allowPass: true };
-    if (!S.autoPlay) searchOpts.noise = 0;   
+    searchOpts.noise = 0;   /* strongest play: no root noise/dirichlet in any mode (was noise>0 during auto-play) */
     const m = (window.__MAKE_SEARCH__ || ((g,o)=>new MCTS(g,o)))(S.game, searchOpts);
     m.reset(mover, S.aiSeed++);
     const res = await Promise.race([m.run(S.visitsCap, () => myGen === gen, 10, AI_THINK_MS), genWait(myGen)]);   
