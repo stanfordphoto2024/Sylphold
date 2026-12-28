@@ -2944,20 +2944,11 @@ ${xref}
     };
   }
   function scanReadFrame(img, minFrac) {
-    const W = img.width, H = img.height, d = img.data;
-    const gray = new Float32Array(W * H);
-    for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-    const thr = otsu(gray);
-    
-
-    let sd = 0, nd = 0, sl = 0, nl = 0;
-    for (let i = 0; i < W * H; i++) { const g = gray[i]; if (g <= thr) { sd += g; nd++; } else { sl += g; nl++; } }
-    const cut = nd && nl ? (sd / nd + sl / nl) / 2 : thr;
+    const W = img.width, H = img.height;
+    const a = grayCut(img, Math.max(6, Math.min(W, H) * (minFrac || 0.2) * 1.5));
     const res = [];
-    for (const polarity of [0, 1]) {
-      const mask = new Uint8Array(W * H);
-      for (let i = 0; i < W * H; i++) if (polarity ? gray[i] > cut : gray[i] < cut) mask[i] = 1;
-      const det = scanDigits(mask, W, H, minFrac);
+    for (const dark of [1, 0]) {
+      const det = scanDigits(maskFrom(a.dev, W * H, a.cut, !!dark), W, H, minFrac);
       res.push({ count: det.count, read: det.items ? scanRead(det.items, W, det.parts) : null });
     }
     const good = res.filter(r => r.read && r.read.ok).sort((a, b) => a.read.score - b.read.score)[0];
@@ -3123,6 +3114,23 @@ ${xref}
     }
     warpCtx.putImageData(out, 0, 0);
     return out;
+  }
+  let fitCanvasA = null, fitCtxA = null, fitCanvasB = null, fitCtxB = null;
+  function fitImage(img, maxW) {
+    if (img.width <= maxW && img.height <= maxW) return img;
+    const s = maxW / Math.max(img.width, img.height);
+    const W = Math.max(1, Math.round(img.width * s)), H = Math.max(1, Math.round(img.height * s));
+    if (!fitCanvasA) {
+      fitCanvasA = document.createElement('canvas'); fitCtxA = fitCanvasA.getContext('2d', { willReadFrequently: true });
+      fitCanvasB = document.createElement('canvas'); fitCtxB = fitCanvasB.getContext('2d', { willReadFrequently: true });
+    }
+    fitCanvasA.width = img.width; fitCanvasA.height = img.height;
+    fitCtxA.putImageData(img, 0, 0);
+    fitCanvasB.width = W; fitCanvasB.height = H;
+    fitCtxB.imageSmoothingEnabled = true;
+    fitCtxB.imageSmoothingQuality = 'high';
+    fitCtxB.drawImage(fitCanvasA, 0, 0, W, H);
+    return fitCtxB.getImageData(0, 0, W, H);
   }
   
   function gridLines(mask, W, H, box, horiz) {
@@ -3291,8 +3299,8 @@ ${xref}
      than its neighbourhood.  One Otsu cut on dev then survives uneven light. */
   const BG_BINS = 32;
   let bgGridBuf = null, devBuf = null;
-  function illumDev(gray, W, H, cell) {
-    const bs = Math.max(3, Math.round(cell / 2));
+  function illumDev(gray, W, H, block) {
+    const bs = Math.max(4, Math.round(block));
     const gs = 256 / BG_BINS;
     const gw = Math.ceil(W / bs), gh = Math.ceil(H / bs);
     if (!bgGridBuf || bgGridBuf.length < gw * gh * BG_BINS) bgGridBuf = new Float32Array(gw * gh * BG_BINS);
@@ -3306,7 +3314,7 @@ ${xref}
         hist[Math.max(0, Math.min(BG_BINS - 1, (gray[y * W + x] / gs) | 0))]++; n++;
       }
       if (!n) continue;
-      let acc = 0, target = n * 0.72, pv = 255;
+      let acc = 0, target = n * 0.88, pv = 255;
       for (let b = BG_BINS - 1; b >= 0; b--) { acc += hist[b]; if (acc >= target) { pv = (b + 0.5) * gs; break; } }
       bgGridBuf[(by * gw + bx) * BG_BINS] = pv;
     }
@@ -3320,6 +3328,7 @@ ${xref}
         const x0 = Math.max(0, Math.floor(fx)), ax = fx - x0, x1 = Math.min(gw - 1, x0 + 1);
         const a = bgGridBuf[(y0 * gw + x0) * BG_BINS] * (1 - ax) + bgGridBuf[(y0 * gw + x1) * BG_BINS] * ax;
         const b = bgGridBuf[(y1 * gw + x0) * BG_BINS] * (1 - ax) + bgGridBuf[(y1 * gw + x1) * BG_BINS] * ax;
+        const bgv = a * (1 - ay) + b * ay;
         dev[y * W + x] = bgv - gray[y * W + x];
       }
     }
@@ -3329,20 +3338,20 @@ ${xref}
     const W = img.width, H = img.height, d = img.data;
     const gray = new Float32Array(W * H);
     for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-    const dev = illumDev(gray, W, H, cell || Math.max(6, Math.min(W, H) / 27));
-    const hist = new Uint32Array(512);
-    for (let i = 0; i < dev.length; i++) hist[Math.max(-255, Math.min(255, Math.round(dev[i]))) + 255]++;
-    let total = 0; for (let i = 0; i < 512; i++) total += hist[i];
-    let sum = 0; for (let t = 0; t < 512; t++) sum += t * hist[t];
-    let sumB = 0, wB = 0, best = -1, thr = 256;
-    for (let t = 0; t < 512; t++) {
+    const dev = illumDev(gray, W, H, cell || Math.max(8, Math.min(W, H) / 18));
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < dev.length; i++) hist[Math.max(0, Math.min(255, Math.round(Math.abs(dev[i]))))]++;
+    let total = 0; for (let i = 0; i < 256; i++) total += hist[i];
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, best = -1, thr = 128;
+    for (let t = 0; t < 256; t++) {
       wB += hist[t]; if (!wB) continue;
       const wF = total - wB; if (!wF) break;
       sumB += t * hist[t];
       const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
       if (v > best) { best = v; thr = t; }
     }
-    return { gray, dev, W, H, cut: thr - 255 };
+    return { gray, dev, W, H, cut: Math.max(8, thr) };
   }
   function maskFrom(dev, n, cut, dark) {
     const mask = new Uint8Array(n);
@@ -3353,7 +3362,7 @@ ${xref}
     /* 1. find the grid on a small copy - the box search does not need full resolution */
     const small = fitImage(img, 320);
     let box = null;
-    const a = grayCut(small, Math.min(small.width, small.height) / 27);
+    const a = grayCut(small);
     for (const dark of [1, 0]) {
       box = gridBox(maskFrom(a.dev, a.W * a.H, a.cut, !!dark), a.W, a.H);
       if (box) break;
@@ -3367,7 +3376,7 @@ ${xref}
     const rect = warpQuad(img, quadFull, GRID_N);
     if (!rect) return { box: true, grid: null };
     /* 3. read the cells and let the sudoku rules vote out the misreads */
-    const b = grayCut(rect, GRID_N / 9);
+    const b = grayCut(rect, GRID_N / 18);
     const full = { x0: 0, y0: 0, x1: GRID_N - 1, y1: GRID_N - 1 };
     let best = null;
     for (const dark of [1, 0]) {
@@ -3688,7 +3697,7 @@ ${xref}
     startScanCamera();
   });
 
-  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, readGrid: scanGridFrame, classify: classifyGlyph, normalize: normalizeGlyph, model: digitProbs, _dbg: { components, classifyBlob, splitWide, scanDigits, otsu, gridBox, gridLines, readGridCells, rectifyGrid, grayCut, acceptGrid, normalizeGlyph, SN } } };
+  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, readGrid: scanGridFrame, classify: classifyGlyph, normalize: normalizeGlyph, model: digitProbs, _dbg: { components, classifyBlob, splitWide, scanDigits, otsu, gridBox, gridLines, readGridCells, rectifyGrid, grayCut, acceptGrid, normalizeGlyph, SN, fitQuad, warpQuad, maskFrom, fitImage, cellCandidates, decodeGrid, classifyTop } } };
 
   setIcons(S.icons || 'colour');
   const urlSeed = (() => {
