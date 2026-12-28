@@ -2945,7 +2945,7 @@ ${xref}
   }
   function scanReadFrame(img, minFrac) {
     const W = img.width, H = img.height;
-    const a = grayCut(img, Math.max(6, Math.min(W, H) * (minFrac || 0.2) * 1.5));
+    const a = grayCut(img, Math.max(8, Math.min(W, H) * (minFrac || 0.2) * 2.5));
     const res = [];
     for (const dark of [1, 0]) {
       const det = scanDigits(maskFrom(a.dev, W * H, a.cut, !!dark), W, H, minFrac);
@@ -2982,7 +2982,7 @@ ${xref}
         if (dd < sbl) { sbl = dd; bl = [x, y]; }
       }
       best.corners = [tl, tr, br, bl];
-      best.seeds = best.corners.map(c => ({ x: c[0], y: c[1] }));
+      best.seeds = best.corners;
       return best;
     }
     
@@ -3097,8 +3097,9 @@ ${xref}
       const v = (y + 0.5) / N;
       for (let x = 0; x < N; x++) {
         const u = (x + 0.5) / N;
-        const sx = (h[0] * u + h[1] * v + h[2]) / (h[3] * u + h[4] * v + 1);
-        const sy = (h[5] * u + h[6] * v + h[7]) / (h[3] * u + h[4] * v + 1);
+        const den = h[6] * u + h[7] * v + 1;
+        const sx = (h[0] * u + h[1] * v + h[2]) / den;
+        const sy = (h[3] * u + h[4] * v + h[5]) / den;
         const o0 = (y * N + x) * 4;
         if (sx < 0 || sy < 0 || sx > W - 1.001 || sy > H - 1.001) { od[o0] = od[o0 + 1] = od[o0 + 2] = 255; od[o0 + 3] = 255; continue; }
         const x0 = sx | 0, y0 = sy | 0, ax = sx - x0, ay = sy - y0;
@@ -3297,7 +3298,7 @@ ${xref}
      ink itself cannot drag it down) and bilinearly interpolated; what the rest of
      the pipeline sees is dev = background - gray, i.e. how much darker a pixel is
      than its neighbourhood.  One Otsu cut on dev then survives uneven light. */
-  const BG_BINS = 32;
+  const BG_BINS = 64;
   let bgGridBuf = null, devBuf = null;
   function illumDev(gray, W, H, block) {
     const bs = Math.max(4, Math.round(block));
@@ -3314,7 +3315,7 @@ ${xref}
         hist[Math.max(0, Math.min(BG_BINS - 1, (gray[y * W + x] / gs) | 0))]++; n++;
       }
       if (!n) continue;
-      let acc = 0, target = n * 0.88, pv = 255;
+      let acc = 0, target = n * 0.5, pv = 255;
       for (let b = BG_BINS - 1; b >= 0; b--) { acc += hist[b]; if (acc >= target) { pv = (b + 0.5) * gs; break; } }
       bgGridBuf[(by * gw + bx) * BG_BINS] = pv;
     }
@@ -3338,7 +3339,7 @@ ${xref}
     const W = img.width, H = img.height, d = img.data;
     const gray = new Float32Array(W * H);
     for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-    const dev = illumDev(gray, W, H, cell || Math.max(8, Math.min(W, H) / 18));
+    const dev = illumDev(gray, W, H, cell || Math.max(8, Math.min(W, H) / 9));
     const hist = new Uint32Array(256);
     for (let i = 0; i < dev.length; i++) hist[Math.max(0, Math.min(255, Math.round(Math.abs(dev[i]))))]++;
     let total = 0; for (let i = 0; i < 256; i++) total += hist[i];
@@ -3351,7 +3352,7 @@ ${xref}
       const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
       if (v > best) { best = v; thr = t; }
     }
-    return { gray, dev, W, H, cut: Math.max(8, thr) };
+    return { gray, dev, W, H, cut: Math.max(10, thr) };
   }
   function maskFrom(dev, n, cut, dark) {
     const mask = new Uint8Array(n);
@@ -3376,7 +3377,7 @@ ${xref}
     const rect = warpQuad(img, quadFull, GRID_N);
     if (!rect) return { box: true, grid: null };
     /* 3. read the cells and let the sudoku rules vote out the misreads */
-    const b = grayCut(rect, GRID_N / 18);
+    const b = grayCut(rect, GRID_N / 9);
     const full = { x0: 0, y0: 0, x1: GRID_N - 1, y1: GRID_N - 1 };
     let best = null;
     for (const dark of [1, 0]) {
