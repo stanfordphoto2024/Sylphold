@@ -3267,10 +3267,13 @@ ${xref}
      noise blob that survives binarisation can be deleted and a genuinely misread
      clue can be swapped, as many times as it takes. */
   const DECODE_LP = -1.5;     // a reading below this is on its own
+  const NEAR_TIE = 0.8;       // two candidates this close: let the rules decide
   const DROP_PRIOR = -1.2;    // cost of deciding an inked cell is not a digit
-  const DECODE_NODES = 400;   // search budget per call
-  const DECODE_SOLVES = 120;  // full solves per call
-  function decodeGrid(cands) {
+  const DECODE_NODES = 300;   // search budget per call
+  const DECODE_SOLVES = 60;   // full solves per call
+  function decodeGrid(cands, budget) {
+    const NODES = (budget && budget.nodes) || DECODE_NODES;
+    const SOLVES = (budget && budget.solves) || DECODE_SOLVES;
     let inked = 0;
     for (const c of cands) if (c.length) inked++;
     if (inked < 17 || inked > 76) return null;
@@ -3281,9 +3284,9 @@ ${xref}
     let solverCalls = 0;
     const solvable = g => {
       if (C.clues(g) < 17 || dupMask(g).some(v => v)) return false;
-      if (solverCalls >= DECODE_SOLVES) return false;
+      if (solverCalls >= SOLVES) return false;
       solverCalls++;
-      return C.countSolutions(g, 2, 3000) === 1;
+      return C.countSolutions(g, 2, 9000) === 1;
     };
     const start = new Int32Array(81);
     for (let i = 0; i < 81; i++) {
@@ -3293,26 +3296,32 @@ ${xref}
       start[i] = best;
     }
     if (solvable(start)) return start;
-    if (solverCalls >= DECODE_SOLVES) return null;
+    if (solverCalls >= SOLVES) return null;
     const score = g => { let s = 0; for (let i = 0; i < 81; i++) if (cands[i].length) s += lpAt(i, g[i]); return s; };
     const heap = [{ grid: start, score: score(start) }];
     const seen = new Set([start.join(',')]);
     let pops = 0;
-    while (heap.length && pops++ < DECODE_NODES) {
+    while (heap.length && pops++ < NODES) {
       let bi = 0;
       for (let k = 1; k < heap.length; k++) if (heap[k].score > heap[bi].score) bi = k;
       const st = heap.splice(bi, 1)[0];
       const dm = dupMask(st.grid);
       const touch = [];
-      for (let i = 0; i < 81; i++) {
+      /* a duplicate must be broken by one of the cells that duplicate each other,
+         so when there is a conflict only those cells need branching: exact, and it
+         keeps the tree small */
+      for (let i = 0; i < 81; i++) if (dm[i] && cands[i].length) touch.push(i);
+      /* no conflict left: the grid is legal but has more than one solution, so the
+         weak readings - and the cells that may not be ink at all - are what is left
+         to reconsider */
+      if (!touch.length) for (let i = 0; i < 81; i++) {
         if (!cands[i].length) continue;
-        /* cells in a conflict, cells reading weakly, and cells we dropped but the
-           model did want - those are the ones a single change can still fix */
-        if (dm[i] || cands[i][0].lp < DECODE_LP || (st.grid[i] === 0 && cands[i][0].lp > DROP_PRIOR)) touch.push(i);
+        const margin = cands[i].length > 1 ? cands[i][0].lp - cands[i][1].lp : 9;
+        if (dm[i] || margin < NEAR_TIE || cands[i][0].lp < DECODE_LP || st.grid[i] === 0) touch.push(i);
       }
-      /* nothing locally wrong, yet the grid will not solve: then any inked cell can
-         be the one that is really a blank, so allow the deletion from anywhere */
-      if (!touch.length) for (let i = 0; i < 81; i++) if (cands[i].length && st.grid[i]) touch.push(i);
+      /* still nothing to chew on: the model was sure about every cell and the grid
+         still will not solve, so any of those readings can be the one that is wrong */
+      if (!touch.length) for (let i = 0; i < 81; i++) if (cands[i].length) touch.push(i);
       for (const i of touch) {
         for (const c of cands[i]) {
           if (c.d === st.grid[i]) continue;
@@ -3338,6 +3347,9 @@ ${xref}
      The accumulator is dropped when the fitted quad moves, because the cells of
      two different quads are not the same cells. */
   const EV_MAX = 12;
+  /* the camera has a whole second between frames, so the decode over accumulated
+     evidence can afford a wider search than a single live frame gets */
+  const EV_BUDGET = { nodes: 3000, solves: 1200 };
   const EV = { lp: new Float64Array(810), n: new Int32Array(81), frames: 0, quad: null };
   function evReset() { EV.lp.fill(0); EV.n.fill(0); EV.frames = 0; EV.quad = null; }
   function quadShift(a, b) {
@@ -3384,7 +3396,7 @@ ${xref}
      cells must still agree with what the model actually said. */
   function evDecode(minFrames) {
     if (EV.frames < (minFrames || 3)) return null;
-    const c = evCands(), g = decodeGrid(c);
+    const c = evCands(), g = decodeGrid(c, EV_BUDGET);
     if (!g) return null;
     let inked = 0, agree = 0;
     for (let i = 0; i < 81; i++) {
@@ -3802,7 +3814,7 @@ ${xref}
       /* several frames of evidence, decoded at once - it accepts on the first tick
          where enough frames agree, so it is usually no slower than the old
          "two identical grids" rule it replaces */
-      if (due && out.box) {
+      if (due && out.box && (scanner.tick % 3) === 0) {
         const g = evDecode(2);
         if (g) { adoptScannedGrid(g); return; }
       }
