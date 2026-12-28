@@ -2985,12 +2985,13 @@ ${xref}
       let tl = null, tr = null, bl = null, br = null, stl = 1e9, str = -1e9, sbl = 1e9, sbr = -1e9;
       for (const p of best.o.pix) {
         const x = p % W, y = (p / W) | 0, s = x + y, dd = x - y;
-        if (s < stl) { stl = s; tl = { x, y }; }
-        if (s > sbr) { sbr = s; br = { x, y }; }
-        if (dd > str) { str = dd; tr = { x, y }; }
-        if (dd < sbl) { sbl = dd; bl = { x, y }; }
+        if (s < stl) { stl = s; tl = [x, y]; }
+        if (s > sbr) { sbr = s; br = [x, y]; }
+        if (dd > str) { str = dd; tr = [x, y]; }
+        if (dd < sbl) { sbl = dd; bl = [x, y]; }
       }
-      best.corners = { tl, tr, bl, br };
+      best.corners = [tl, tr, br, bl];
+      best.seeds = best.corners.map(c => ({ x: c[0], y: c[1] }));
       return best;
     }
     
@@ -3004,7 +3005,124 @@ ${xref}
     if (n < 6) return null;
     const w = x1 - x0 + 1, h = y1 - y0 + 1;
     if (w < W * 0.4 || h < H * 0.4 || w / h < 0.7 || w / h > 1.4) return null;
-    return { x0, y0, x1, y1, w, h, corners: { tl: { x: x0, y: y0 }, tr: { x: x1, y: y0 }, bl: { x: x0, y: y1 }, br: { x: x1, y: y1 } } };
+    return { x0, y0, x1, y1, w, h, corners: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], seeds: null };
+  }
+
+  /* total least squares line through a set of pixel indices, and line intersection */
+  function tlsLine(P, W) {
+    let mx = 0, my = 0;
+    for (const p of P) { mx += p % W; my += (p / W) | 0; }
+    mx /= P.length; my /= P.length;
+    let sxx = 0, sxy = 0, syy = 0;
+    for (const p of P) { const dx = p % W - mx, dy = ((p / W) | 0) - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+    const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    return { p: [mx, my], d: [Math.cos(th), Math.sin(th)] };
+  }
+  function lineJoin(l1, l2) {
+    const den = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0];
+    if (!isFinite(den) || Math.abs(den) < 0.08) return null;
+    const rx = l2.p[0] - l1.p[0], ry = l2.p[1] - l1.p[1];
+    const t = (rx * l2.d[1] - ry * l2.d[0]) / den;
+    return [l1.p[0] + t * l1.d[0], l1.p[1] + t * l1.d[1]];
+  }
+  /* Fit the four border lines of the grid and intersect them: a real photo of a
+     printed page is a plane, so this quad is the right thing to rectify against -
+     three corners and an affine transform cannot express the perspective. */
+  function fitQuad(o, W, seeds) {
+    if (!o || !o.pix || !seeds) return null;
+    const order = seeds;
+    const lines = [];
+    for (let k = 0; k < 4; k++) {
+      const A = order[k], B = order[(k + 1) % 4];
+      let ux = B[0] - A[0], uy = B[1] - A[1];
+      const len = Math.hypot(ux, uy);
+      if (len < 8) return null;
+      ux /= len; uy /= len;
+      const band = Math.max(3, len * 0.02);
+      const pts = [];
+      for (const p of o.pix) {
+        const x = p % W, y = (p / W) | 0;
+        const t = (x - A[0]) * ux + (y - A[1]) * uy;
+        if (t < len * 0.16 || t > len * 0.84) continue;
+        if (Math.abs((x - A[0]) * uy - (y - A[1]) * ux) > band) continue;
+        pts.push(p);
+      }
+      lines.push(pts.length >= 12 ? tlsLine(pts, W) : { p: [A[0] + ux * len / 2, A[1] + uy * len / 2], d: [ux, uy] });
+    }
+    const out = [];
+    for (let k = 0; k < 4; k++) {
+      const pt = lineJoin(lines[(k + 3) % 4], lines[k]);
+      if (!pt) return null;
+      out.push(pt);
+    }
+    /* the fitted quad must stay near the component it came from */
+    const cx = out.reduce((a, p) => a + p[0], 0) / 4, cy = out.reduce((a, p) => a + p[1], 0) / 4;
+    const s2 = [Math.hypot(out[0][0] - cx, out[0][1] - cy), Math.hypot(out[1][0] - cx, out[1][1] - cy),
+      Math.hypot(out[2][0] - cx, out[2][1] - cy), Math.hypot(out[3][0] - cx, out[3][1] - cy)];
+    if (Math.max(...s2) > Math.min(...s2) * 1.8) return null;
+    for (let k = 0; k < 4; k++) {
+      if (Math.hypot(out[k][0] - order[k][0], out[k][1] - order[k][1]) > s2[k] * 0.45) return null;
+    }
+    return out;
+  }
+  function homographyFromQuad(quad) {
+    /* unit square -> quad; 8 coefficients, i=1 */
+    const UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    const A = [], rhs = [];
+    for (let k = 0; k < 4; k++) {
+      const u = UV[k][0], v = UV[k][1];
+      A.push([u, v, 1, 0, 0, 0, -u * quad[k][0], -u * quad[k][1]]); rhs.push(quad[k][0]);
+      A.push([0, 0, 0, u, v, 1, -v * quad[k][0], -v * quad[k][1]]); rhs.push(quad[k][1]);
+    }
+    for (let c = 0; c < 8; c++) {
+      let piv = -1;
+      for (let r = c; r < 8; r++) if (Math.abs(A[r][c]) > 1e-9) { piv = r; break; }
+      if (piv < 0) return null;
+      if (piv !== c) { const t = A[c]; A[c] = A[piv]; A[piv] = t; const tb = rhs[c]; rhs[c] = rhs[piv]; rhs[piv] = tb; }
+      for (let r = 0; r < 8; r++) {
+        if (r === c) continue;
+        const f = A[r][c] / A[c][c];
+        if (!f) continue;
+        for (let cc = c; cc < 8; cc++) A[r][cc] -= f * A[c][cc];
+        rhs[r] -= f * rhs[c];
+      }
+    }
+    const h = new Float64Array(8);
+    for (let r = 0; r < 8; r++) h[r] = rhs[r] / A[r][r];
+    return h;
+  }
+  let warpCanvas = null, warpCtx = null;
+  function warpQuad(img, quad, N) {
+    const h = homographyFromQuad(quad);
+    if (!h) return null;
+    const W = img.width, H = img.height, sd = img.data;
+    if (!warpCanvas || warpCanvas.width !== N) {
+      warpCanvas = document.createElement('canvas');
+      warpCanvas.width = warpCanvas.height = N;
+      warpCtx = warpCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    const out = warpCtx.createImageData(N, N), od = out.data;
+    for (let y = 0; y < N; y++) {
+      const v = (y + 0.5) / N;
+      for (let x = 0; x < N; x++) {
+        const u = (x + 0.5) / N;
+        const sx = (h[0] * u + h[1] * v + h[2]) / (h[3] * u + h[4] * v + 1);
+        const sy = (h[5] * u + h[6] * v + h[7]) / (h[3] * u + h[4] * v + 1);
+        const o0 = (y * N + x) * 4;
+        if (sx < 0 || sy < 0 || sx > W - 1.001 || sy > H - 1.001) { od[o0] = od[o0 + 1] = od[o0 + 2] = 255; od[o0 + 3] = 255; continue; }
+        const x0 = sx | 0, y0 = sy | 0, ax = sx - x0, ay = sy - y0;
+        const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
+        const ia = (y0 * W + x0) * 4, ib = (y0 * W + x1) * 4, ic = (y1 * W + x0) * 4, id = (y1 * W + x1) * 4;
+        for (let ch = 0; ch < 3; ch++) {
+          const a = sd[ia + ch] * (1 - ax) + sd[ib + ch] * ax;
+          const b = sd[ic + ch] * (1 - ax) + sd[id + ch] * ax;
+          od[o0 + ch] = a * (1 - ay) + b * ay;
+        }
+        od[o0 + 3] = 255;
+      }
+    }
+    warpCtx.putImageData(out, 0, 0);
+    return out;
   }
   
   function gridLines(mask, W, H, box, horiz) {
@@ -3035,18 +3153,34 @@ ${xref}
     }
     return out;
   }
-  function readGridCells(mask, W, H, xs, ys) {
-    
-    const clean = Uint8Array.from(mask);
+  /* ---- per-cell candidates + constraint-aware decode -------------------- */
+  function classifyTop(g, k) {
+    const p = digitProbs(g.mask);
+    const idx = [];
+    for (let d = 0; d < 10; d++) idx.push(d);
+    idx.sort((a, b) => p[b] - p[a]);
+    const out = [];
+    for (let i = 0; i < k; i++) out.push({ d: idx[i], lp: Math.log(Math.max(1e-9, p[idx[i]])) });
+    return out;
+  }
+  function eraseLines(mask, W, H, xs, ys) {
     const rx = Math.max(2, Math.round((xs[1] - xs[0]) * 0.07));
     const ry = Math.max(2, Math.round((ys[1] - ys[0]) * 0.07));
     for (let k = 0; k <= 9; k++) {
       const x = xs[k], y = ys[k];
       for (let yy = Math.max(0, ys[0]); yy <= Math.min(H - 1, ys[9]); yy++)
-        for (let xx = Math.max(0, x - rx); xx <= Math.min(W - 1, x + rx); xx++) clean[yy * W + xx] = 0;
+        for (let xx = Math.max(0, x - rx); xx <= Math.min(W - 1, x + rx); xx++) mask[yy * W + xx] = 0;
       for (let xx = Math.max(0, xs[0]); xx <= Math.min(W - 1, xs[9]); xx++)
-        for (let yy = Math.max(0, y - ry); yy <= Math.min(H - 1, y + ry); yy++) clean[yy * W + xx] = 0;
+        for (let yy = Math.max(0, y - ry); yy <= Math.min(H - 1, y + ry); yy++) mask[yy * W + xx] = 0;
     }
+  }
+  /* one entry per cell: candidates sorted by log-prob, [] when the cell has no ink.
+     A cell can no longer abort the whole grid - it hands its alternatives over to
+     the decoder instead, which is what the old per-cell "return null" was throwing
+     away. */
+  function cellCandidates(mask, W, H, xs, ys) {
+    const clean = Uint8Array.from(mask);
+    eraseLines(clean, W, H, xs, ys);
     const cells = Array.from({ length: 81 }, () => []);
     for (const o of components(clean, W, H)) {
       const cx = (o.minX + o.maxX) / 2, cy = (o.minY + o.maxY) / 2;
@@ -3054,118 +3188,197 @@ ${xref}
       for (let k = 0; k < 9; k++) { if (cx >= xs[k] && cx <= xs[k + 1]) { c = k; break; } }
       for (let k = 0; k < 9; k++) { if (cy >= ys[k] && cy <= ys[k + 1]) { r = k; break; } }
       if (r < 0 || c < 0) continue;
-      const cw = xs[c + 1] - xs[c], ch = ys[r + 1] - ys[r];
-      const w = o.maxX - o.minX + 1, h = o.maxY - o.minY + 1;
-      
-      if (Math.min(w, h) <= 5 && Math.max(w, h) > Math.min(cw, ch) * 0.3) continue;
-      if (o.area < w * h * 0.1) continue;
-      if (h < ch * 0.26 || h > ch * 0.96 || w > cw * 0.9) continue;
       cells[r * 9 + c].push(o);
     }
-    const g = new Int32Array(81), unsure = [];
+    const cands = Array.from({ length: 81 }, () => []);
     for (let i = 0; i < 81; i++) {
       const cs = cells[i];
       if (!cs.length) continue;
-      const r = (i / 9) | 0, c = i % 9;
-      const cw = xs[c + 1] - xs[c], ch = ys[r + 1] - ys[r];
+      let largest = 0;
+      for (const o of cs) if (o.area > largest) largest = o.area;
+      if (largest < 9) continue;                                   // speckle, not a digit
+      const keep = cs.filter(o => o.area >= Math.max(5, largest * 0.10));
       let minX = W, minY = H, maxX = -1, maxY = -1;
-      for (const o of cs) {
+      for (const o of keep) {
         minX = Math.min(minX, o.minX); minY = Math.min(minY, o.minY);
         maxX = Math.max(maxX, o.maxX); maxY = Math.max(maxY, o.maxY);
       }
       const bw = maxX - minX + 1, bh = maxY - minY + 1;
-      if (bh < ch * 0.26 || bw > cw * 0.9) return null;
       const bm = new Uint8Array(bw * bh);
-      for (const o of cs) for (const p of o.pix) {
-        const x = p % W - minX, y = ((p / W) | 0) - minY;
-        if (x >= 0 && y >= 0 && x < bw && y < bh) bm[y * bw + x] = 255;
+      for (const o of keep) for (const p of o.pix) {
+        bm[(((p / W) | 0) - minY) * bw + (p % W - minX)] = 255;
       }
       const gl = normalizeGlyph((x, y) => bm[y * bw + x], bw, bh);
-      if (!gl) return null;
-      const rd = classifyGlyph(gl);
-      if (rd.score > 0.85) return null;            
-      
-      if (rd.margin < MARGIN_OK || rd.score > SCORE_OK) unsure.push({ cell: i, alt: rd.second });
-      g[i] = rd.d;
+      if (gl) cands[i] = classifyTop(gl, 3);
     }
-    return { grid: g, unsure };
+    return cands;
   }
-  
-
-
-  function acceptGrid(res) {
-    if (res.unsure.length > 8) return null;      
-    const good = g => C.clues(g) >= 17 && C.valid(g) && C.countSolutions(g, 2) === 1;
-    const alts = res.unsure.slice(0, 8);
-    const pc = m => { let n = 0; while (m) { m &= m - 1; n++; } return n; };
-    const combos = Array.from({ length: 1 << alts.length }, (_, m) => m).sort((a, b) => pc(a) - pc(b));
-    for (const m of combos) {
-      const g = Int32Array.from(res.grid);
-      for (let k = 0; k < alts.length; k++) if (m & (1 << k)) g[alts[k].cell] = alts[k].alt;
-      if (good(g)) return g;
+  /* duplicate conflicts over the 27 units, as a bitmask per cell */
+  function dupMask(g) {
+    const bad = new Uint8Array(81);
+    for (const u of C.UNITS) {
+      const first = new Int32Array(10).fill(-1);
+      for (const i of u) {
+        const v = g[i]; if (!v) continue;
+        if (first[v] >= 0) { bad[i] = 1; bad[first[v]] = 1; } else first[v] = i;
+      }
+    }
+    return bad;
+  }
+  /* Best-first repair: start from the argmax reading, then swap the most suspicious
+     cells (in a conflict, or below the confidence floor) to their next candidate,
+     cheapest swap first, until the grid is a valid puzzle with exactly one solution. */
+  const DECODE_BEAM = 48, DECODE_LP = -1.5;
+  function decodeGrid(cands) {
+    let inked = 0;
+    for (const c of cands) if (c.length) inked++;
+    if (inked < 17 || inked > 72) return null;
+    const lpAt = (i, d) => { for (const c of cands[i]) if (c.d === d) return c.lp; return -14; };
+    const good = g => {
+      if (dupMask(g).some(v => v)) return false;
+      if (C.clues(g) < 17) return false;
+      return C.countSolutions(g, 2, 4000) === 1;
+    };
+    const start = new Int32Array(81);
+    for (let i = 0; i < 81; i++) if (cands[i].length) start[i] = cands[i][0].d;
+    if (good(start)) return start;
+    let beam = [{ grid: start, cost: 0 }];
+    const seen = new Set([Array.from(start).join('')]);
+    for (let depth = 0; depth < 6 && beam.length; depth++) {
+      const next = [];
+      for (const st of beam) {
+        const suspect = [];
+        const dm = dupMask(st.grid);
+        for (let i = 0; i < 81; i++) if (dm[i] || (cands[i].length && cands[i][0].lp < DECODE_LP)) suspect.push(i);
+        for (const i of suspect) {
+          for (let c = 1; c < cands[i].length; c++) {
+            const g = Int32Array.from(st.grid);
+            const prev = g[i];
+            g[i] = cands[i][c].d;
+            const key = Array.from(g).join('');
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const cost = st.cost + (lpAt(i, g[i]) - lpAt(i, prev));
+            if (good(g)) return g;
+            next.push({ grid: g, cost });
+          }
+        }
+      }
+      next.sort((a, b) => a.cost - b.cost);
+      beam = next.slice(0, DECODE_BEAM);
     }
     return null;
   }
-  const GRID_N = 480;
-  let gridSrc = null, gridDst = null;
-  
-
-  function rectifyGrid(img, box) {
-    if (!gridSrc) {
-      gridSrc = document.createElement('canvas');
-      gridDst = document.createElement('canvas');
-      gridDst.width = gridDst.height = GRID_N;
+  /* kept for the diagnostics: same shape as before, new guts */
+  function readGridCells(mask, W, H, xs, ys) {
+    const cands = cellCandidates(mask, W, H, xs, ys);
+    const g = new Int32Array(81), unsure = [];
+    for (let i = 0; i < 81; i++) {
+      if (!cands[i].length) continue;
+      g[i] = cands[i][0].d;
+      if (cands[i][0].lp < DECODE_LP) unsure.push({ cell: i, alt: cands[i][1] ? cands[i][1].d : 0 });
     }
-    gridSrc.width = img.width; gridSrc.height = img.height;
-    gridSrc.getContext('2d').putImageData(img, 0, 0);
-    const dc = gridDst.getContext('2d', { willReadFrequently: true });
-    const { tl, tr, bl } = box.corners;
-    const ax = (tr.x - tl.x) / GRID_N, ay = (tr.y - tl.y) / GRID_N;
-    const bx = (bl.x - tl.x) / GRID_N, by = (bl.y - tl.y) / GRID_N;
-    const det = ax * by - bx * ay;
-    if (!isFinite(det) || Math.abs(det) < 1e-6) return null;
-    const a = by / det, b = -ay / det, c = -bx / det, d = ax / det;
-    dc.setTransform(1, 0, 0, 1, 0, 0);
-    dc.clearRect(0, 0, GRID_N, GRID_N);
-    dc.imageSmoothingEnabled = true;
-    dc.imageSmoothingQuality = 'high';
-    dc.setTransform(a, b, c, d, -(a * tl.x + c * tl.y), -(b * tl.x + d * tl.y));
-    dc.drawImage(gridSrc, 0, 0);
-    dc.setTransform(1, 0, 0, 1, 0, 0);
-    return dc.getImageData(0, 0, GRID_N, GRID_N);
+    return { grid: g, unsure, cands };
   }
-  function grayCut(img) {
+  function acceptGrid(res) { return res && res.cands ? decodeGrid(res.cands) : null; }
+  const GRID_N = 480;
+  /* Kept for the diagnostics: the affine path is replaced by a real homography. */
+  function rectifyGrid(img, box) { return warpQuad(img, box.corners || box.seeds, GRID_N); }
+  /* ---- illumination-robust binarisation ---------------------------------
+     The background is estimated on a coarse grid with a high percentile (so the
+     ink itself cannot drag it down) and bilinearly interpolated; what the rest of
+     the pipeline sees is dev = background - gray, i.e. how much darker a pixel is
+     than its neighbourhood.  One Otsu cut on dev then survives uneven light. */
+  const BG_BINS = 32;
+  let bgGridBuf = null, devBuf = null;
+  function illumDev(gray, W, H, cell) {
+    const bs = Math.max(3, Math.round(cell / 2));
+    const gs = 256 / BG_BINS;
+    const gw = Math.ceil(W / bs), gh = Math.ceil(H / bs);
+    if (!bgGridBuf || bgGridBuf.length < gw * gh * BG_BINS) bgGridBuf = new Float32Array(gw * gh * BG_BINS);
+    const bgg = bgGridBuf.subarray(0, gw * gh * BG_BINS);
+    bgg.fill(0);
+    const hist = new Int32Array(BG_BINS);
+    for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) {
+      hist.fill(0);
+      let n = 0;
+      for (let y = by * bs; y < Math.min(H, (by + 1) * bs); y++) for (let x = bx * bs; x < Math.min(W, (bx + 1) * bs); x++) {
+        hist[Math.max(0, Math.min(BG_BINS - 1, (gray[y * W + x] / gs) | 0))]++; n++;
+      }
+      if (!n) continue;
+      let acc = 0, target = n * 0.72, pv = 255;
+      for (let b = BG_BINS - 1; b >= 0; b--) { acc += hist[b]; if (acc >= target) { pv = (b + 0.5) * gs; break; } }
+      bgGridBuf[(by * gw + bx) * BG_BINS] = pv;
+    }
+    if (!devBuf || devBuf.length < W * H) devBuf = new Float32Array(W * H);
+    const dev = devBuf.subarray(0, W * H);
+    for (let y = 0; y < H; y++) {
+      const fy = gh === 1 ? 0 : Math.min(gh - 1.001, (y - bs / 2) / bs);
+      const y0 = Math.max(0, Math.floor(fy)), ay = fy - y0, y1 = Math.min(gh - 1, y0 + 1);
+      for (let x = 0; x < W; x++) {
+        const fx = gw === 1 ? 0 : Math.min(gw - 1.001, (x - bs / 2) / bs);
+        const x0 = Math.max(0, Math.floor(fx)), ax = fx - x0, x1 = Math.min(gw - 1, x0 + 1);
+        const a = bgGridBuf[(y0 * gw + x0) * BG_BINS] * (1 - ax) + bgGridBuf[(y0 * gw + x1) * BG_BINS] * ax;
+        const b = bgGridBuf[(y1 * gw + x0) * BG_BINS] * (1 - ax) + bgGridBuf[(y1 * gw + x1) * BG_BINS] * ax;
+        dev[y * W + x] = bgv - gray[y * W + x];
+      }
+    }
+    return dev;
+  }
+  function grayCut(img, cell) {
     const W = img.width, H = img.height, d = img.data;
     const gray = new Float32Array(W * H);
     for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-    const thr = otsu(gray);
-    let sd = 0, nd = 0, sl = 0, nl = 0;
-    for (let i = 0; i < W * H; i++) { const g = gray[i]; if (g <= thr) { sd += g; nd++; } else { sl += g; nl++; } }
-    return { gray, W, H, cut: nd && nl ? (sd / nd + sl / nl) / 2 : thr };
+    const dev = illumDev(gray, W, H, cell || Math.max(6, Math.min(W, H) / 27));
+    const hist = new Uint32Array(512);
+    for (let i = 0; i < dev.length; i++) hist[Math.max(-255, Math.min(255, Math.round(dev[i]))) + 255]++;
+    let total = 0; for (let i = 0; i < 512; i++) total += hist[i];
+    let sum = 0; for (let t = 0; t < 512; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, best = -1, thr = 256;
+    for (let t = 0; t < 512; t++) {
+      wB += hist[t]; if (!wB) continue;
+      const wF = total - wB; if (!wF) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
+      if (v > best) { best = v; thr = t; }
+    }
+    return { gray, dev, W, H, cut: thr - 255 };
+  }
+  function maskFrom(dev, n, cut, dark) {
+    const mask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) mask[i] = (dark ? dev[i] > cut : dev[i] < -cut) ? 1 : 0;
+    return mask;
   }
   function scanGridFrame(img) {
-    const a = grayCut(img);
+    /* 1. find the grid on a small copy - the box search does not need full resolution */
+    const small = fitImage(img, 320);
     let box = null;
-    for (const polarity of [0, 1]) {
-      const mask = new Uint8Array(a.W * a.H);
-      for (let i = 0; i < mask.length; i++) if (polarity ? a.gray[i] > a.cut : a.gray[i] < a.cut) mask[i] = 1;
-      box = gridBox(mask, a.W, a.H);
+    const a = grayCut(small, Math.min(small.width, small.height) / 27);
+    for (const dark of [1, 0]) {
+      box = gridBox(maskFrom(a.dev, a.W * a.H, a.cut, !!dark), a.W, a.H);
       if (box) break;
     }
     if (!box) return { box: false, grid: null };
-    const rect = rectifyGrid(img, box);
+    /* 2. rectify with a homography fitted on the four border lines, so the cells
+          really become squares even when the page is not parallel to the sensor */
+    const quad = (box.seeds && fitQuad(box.o, a.W, box.seeds)) || box.corners;
+    const scale = small.width / img.width;
+    const quadFull = quad && quad.map(p => [p[0] / scale, p[1] / scale]);
+    const rect = warpQuad(img, quadFull, GRID_N);
     if (!rect) return { box: true, grid: null };
-    const b = grayCut(rect);
+    /* 3. read the cells and let the sudoku rules vote out the misreads */
+    const b = grayCut(rect, GRID_N / 9);
     const full = { x0: 0, y0: 0, x1: GRID_N - 1, y1: GRID_N - 1 };
-    for (const polarity of [0, 1]) {
-      const mask = new Uint8Array(b.W * b.H);
-      for (let i = 0; i < mask.length; i++) if (polarity ? b.gray[i] > b.cut : b.gray[i] < b.cut) mask[i] = 1;
+    let best = null;
+    for (const dark of [1, 0]) {
+      const mask = maskFrom(b.dev, b.W * b.H, b.cut, !!dark);
       const xs = gridLines(mask, b.W, b.H, full, false), ys = gridLines(mask, b.W, b.H, full, true);
-      const res = readGridCells(mask, b.W, b.H, xs, ys);
-      const g = res && acceptGrid(res);
-      if (g) return { box: true, grid: g };
+      const cands = cellCandidates(mask, b.W, b.H, xs, ys);
+      const g = decodeGrid(cands);
+      if (g) return { box: true, grid: g, decoded: true };
+      if (!best) best = cands;
     }
-    return { box: true, grid: null };
+    return { box: true, grid: null, cands: best };
   }
 
   
@@ -3475,7 +3688,7 @@ ${xref}
     startScanCamera();
   });
 
-  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, readGrid: scanGridFrame, classify: classifyGlyph, normalize: normalizeGlyph, model: digitProbs, _dbg: { components, classifyBlob, splitWide, scanDigits, otsu } } };
+  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, readGrid: scanGridFrame, classify: classifyGlyph, normalize: normalizeGlyph, model: digitProbs, _dbg: { components, classifyBlob, splitWide, scanDigits, otsu, gridBox, gridLines, readGridCells, rectifyGrid, grayCut, acceptGrid, normalizeGlyph, SN } } };
 
   setIcons(S.icons || 'colour');
   const urlSeed = (() => {
