@@ -3171,14 +3171,19 @@ ${xref}
       for (let j = Math.max(0, i - 2); j <= Math.min(len - 1, i + 2); j++) { s += prof[j]; k++; }
       sm[i] = s / k;
     }
-    const step = (a1 - a0) / 9, out = [];
+    const step = (a1 - a0) / 9;
+    /* Pick the line near each expected position, but only trust a peak that is
+       actually stronger than its neighbourhood; otherwise keep the uniform slot.
+       This prevents noise/digit strokes from pulling a grid line off-course. */
+    const out = [];
     for (let k = 0; k <= 9; k++) {
       const e = k * (len - 1) / 9;
       const lo = Math.max(0, Math.round(e - step * 0.35)), hi = Math.min(len - 1, Math.round(e + step * 0.35));
-      let bi = Math.round(e), bv = -1;
-      for (let i = lo; i <= hi; i++) if (sm[i] > bv) { bv = sm[i]; bi = i; }
-      
-      if (Math.abs(bi - e) > step * 0.3) bi = Math.round(e);
+      let bi = Math.round(e), bv = -1, sum = 0, cnt = 0;
+      for (let i = lo; i <= hi; i++) { if (sm[i] > bv) { bv = sm[i]; bi = i; } sum += sm[i]; cnt++; }
+      const mean = cnt ? sum / cnt : 0;
+      // require a real peak and not too far from the expected uniform position
+      if (bv < mean * 1.08 || Math.abs(bi - e) > step * 0.28) bi = Math.round(e);
       out.push(a0 + bi);
     }
     return out;
@@ -3510,25 +3515,42 @@ ${xref}
     /* hysteresis: only pixels strong enough to be seeds survive, and weak ones
        only if they are connected to a seed.  Kills the noise speckle that a plain
        threshold hands to the model as tiny fake digits. */
-    const n = W * H, mask = new Uint8Array(n), seen = new Uint8Array(n);
-    const low = cut * (lowRatio === undefined ? 0.5 : lowRatio);
+    const n = W * H;
+    const lowR = (lowRatio === undefined ? 0.5 : lowRatio);
     const sign = dark ? 1 : -1;
-    const stack = [];
-    for (let i = 0; i < n; i++) if (dev[i] * sign > cut) stack.push(i);
-    while (stack.length) {
-      const p = stack.pop();
-      if (seen[p]) continue;
-      seen[p] = 1; mask[p] = 1;
-      const x = p % W, y = (p / W) | 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dy) continue;
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        const q = ny * W + nx;
-        if (!seen[q] && dev[q] * sign > low) stack.push(q);
+    function build(thr) {
+      const mask = new Uint8Array(n), seen = new Uint8Array(n);
+      const low = thr * lowR;
+      const stack = [];
+      for (let i = 0; i < n; i++) if (dev[i] * sign > thr) stack.push(i);
+      while (stack.length) {
+        const p = stack.pop();
+        if (seen[p]) continue;
+        seen[p] = 1; mask[p] = 1;
+        const x = p % W, y = (p / W) | 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const q = ny * W + nx;
+          if (!seen[q] && dev[q] * sign > low) stack.push(q);
+        }
       }
+      let ink = 0;
+      for (let i = 0; i < n; i++) ink += mask[i];
+      return { mask, ink };
     }
-    return mask;
+    let out = build(cut);
+    /* A sane printed grid is mostly white: lines + digits are a small fraction.
+       If the mask floods (uneven light / wrong polarity / blur), tighten the
+       threshold until the ink fraction is plausible instead of inventing digits. */
+    let thr = cut;
+    while (out.ink > n * 0.16 && thr < 240) {
+      thr = Math.round(thr * 1.25 + 4);
+      out = build(thr);
+    }
+    if (out.ink < n * 0.002 || out.ink > n * 0.20) return new Uint8Array(n);
+    return out.mask;
   }
   function scanGridAt(img, detN) {
     /* 1. find the grid on a small copy - the box search does not need full resolution */
