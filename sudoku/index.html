@@ -3395,7 +3395,7 @@ ${xref}
     if (inked < 17) return;
     const restart = (EV.quad && quadShift(EV.quad, quad) > 0.18) ||
       (EV.minInk < 1e8 && inked < EV.minInk * 0.72);
-    if (EV.minInk < 1e8 && inked > EV.minInk * 1.4) return;
+    if (EV.minInk < 1e8 && inked > EV.minInk * 1.45) return;
     if (restart) evReset();
     EV.quad = quad || EV.quad;
     EV.minInk = Math.min(EV.minInk, inked);
@@ -3432,7 +3432,7 @@ ${xref}
       inked++;
       if (c[i][0].d === g[i]) agree++;
     }
-    if (!inked || agree < inked * 0.75) return null;
+    if (!inked || agree < inked * 0.72) return null;
     return g;
   }
   /* kept for the diagnostics: same shape as before, new guts */
@@ -3870,23 +3870,30 @@ ${xref}
         if (!out.box) evReset();
         else evAdd(out.cands, out.quad);
       }
-      gridInView = out.box;
+      gridInView = out.box || (scanner.gridAt && scanner.tick - scanner.gridAt < 4);
       if (out.box) scanner.gridAt = scanner.tick;
-      /* several frames of evidence, decoded at once - it accepts on the first tick
-         where enough frames agree, so it is usually no slower than the old
-         "two identical grids" rule it replaces */
-      if (due && out.box && (scanner.tick % 3) === 0) {
-        const g = evDecode(2);
-        if (g) { adoptScannedGrid(g); return; }
-      }
+      /* Accept as soon as a single frame decodes to a valid unique puzzle. */
       if (out.grid) {
         const key = Array.from(out.grid).join('');
         scanner.gridHist.push(key);
         if (scanner.gridHist.length > 8) scanner.gridHist.shift();
-        if (scanner.gridHist.filter(k => k === key).length >= 2) { adoptScannedGrid(out.grid); return; }
-        scanMsg.textContent = `Puzzle: ${C.clues(out.grid)} clues \u2014 hold steady\u2026`;
-      } else if (out.box) {
-        scanMsg.textContent = 'Puzzle grid found \u2014 reading the cells\u2026';
+        if (scanner.gridHist.filter(k => k === key).length >= 1) { adoptScannedGrid(out.grid); return; }
+      }
+      /* Also accept accumulated evidence (more robust across noisy frames). */
+      if (due && out.box) {
+        const g = evDecode(2) || (EV.frames >= 3 ? evDecode(3) : null);
+        if (g) { adoptScannedGrid(g); return; }
+        /* Last resort: if we've accumulated enough frames but decode is picky,
+           accept a single-frame decoded grid only after it reappears. */
+        if (out.grid) {
+          const key = Array.from(out.grid).join('');
+          if (scanner.gridHist.filter(k => k === key).length >= 2) { adoptScannedGrid(out.grid); return; }
+        }
+      }
+      if (out.box) {
+        scanMsg.textContent = out.grid
+          ? `Puzzle: ${C.clues(out.grid)} clues \u2014 reading\u2026`
+          : 'Puzzle grid found \u2014 reading the cells\u2026';
       }
     }
     if (gridInView) return;
