@@ -285,7 +285,12 @@
   .scanhead button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; }
   .scanview { position: relative; border-radius: 9px; overflow: hidden; background: #000; aspect-ratio: 1 / 1.18; }
   .scanview video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .scanguide { position: absolute; left: 6%; right: 6%; top: 3.5%; height: 10%; border: 1.5px dashed rgba(255,255,255,.9); border-radius: 8px; pointer-events: none; }
+  .scanguide {
+    position: absolute; left: 6%; right: 6%; top: 3.5%; aspect-ratio: 9 / 1.25;
+    border: 1.5px dashed rgba(255,255,255,.92); border-radius: 6px; pointer-events: none;
+    background-image:
+      repeating-linear-gradient(to right, rgba(255,255,255,.45) 0 1px, transparent 1px calc(100% / 9));
+  }
   .gridguide {
     position: absolute; left: 6%; right: 6%; top: 18%; aspect-ratio: 1; border: 1.5px solid rgba(255,255,255,.9);
     border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 2000px rgba(0,0,0,.26);
@@ -3778,7 +3783,7 @@ ${xref}
     scanVideo.srcObject = stream;
     try { await scanVideo.play(); } catch (e) { }
     if (!scanner) return;
-    scanMsg.textContent = 'Align the 9 digits inside the frame.';
+    scanMsg.textContent = 'Point at a seed number or a 9×9 puzzle.';
     clearInterval(scanner.timer);
     scanner.timer = setInterval(scanTick, 180);
   }
@@ -3948,8 +3953,8 @@ ${xref}
             : 'Puzzle grid found \u2014 reading the cells\u2026';
       } else scanner.gridStreak = 0;
     }
-    if (gridInView) return;
-    if (scanner.gridAt && scanner.tick - scanner.gridAt < 10) return;   
+
+    // Also scan the 9-digit seed in parallel; whichever is recognized first wins.
     const roi = guideROI(v, scanGuide);
     const img = roi && grabROI(v, roi, 520);
     if (!img) return;
@@ -3959,12 +3964,14 @@ ${xref}
       scanVote(out.read);
     } else {
       scanner.miss++;
-      scanMsg.textContent = out.count < 9
-        ? `Seeing ${out.count}/9 digits \u2014 fit all 9 inside the frame.`
-        : 'Hold steady \u2014 reading\u2026';
-      if (scanner.miss > 7) {
-        scanner.hist.length = 0;
-        for (const s of scanSlots.children) { s.textContent = '\u2013'; s.className = ''; }
+      if (!gridInView) {
+        scanMsg.textContent = out.count < 9
+          ? `Seeing ${out.count}/9 digits \u2014 fit all 9 inside the frame.`
+          : 'Hold steady \u2014 reading\u2026';
+        if (scanner.miss > 7) {
+          scanner.hist.length = 0;
+          for (const s of scanSlots.children) { s.textContent = '\u2013'; s.className = ''; }
+        }
       }
     }
   }
