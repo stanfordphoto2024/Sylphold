@@ -3558,8 +3558,11 @@ ${xref}
     let box = null;
     const a = grayCut(small);
     for (const dark of [1, 0]) {
-      box = gridBox(maskFrom(a.dev, a.W, a.H, a.cut, !!dark), a.W, a.H);
-      if (box) break;
+      const cand = gridBox(maskFrom(a.dev, a.W, a.H, a.cut, !!dark), a.W, a.H);
+      /* both polarities can be tried: dark ink on light paper, or light ink on
+         dark paper.  A real grid is the largest coherent box, so prefer the
+         bigger find instead of stopping at the first polarity. */
+      if (cand && (!box || cand.w * cand.h > box.w * box.h)) box = cand;
     }
     if (!box) return { box: false, grid: null };
     /* 2. rectify with a homography fitted on the four border lines, so the cells
@@ -3572,14 +3575,21 @@ ${xref}
     /* 3. read the cells and let the sudoku rules vote out the misreads */
     const b = grayCut(rect, GRID_N / 9);
     const full = { x0: 0, y0: 0, x1: GRID_N - 1, y1: GRID_N - 1 };
-    let best = null;
+    let best = null, bestScore = -Infinity;
     for (const dark of [1, 0]) {
       const mask = maskFrom(b.dev, b.W, b.H, b.cut, !!dark);
       const xs = gridLines(mask, b.W, b.H, full, false), ys = gridLines(mask, b.W, b.H, full, true);
       const cands = cellCandidates(mask, b.W, b.H, xs, ys);
-      if (!best) best = cands;
+      /* Keep the polarity that actually saw the glyphs.  On a dark-background
+         puzzle the first (dark-ink) polarity sees nothing, so returning its empty
+         candidates would starve the cross-frame accumulator even when the second
+         (light-ink) polarity is reading the grid correctly. */
+      let inked = 0;
+      for (const c of cands) if (c.length) inked++;
+      const score = -Math.abs(inked - 30) - (inked < 17 || inked > 76 ? 1000 : 0);
+      if (!best || score > bestScore) { best = cands; bestScore = score; }
       const g = decodeGrid(cands);
-      if (g) return { box: true, grid: g, cands: best, quad: quadFull, decoded: true };
+      if (g) return { box: true, grid: g, cands: cands, quad: quadFull, decoded: true };
     }
     return { box: true, grid: null, cands: best, quad: quadFull };
   }
@@ -3891,10 +3901,13 @@ ${xref}
         }
       }
       if (out.box) {
+        scanner.gridStreak = (scanner.gridStreak || 0) + 1;
         scanMsg.textContent = out.grid
           ? `Puzzle: ${C.clues(out.grid)} clues \u2014 reading\u2026`
-          : 'Puzzle grid found \u2014 reading the cells\u2026';
-      }
+          : scanner.gridStreak > 40
+            ? 'Grid found, but digits are unclear \u2014 move closer, avoid glare, or try a photo.'
+            : 'Puzzle grid found \u2014 reading the cells\u2026';
+      } else scanner.gridStreak = 0;
     }
     if (gridInView) return;
     if (scanner.gridAt && scanner.tick - scanner.gridAt < 10) return;   
