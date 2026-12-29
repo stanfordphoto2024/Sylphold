@@ -1373,7 +1373,6 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   function doHint() {
     if (S.finished || !S.grid) return;
     if (S.demoRun) { finishDemo(); return; }
-    window.scrollTo(0, 0);
     Voice.prime(); Voice.preload(S.lang);
     const board = boardNow();
     S.reasonBoard = board;
@@ -1490,7 +1489,6 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
   const cache = new Array(81).fill(null);
   let lastTime = '', lastLeft = -1;
   function render() {
-    window.scrollTo(0, 0);
     const t = fmt(S.elapsed); if (t !== lastTime) { lastTime = t; elTime.textContent = t; }
     const seedTx = S.seed == null ? '\u2013' : String(S.seed);
     if (seedTx !== elSeed.textContent) elSeed.textContent = seedTx;
@@ -2306,26 +2304,36 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
     function playSystem(text, lang) {
       return new Promise(resolve => {
         if (!('speechSynthesis' in window)) { resolve('unavailable'); return; }
-        const synth = window.speechSynthesis;
-        const u = new SpeechSynthesisUtterance(text);
-        const voice = bestSystemVoice(lang);
-        if (voice) { u.voice = voice; u.lang = voice.lang; }
-        u.rate = 1; u.pitch = 1;
-        let done = false;
-        const fin = r => {
-          if (done) return;
-          done = true;
-          if (stopCurrent === stop) stopCurrent = null;
-          resolve(r);
-        };
-        const stop = () => { synth.cancel(); fin('stopped'); };
-        stopCurrent = stop;
-        u.onend = () => fin('ended');
-        u.onerror = e => fin(e.error === 'interrupted' || e.error === 'canceled' ? 'stopped' : 'error');
-        const busy = synth.speaking || synth.pending;
-        if (busy) synth.cancel();
-        const go = () => { if (done) return; if (synth.paused) synth.resume(); synth.speak(u); };
-        if (busy) setTimeout(go, 50); else go();
+        try {
+          const synth = window.speechSynthesis;
+          const u = new SpeechSynthesisUtterance(text);
+          const voice = bestSystemVoice(lang);
+          if (voice) { u.voice = voice; u.lang = voice.lang; }
+          u.rate = 1; u.pitch = 1;
+          let done = false;
+          const fin = r => {
+            if (done) return;
+            done = true;
+            clearTimeout(watchdog);
+            if (stopCurrent === stop) stopCurrent = null;
+            resolve(r);
+          };
+          const stop = () => { try { synth.cancel(); } catch (e) { } fin('stopped'); };
+          stopCurrent = stop;
+          u.onend = () => fin('ended');
+          u.onerror = e => fin(e.error === 'interrupted' || e.error === 'canceled' ? 'stopped' : 'error');
+          const busy = synth.speaking || synth.pending;
+          if (busy) { try { synth.cancel(); } catch (e) { } }
+          const go = () => {
+            if (done) return;
+            try {
+              if (synth.paused) synth.resume();
+              synth.speak(u);
+            } catch (e) { fin('error'); }
+          };
+          const watchdog = setTimeout(() => fin('ended'), Math.max(5000, text.length * 350));
+          if (busy) setTimeout(go, 50); else go();
+        } catch (e) { resolve('error'); }
       });
     }
 
@@ -2341,6 +2349,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
 
     const QUICK_WAIT = 1200;
     async function phononQuick(text) {
+      if (phonon.status !== 'ready' && phonon.status !== 'loading' && !localTtsAllowed()) return null;
       const ready = await Promise.race([
         loadPhonon().then(() => true).catch(() => false),
         new Promise(r => setTimeout(() => r(false), QUICK_WAIT))
@@ -2348,6 +2357,7 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       return ready ? phononSamples(text) : null;
     }
     async function kokoroQuick(text) {
+      if (kokoro.status !== 'ready' && kokoro.status !== 'loading' && !localTtsAllowed()) return null;
       const ready = await Promise.race([
         loadKokoro().then(() => true).catch(() => false),
         new Promise(r => setTimeout(() => r(false), QUICK_WAIT))
@@ -2386,10 +2396,22 @@ const ICONSETS = {"pokemon":{"png":{"1":"iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAAD
       });
     }
 
+    const localTtsAllowed = () => {
+      const p = new URLSearchParams(location.search).get('localtts');
+      if (p === '1') return true;
+      if (p === '0') return false;
+      const mem = navigator.deviceMemory;
+      if (mem && mem <= 4) return false;
+      const ua = navigator.userAgent || '';
+      const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua));
+      return !mobile;
+    };
+
     function preload(lang) {
       const key = lang === 'zh' ? 'zh' : 'en';
       if (started[key]) return;
       started[key] = true;
+      if (!localTtsAllowed()) return;
       if (key === 'zh') loadKokoro().catch(() => { });
       else loadPhonon().catch(() => { });
     }
