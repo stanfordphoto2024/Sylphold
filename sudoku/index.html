@@ -3635,7 +3635,7 @@ ${xref}
       for (const c of cands) if (c.length) inked++;
       const score = -Math.abs(inked - 30) - (inked < 17 || inked > 76 ? 1000 : 0);
       if (!best || score > bestScore) { best = cands; bestScore = score; }
-      const g = decodeGrid(cands);
+      const g = decodeGrid(cands) || decodeGrid(cands, { nodes: 1200, solves: 180 });
       if (g) return { box: true, grid: g, cands: cands, quad: quadFull, decoded: true };
     }
     return { box: true, grid: null, cands: best, quad: quadFull };
@@ -3917,19 +3917,14 @@ ${xref}
     scanner.tick = (scanner.tick || 0) + 1;
     
     let gridInView = false;
-    const groi = guideROI(v, gridGuide), gimg = groi && grabROI(v, groi, 800);
+    const groi = guideROI(v, gridGuide), gimg = groi && grabROI(v, groi, 900);
     if (gimg) {
-      
-      const due = !(scanner.gridMs >= 80) || (scanner.tick & 1) === 0;
-      let out = { box: false, grid: null };
-      if (due) {
-        const t0 = performance.now();
-        out = scanGridFrame(gimg);
-        scanner.gridMs = performance.now() - t0;
-        /* only a frame that really ran adds evidence */
-        if (!out.box) evReset();
-        else evAdd(out.cands, out.quad);
-      }
+      const t0 = performance.now();
+      const out = scanGridFrame(gimg);
+      scanner.gridMs = performance.now() - t0;
+      /* only a frame that really ran adds evidence */
+      if (!out.box) evReset();
+      else evAdd(out.cands, out.quad);
       gridInView = out.box || (scanner.gridAt && scanner.tick - scanner.gridAt < 4);
       if (out.box) scanner.gridAt = scanner.tick;
       /* Accept as soon as a single frame decodes to a valid unique puzzle. */
@@ -3940,21 +3935,15 @@ ${xref}
         if (scanner.gridHist.filter(k => k === key).length >= 1) { adoptScannedGrid(out.grid); return; }
       }
       /* Also accept accumulated evidence (more robust across noisy frames). */
-      if (due && out.box) {
-        const g = evDecode(2) || (EV.frames >= 3 ? evDecode(3) : null);
+      if (out.box) {
+        const g = evDecode(2) || (EV.frames >= 2 ? decodeGrid(evCands(), { nodes: 2500, solves: 800 }) : null);
         if (g) { adoptScannedGrid(g); return; }
-        /* Last resort: if we've accumulated enough frames but decode is picky,
-           accept a single-frame decoded grid only after it reappears. */
-        if (out.grid) {
-          const key = Array.from(out.grid).join('');
-          if (scanner.gridHist.filter(k => k === key).length >= 2) { adoptScannedGrid(out.grid); return; }
-        }
       }
       if (out.box) {
         scanner.gridStreak = (scanner.gridStreak || 0) + 1;
         scanMsg.textContent = out.grid
           ? `Puzzle: ${C.clues(out.grid)} clues \u2014 reading\u2026`
-          : scanner.gridStreak > 40
+          : scanner.gridStreak > 20
             ? 'Grid found, but digits are unclear \u2014 move closer, avoid glare, or try a photo.'
             : 'Puzzle grid found \u2014 reading the cells\u2026';
       } else scanner.gridStreak = 0;
