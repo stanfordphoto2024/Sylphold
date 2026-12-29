@@ -285,12 +285,7 @@
   .scanhead button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; }
   .scanview { position: relative; border-radius: 9px; overflow: hidden; background: #000; aspect-ratio: 1 / 1.18; }
   .scanview video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .scanguide {
-    position: absolute; left: 6%; right: 6%; top: 3.5%; aspect-ratio: 9 / 1.25;
-    border: 1.5px dashed rgba(255,255,255,.92); border-radius: 6px; pointer-events: none;
-    background-image:
-      repeating-linear-gradient(to right, rgba(255,255,255,.45) 0 1px, transparent 1px calc(100% / 9));
-  }
+  .scanguide { position: absolute; left: 6%; right: 6%; top: 3.5%; height: 10%; border: 1.5px dashed rgba(255,255,255,.9); border-radius: 8px; pointer-events: none; }
   .gridguide {
     position: absolute; left: 6%; right: 6%; top: 18%; aspect-ratio: 1; border: 1.5px solid rgba(255,255,255,.9);
     border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 2000px rgba(0,0,0,.26);
@@ -3016,7 +3011,7 @@ ${xref}
       ok: parts.every(p => p.score <= SCORE_OK && p.margin >= MARGIN_OK)
     };
   }
-  function scanReadFrame(img, minFrac) {
+  function scanReadFrameOnce(img, minFrac) {
     const W = img.width, H = img.height;
     const a = grayCut(img, Math.max(8, Math.min(W, H) * (minFrac || 0.2) * 2.5));
     const res = [];
@@ -3028,6 +3023,24 @@ ${xref}
     if (good) return { count: 9, read: good.read };
     const attempt = res.filter(r => r.read).sort((a, b) => a.read.score - b.read.score)[0];
     return { count: Math.max(res[0].count, res[1].count), read: null, attempt: attempt ? attempt.read : null };
+  }
+  function scanReadFrame(img, minFrac) {
+    // Try multiple scales: downscaling suppresses phone-screen moire/pixel grid.
+    const widths = [];
+    for (const w of [img.width, 420, 300, 220]) {
+      const ww = Math.min(img.width, w);
+      if (!widths.includes(ww)) widths.push(ww);
+    }
+    let best = null, bestCount = 0;
+    for (const w of widths) {
+      const src = w === img.width ? img : fitImage(img, w);
+      const out = scanReadFrameOnce(src, minFrac);
+      if (out.read && out.read.ok) return out;
+      if (out.count > bestCount) bestCount = out.count;
+      if (out.read && (!best || out.read.score < best.read.score)) best = out.read;
+      if (out.attempt && (!best || out.attempt.score < best.attempt.score)) best = out.attempt;
+    }
+    return { count: bestCount, read: null, attempt: best };
   }
 
   
@@ -3625,23 +3638,34 @@ ${xref}
     const rect = warpQuad(img, quadFull, GRID_N);
     if (!rect) return { box: true, grid: null };
     /* 3. read the cells and let the sudoku rules vote out the misreads */
-    const b = grayCut(rect, GRID_N / 9);
-    const full = { x0: 0, y0: 0, x1: GRID_N - 1, y1: GRID_N - 1 };
+    const readRect = (rimg, N) => {
+      const b = grayCut(rimg, N / 9);
+      const full = { x0: 0, y0: 0, x1: N - 1, y1: N - 1 };
+      let bestLocal = null, bestLocalScore = -Infinity;
+      for (const dark of [1, 0]) {
+        const mask = maskFrom(b.dev, b.W, b.H, b.cut, !!dark);
+        const xs = gridLines(mask, b.W, b.H, full, false), ys = gridLines(mask, b.W, b.H, full, true);
+        const cands = cellCandidates(mask, b.W, b.H, xs, ys);
+        /* Keep the polarity that actually saw the glyphs.  On a dark-background
+           puzzle the first (dark-ink) polarity sees nothing, so returning its empty
+           candidates would starve the cross-frame accumulator even when the second
+           (light-ink) polarity is reading the grid correctly. */
+        let inked = 0;
+        for (const c of cands) if (c.length) inked++;
+        const score = -Math.abs(inked - 30) - (inked < 17 || inked > 76 ? 1000 : 0);
+        if (!bestLocal || score > bestLocalScore) { bestLocal = cands; bestLocalScore = score; }
+        const g = decodeGrid(cands) || decodeGrid(cands, { nodes: 1200, solves: 180 });
+        if (g) return { grid: g, cands, decoded: true, score };
+      }
+      return { grid: null, cands: bestLocal, decoded: false, score: bestLocalScore };
+    };
+
     let best = null, bestScore = -Infinity;
-    for (const dark of [1, 0]) {
-      const mask = maskFrom(b.dev, b.W, b.H, b.cut, !!dark);
-      const xs = gridLines(mask, b.W, b.H, full, false), ys = gridLines(mask, b.W, b.H, full, true);
-      const cands = cellCandidates(mask, b.W, b.H, xs, ys);
-      /* Keep the polarity that actually saw the glyphs.  On a dark-background
-         puzzle the first (dark-ink) polarity sees nothing, so returning its empty
-         candidates would starve the cross-frame accumulator even when the second
-         (light-ink) polarity is reading the grid correctly. */
-      let inked = 0;
-      for (const c of cands) if (c.length) inked++;
-      const score = -Math.abs(inked - 30) - (inked < 17 || inked > 76 ? 1000 : 0);
-      if (!best || score > bestScore) { best = cands; bestScore = score; }
-      const g = decodeGrid(cands) || decodeGrid(cands, { nodes: 1200, solves: 180 });
-      if (g) return { box: true, grid: g, cands: cands, quad: quadFull, decoded: true };
+    for (const N of [GRID_N, 360]) {
+      const rimg = N === GRID_N ? rect : fitImage(rect, N);
+      const out = readRect(rimg, N);
+      if (out.decoded) return { box: true, grid: out.grid, cands: out.cands, quad: quadFull, decoded: true };
+      if (out.cands && (!best || out.score > bestScore)) { best = out.cands; bestScore = out.score; }
     }
     return { box: true, grid: null, cands: best, quad: quadFull };
   }
@@ -3657,7 +3681,8 @@ ${xref}
       const n = inked(o);
       return -Math.abs(n - 30) - (n < 17 || n > 76 ? 1000 : 0);
     };
-    for (const detN of [320, 440]) {
+    // Smaller detection scales help with phone-screen moire; larger helps when far away.
+    for (const detN of [320, 260, 440]) {
       const out = scanGridAt(img, detN);
       if (out.decoded) return out;
       if (out.cands && (!fallback || score(out) > score(fallback))) fallback = out;
