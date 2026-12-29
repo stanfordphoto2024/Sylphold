@@ -3643,16 +3643,19 @@ ${xref}
   /* The box search runs on a downscaled copy.  A grid that is far away, or seen
      through a glare, needs a larger copy before its border lines carry enough
      pixels to fit - so try the cheap scale and only pay for the expensive one
-     when it could not produce a puzzle.  The frame that inked the fewest cells
-     is the one nearest the truth, and that is the one the cross-frame
-     accumulator gets to keep. */
+     when it could not produce a puzzle.  Prefer the candidate set whose inked
+     cell count looks most like a real puzzle (fewest false speckles/noise). */
   function scanGridFrame(img) {
     let fallback = null;
-    const lean = o => { let n = 0; for (const c of (o.cands || [])) if (c.length) n++; return n; };
+    const inked = o => { let n = 0; for (const c of (o.cands || [])) if (c.length) n++; return n; };
+    const score = o => {
+      const n = inked(o);
+      return -Math.abs(n - 30) - (n < 17 || n > 76 ? 1000 : 0);
+    };
     for (const detN of [320, 440]) {
       const out = scanGridAt(img, detN);
       if (out.decoded) return out;
-      if (out.cands && (!fallback || lean(out) < lean(fallback))) fallback = out;
+      if (out.cands && (!fallback || score(out) > score(fallback))) fallback = out;
     }
     return fallback || { box: false, grid: null };
   }
