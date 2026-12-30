@@ -6517,6 +6517,136 @@ G.tex = (() => {
     return { shore, e, gulfSide, baySide, spit };
   };
 
+  // Regional variety hints within ~100km (procedural/stable): farmland parcels, Brownsville/port urban tint,
+  // major road/asphalt corridors, and coastal-shallow dampness cues.
+  const regionColour = (xm, zm, landT, r, g, b, shore) => {
+    if (landT === 0) return [r, g, b];
+    const dSite = Math.hypot(xm, zm);
+    if (dSite > 130000) return [r, g, b]; // regional hints only within ~100km
+    const shoreV = shore || 0;
+
+    // Farmland / irrigated field patchwork on inland delta plain (west/north of coastal wetlands).
+    const inland = G.util.sstep(3000, 16000, -xm + Math.max(0, Math.abs(zm) - 6000) * 0.30);
+    const farInland = G.util.sstep(10000, 42000, -xm * 0.85 + Math.abs(zm) * 0.30);
+    if (farInland > 0.01 && shoreV < 0.12) {
+      const ang = 0.22;
+      const fx = xm * Math.cos(ang) - zm * Math.sin(ang);
+      const fz = xm * Math.sin(ang) + zm * Math.cos(ang);
+      const cellA = 420, cellB = 900;
+      const ax = Math.floor(fx / cellA), az = Math.floor(fz / cellA);
+      const bx = Math.floor(fx / cellB), bz = Math.floor(fz / cellB);
+      const hA = Math.sin(ax * 127.1 + az * 311.7) * 43758.5453; const idA = hA - Math.floor(hA);
+      const hB = Math.sin(bx * 269.5 + bz * 183.3) * 43758.5453; const idB = hB - Math.floor(hB);
+      const fuA = Math.abs((fx / cellA) - Math.round(fx / cellA)) * cellA;
+      const fvA = Math.abs((fz / cellA) - Math.round(fz / cellA)) * cellA;
+      const edgeA = 1 - G.util.sstep(2.0, 10.0, Math.min(fuA, fvA));
+      const fuB = Math.abs((fx / cellB) - Math.round(fx / cellB)) * cellB;
+      const fvB = Math.abs((fz / cellB) - Math.round(fz / cellB)) * cellB;
+      const edgeB = 1 - G.util.sstep(3.0, 16.0, Math.min(fuB, fvB));
+
+      let fr = r, fg = g, fb = b;
+      if (idA < 0.28) { fr = 138; fg = 146; fb = 86; }          // green crop
+      else if (idA < 0.48) { fr = 170; fg = 156; fb = 108; }    // dry stubble
+      else if (idA < 0.66) { fr = 126; fg = 112; fb = 86; }     // ploughed soil
+      else if (idA < 0.82) { fr = 154; fg = 142; fb = 104; }    // fallow tan
+      else { fr = 118; fg = 134; fb = 92; }                     // irrigated green-brown
+      const blockMod = (idB - 0.5) * 10;
+      fr += blockMod; fg += blockMod * 0.8; fb += blockMod * 0.4;
+      const irr = G.noise.fbm(xm * 0.00018 + 20, zm * 0.00018 + 7, 3);
+      if (irr > 0.62) { fr -= 4; fg += 6; fb -= 2; }
+
+      const fieldAmt = farInland * (landT === 2 ? 0.15 : 0.55) * (1 - G.util.sstep(70000, 110000, dSite));
+      r = G.util.lerp(r, fr, fieldAmt);
+      g = G.util.lerp(g, fg, fieldAmt);
+      b = G.util.lerp(b, fb, fieldAmt);
+      const edgeAmt = (edgeA * 0.55 + edgeB * 0.35) * fieldAmt;
+      r = G.util.lerp(r, 112, edgeAmt); g = G.util.lerp(g, 106, edgeAmt); b = G.util.lerp(b, 88, edgeAmt);
+    }
+
+    // Urban/industrial hints (Brownsville, Port of Brownsville/ship channel, Port Isabel, small towns).
+    const urbanSpot = (cx, cz, rx, rz, strength, kind) => {
+      const dx = (xm - cx) / rx, dz = (zm - cz) / rz;
+      const inf = G.util.sstep(1.0, 0.15, Math.sqrt(dx * dx + dz * dz)) * strength;
+      if (inf <= 0.001) return;
+      const n = G.noise.fbm(xm * 0.0012 + 3, zm * 0.0012 + 9, 3);
+      const block = G.noise.fbm(xm * 0.004 + 30, zm * 0.004 + 11, 2);
+      let ur = r, ug = g, ub = b;
+      if (kind === 'port') {
+        ur = G.util.lerp(150, 118, block); ug = G.util.lerp(144, 116, block); ub = G.util.lerp(132, 112, block);
+        if (n > 0.62) { ur = 88; ug = 92; ub = 98; } // dark pavement/tank yard
+        if (n > 0.54 && n <= 0.62) { ur = 122; ug = 126; ub = 128; } // concrete apron
+      } else if (kind === 'urban') {
+        ur = G.util.lerp(152, 126, block); ug = G.util.lerp(146, 122, block); ub = G.util.lerp(132, 114, block);
+        if (n > 0.68) { ur = 102; ug = 104; ub = 108; } // asphalt
+        if (n < 0.28) { ur = 138; ug = 132; ub = 116; } // light concrete
+      } else {
+        ur = G.util.lerp(158, 136, block); ug = G.util.lerp(150, 132, block); ub = G.util.lerp(132, 118, block);
+      }
+      const amt = inf * (0.35 + n * 0.25) * (landT === 2 ? 0.2 : 1.0);
+      r = G.util.lerp(r, ur, amt); g = G.util.lerp(g, ug, amt); b = G.util.lerp(b, ub, amt);
+    };
+    urbanSpot(-34000, -18000, 14000, 10000, 0.55, 'urban');  // Brownsville
+    urbanSpot(-25000, -9000, 7000, 4500, 0.72, 'port');       // Port of Brownsville / ship channel basin
+    urbanSpot(-19000, -12000, 4200, 1800, 0.35, 'port');      // ship-channel industrial spur (east of basin)
+    urbanSpot(-9000, -30000, 4500, 3500, 0.45, 'town');       // Port Isabel
+    urbanSpot(-7000, -36000, 1600, 5200, 0.32, 'town');       // South Padre Island town strip (barrier island)
+    urbanSpot(-28000, -32000, 5000, 4000, 0.30, 'town');      // Laguna Vista / SPI approach
+    urbanSpot(-42000, -30000, 6000, 5000, 0.28, 'town');      // Los Fresnos / San Benito fringe
+
+    // South Padre Island barrier strip (north of Brazos Santiago): pale dune sand on Gulf face,
+    // with patchy back-barrier scrub. Tint only existing land pixels; stable procedural hint.
+    const spiStrip = G.util.sstep(-18000, -26000, zm) * G.util.sstep(-98000, -70000, zm)
+      * G.util.sstep(-12000, -7000, xm) * G.util.sstep(5000, -1000, xm);
+    if (spiStrip > 0.01 && landT !== 2 && shoreV < 0.85) {
+      const dune = G.noise.fbm(xm * 0.00035 + 14, zm * 0.0008 + 6, 3);
+      const gulfFace = G.util.sstep(-4500, 1000, xm);
+      const beachSand = (0.35 + 0.45 * gulfFace) * (0.75 + dune * 0.25);
+      r = G.util.lerp(r, 206, spiStrip * beachSand * 0.30);
+      g = G.util.lerp(g, 196, spiStrip * beachSand * 0.28);
+      b = G.util.lerp(b, 162, spiStrip * beachSand * 0.26);
+      const backScrub = (1 - gulfFace) * G.util.sstep(0.48, 0.72, dune);
+      r = G.util.lerp(r, 138, spiStrip * backScrub * 0.10);
+      g = G.util.lerp(g, 136, spiStrip * backScrub * 0.10);
+      b = G.util.lerp(b, 98, spiStrip * backScrub * 0.10);
+    }
+
+    // Major road/asphalt corridors (procedural hints complementing OSM roads in near texture).
+    const roadCorridor = (x0, z0, x1, z1, width, strength) => {
+      const vx = x1 - x0, vz = z1 - z0;
+      const len2 = vx * vx + vz * vz || 1;
+      const t = G.util.clamp(((xm - x0) * vx + (zm - z0) * vz) / len2, 0, 1);
+      const px = x0 + vx * t, pz = z0 + vz * t;
+      const d = Math.hypot(xm - px, zm - pz);
+      const band = 1 - G.util.sstep(width * 0.35, width, d);
+      if (band <= 0) return 0;
+      const br = G.noise.fbm(t * 18 + x0 * 0.0001, t * 3 + z0 * 0.0001, 2);
+      return band * strength * (0.72 + br * 0.35);
+    };
+    let roadAmt = 0;
+    roadAmt = Math.max(roadAmt, roadCorridor(2000, 200, -36000, -14000, 48, 0.55));   // Hwy 4 / Boca Chica Blvd
+    roadAmt = Math.max(roadAmt, roadCorridor(-28000, -15000, -9000, -30000, 52, 0.42)); // SH 48
+    roadAmt = Math.max(roadAmt, roadCorridor(-28000, -15000, -22000, -5000, 44, 0.38)); // Port spur / SH 550-ish
+    roadAmt = Math.max(roadAmt, roadCorridor(-42000, -30000, -15000, -42000, 56, 0.22)); // SH 100 inland corridor
+    roadAmt = Math.max(roadAmt, roadCorridor(-9000, -30000, -7000, -42000, 28, 0.20));  // SPI Blvd / Park Rd 100 hint (island/mainland access)
+    if (roadAmt > 0.001) {
+      const asphalt = shoreV < 0.2 ? roadAmt : roadAmt * 0.25;
+      r = G.util.lerp(r, 108, asphalt * 0.55);
+      g = G.util.lerp(g, 104, asphalt * 0.52);
+      b = G.util.lerp(b, 96, asphalt * 0.48);
+      const shoulder = roadAmt * 0.35;
+      r = G.util.lerp(r, 168, shoulder * 0.15); g = G.util.lerp(g, 160, shoulder * 0.15); b = G.util.lerp(b, 142, shoulder * 0.15);
+    }
+
+    // Coastal shallows dampness cue on low land near shoreline (subtle).
+    if (shoreV > 0.05 && shoreV < 0.45) {
+      const shallowN = G.noise.fbm(xm * 0.0008 + 4, zm * 0.0008 + 8, 3);
+      const shallow = shoreV * (0.18 + shallowN * 0.14) * (landT === 2 ? 1.0 : 0.45);
+      g = G.util.lerp(g, g + 6, shallow); b = G.util.lerp(b, b + 4, shallow);
+    }
+
+    return [r, g, b];
+  };
+
   const plainColour = (xm, zm, landT, nx, ny) => {
     const isLand = landT !== 0;
     if (!isLand) {
@@ -6753,6 +6883,8 @@ G.tex = (() => {
     const streakT = (streak - 0.5) * 5.5;
     r += streakT; g += streakT * 0.85; b += streakT * 0.35;
 
+    [r, g, b] = regionColour(xm, zm, landT, r, g, b, ci.shore);
+
     return [r, g, b];
   };
   T.starbaseGround = (() => {
@@ -6945,6 +7077,11 @@ G.tex = (() => {
     // Sample offsets for cheap shoreline proximity (in meters, scaled to texture resolution).
     const shoreStep = Math.max(stepM * 2, 250);
     const shoreProbes = [[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2],[4,0],[-4,0],[0,4],[0,-4],[6,0],[-6,0],[0,6],[0,-6]];
+    const segDist = (x0, z0, x1, z1, x, z) => {
+      const vx = x1 - x0, vz = z1 - z0, len2 = vx * vx + vz * vz || 1;
+      const t = G.util.clamp(((x - x0) * vx + (z - z0) * vz) / len2, 0, 1);
+      return Math.hypot(x - (x0 + vx * t), z - (z0 + vz * t));
+    };
     for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
       const i = (py * S + px) * 4;
       const xm = (px / S - 0.5) * RANGE, zm = (0.5 - py / S) * RANGE;
@@ -6964,6 +7101,40 @@ G.tex = (() => {
         wr = G.util.lerp(wr, wr + 14, lagoon * 0.40);
         wg = G.util.lerp(wg, wg - 4, lagoon * 0.30);
         wb = G.util.lerp(wb, wb - 18, lagoon * 0.42);
+
+        // Brownsville Ship Channel / Brazos Santiago Pass hint (dredged deeper water).
+        // Color cue only (water layer stays transparent); stable procedural hint.
+        if (xm > -32000 && xm < 18000 && zm > -26000 && zm < 2000) {
+          const chDist = Math.min(
+            segDist(-27000, -9000, -13000, -9500, xm, zm),   // inner channel toward turning basin
+            segDist(-13000, -9500, -5000, -14500, xm, zm),   // bend through South Bay
+            segDist(-5000, -14500, 2000, -16500, xm, zm),    // Brazos Santiago Pass / jetties
+            segDist(2000, -16500, 12000, -15000, xm, zm)     // outer approach (Gulf)
+          );
+          const channel = 1 - G.util.sstep(90, 420, chDist);
+          if (channel > 0.001) {
+            const edge = G.util.sstep(260, 420, chDist) * (1 - G.util.sstep(420, 560, chDist));
+            // deeper/darker center, faint silty spoil edge
+            wr = G.util.lerp(wr, wr * 0.72 - 4, channel * 0.55);
+            wg = G.util.lerp(wg, wg * 0.78 - 2, channel * 0.50);
+            wb = G.util.lerp(wb, wb * 0.82, channel * 0.42);
+            wr = G.util.lerp(wr, 92, edge * 0.10); wg = G.util.lerp(wg, 98, edge * 0.10); wb = G.util.lerp(wb, 90, edge * 0.08);
+          }
+        }
+
+        // Subtle tidal/bay channels in South Bay / lagoon side (narrow murky olive-teal).
+        if (lagoon > 0.35 && xm < -2000 && xm > -45000 && zm > -32000 && zm < 12000) {
+          const tidal = Math.min(
+            segDist(-18000, -7000, -9000, -13000, xm, zm),
+            segDist(-9000, -13000, -3500, -17000, xm, zm),
+            segDist(-12000, 2000, -7000, -6000, xm, zm)
+          );
+          const tCh = 1 - G.util.sstep(40, 180, tidal);
+          if (tCh > 0.001) {
+            wr = G.util.lerp(wr, 54, tCh * 0.20); wg = G.util.lerp(wg, 74, tCh * 0.18); wb = G.util.lerp(wb, 66, tCh * 0.18);
+          }
+        }
+
         d[i] = wr; d[i + 1] = wg; d[i + 2] = wb; d[i + 3] = 0; continue;
       }
 
@@ -7010,8 +7181,9 @@ G.tex = (() => {
           if (ox > 0) waterEast++; else if (ox < 0) waterWest++;
         }
       }
+      let shore = 0;
       if (shoreDist < 1e8) {
-        const shore = 1 - G.util.clamp((shoreDist - 1) / 5, 0, 1); // 0..1 near shore
+        shore = 1 - G.util.clamp((shoreDist - 1) / 5, 0, 1); // 0..1 near shore
         const gulfFacing = waterEast > waterWest ? 1 : 0.35;
         const lagoonFacing = 1 - gulfFacing;
 
@@ -7045,6 +7217,9 @@ G.tex = (() => {
         const t = Math.min(1, (scrubMix - 0.55) * 1.8) * inland * 0.35;
         r = G.util.lerp(r, 128, t); g = G.util.lerp(g, 124, t); b = G.util.lerp(b, 92, t);
       }
+
+      // Regional 100km hints (farmland, Brownsville/port, road corridors, coastal shallows).
+      [r, g, b] = regionColour(xm, zm, landT, r, g, b, shore);
 
       if (blend > 0) {
         const m = Math.max(Math.abs(xm), Math.abs(zm));
@@ -7659,17 +7834,20 @@ G.world = (() => {
           float t = pow(clamp(h, 0.0, 1.0), 0.38);
           vec3 col = mix(uHorizon, uZenith, t);
           col = mix(col, uGround, smoothstep(0.0, -0.10, h));
-          /* maritime aerosol veil: salt/humidity whitening near the sea-level horizon */
+          /* maritime aerosol veil: salt/humidity whitening near the sea-level horizon.
+             A wider soft veil gives the 100km pre-liftoff horizon depth (aerial perspective)
+             while the narrow core keeps the sea/land edge crisp. */
           float seaHaze = exp(-abs(h) * 7.0) * (1.0 - altK);
+          float farHaze = exp(-abs(h) * 2.2) * (1.0 - altK);
           vec3 hazeCol = mix(uHorizon, vec3(0.86, 0.92, 0.97), 0.22);
-          col = mix(col, hazeCol, seaHaze * 0.11);
+          col = mix(col, hazeCol, seaHaze * 0.12 + farHaze * 0.065);
           /* distant warm-water shimmer: slight warm lift in the low sunward horizon band */
           vec2 sunAzDir = vec2(uSunDir.x, uSunDir.z);
           vec2 dAz = vec2(d.x, d.z);
           float sunAzLen = length(sunAzDir);
           float dAzLen = length(dAz);
           float sunAz = (sunAzLen > 0.001 && dAzLen > 0.001) ? max(0.0, dot(dAz / dAzLen, sunAzDir / sunAzLen)) : 0.0;
-          col += uSunCol * (0.014 * seaHaze * pow(sunAz, 4.0)) * (1.0 - altK);
+          col += uSunCol * (0.018 * seaHaze * pow(sunAz, 4.0) + 0.010 * farHaze * pow(sunAz, 2.0)) * (1.0 - altK);
           /* Mie glow around the sun, pooled along the horizon at low sun */
           float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
           float low = 1.0 - clamp(uSunDir.y * 2.5, 0.0, 1.0);
@@ -7812,12 +7990,12 @@ G.world = (() => {
     const up = U.clamp(Math.sin(alt) * 2.4 + 0.08, 0, 1);
     const warm = U.sstep(14 * Math.PI / 180, 1 * Math.PI / 180, Math.max(alt, 0));
     // Warm Gulf-coast sun; humid air softens direct light slightly vs dry desert.
-    sun.color.setHSL(0.098 - 0.028 * warm, 0.14 + 0.58 * warm, 0.64);
-    sun.intensity = 3.25 * up;
+    sun.color.setHSL(0.098 - 0.028 * warm, 0.16 + 0.56 * warm, 0.645);
+    sun.intensity = 3.35 * up;
     // Humid coastal sky bounces more diffuse light (softer shadows, less desert contrast).
     // Floor keeps prelaunch pad readable at low sun; day remains contrasty but not washed out.
-    padLights.hemi.intensity = 0.32 + 0.54 * up;
-    padLights.hemi.color.setHSL(0.58, 0.14, 0.62);       // blue-sky fill from above
+    padLights.hemi.intensity = 0.30 + 0.56 * up;
+    padLights.hemi.color.setHSL(0.585, 0.15, 0.63);      // blue-sky fill from above
     padLights.hemi.groundColor.setHSL(0.10, 0.10, 0.28);  // warm sand/sea-haze bounce
     if (padLights.rim) padLights.rim.intensity = 0.08 + 0.82 * up;
     if (padLights.fill) padLights.fill.intensity = 0.06 + 0.38 * up;
@@ -7843,13 +8021,14 @@ G.world = (() => {
     // Tuned to avoid a washed-out white veil: keep horizon hue, modest sun warmth, no over-bright multiplier.
     // Blend toward ground tone so the 3D fogged terrain meets the sky dome's below-horizon color cleanly.
     const fogCol = pal.horizon.clone()
-      .lerp(pal.zenith, 0.06)
-      .lerp(pal.ground, 0.10)
-      .lerp(new THREE.Color(0xc9d9e4), 0.08)
-      .lerp(pal.sun, 0.015)
-      .multiplyScalar(1.03);
-    // Slightly thinner than before so pad/ground textures read clearly at prelaunch distances.
-    W._padFogBase = 1.45e-5 + 0.95e-5 * (1 - up);
+      .lerp(pal.zenith, 0.07)
+      .lerp(pal.ground, 0.08)
+      .lerp(new THREE.Color(0xc9d9e4), 0.06)
+      .lerp(pal.sun, 0.02)
+      .multiplyScalar(1.02);
+    // Density gives readable depth layering out to ~100km (pre-liftoff scenery):
+    // hazy but not an opaque wall, with stronger haze at low sun / twilight.
+    W._padFogBase = 1.0e-5 + 0.90e-5 * (1 - up);
     scenes.pad.fog = new THREE.FogExp2(fogCol, W._padFogBase);
     return { alt, az };
   };
@@ -8804,8 +8983,9 @@ G.world = (() => {
     syncLocalSkies();
     if (active === 'pad' && scenes.pad.fog && W._padFogBase) {
       // Humid marine boundary layer thins with altitude (coastal haze over Gulf/flat delta).
-      // Shallower scale height keeps the milky Gulf-coast horizon while clearing overhead quickly.
-      scenes.pad.fog.density = W._padFogBase * Math.exp(-Math.max(0, cam.position.y) / 5800);
+      // Scale height keeps milky Gulf-coast horizon depth at ground, then clears smoothly
+      // with altitude so 100km-scale scenery reads with realistic aerial perspective.
+      scenes.pad.fog.density = W._padFogBase * Math.exp(-Math.max(0, cam.position.y) / 7200);
     }
     const pE = G.planetPos(date, 'earth'), pM = G.planetPos(date, 'mars'), pMoon = G.moonPos(date);
     const sE = G.eclToScene(pE), sM = G.eclToScene(pM), sMoon = G.eclToScene(pMoon);
@@ -9074,44 +9254,61 @@ G.env = (() => {
     x.fillStyle = gr; x.fillRect(0, 0, 256, 128);
 
     // Soft horizon humidity bloom (Gulf moisture scatters light).
-    const hz = x.createLinearGradient(0, 44, 0, 78);
+    // Slightly wider/stronger for 100km-scale views: aerial perspective makes
+    // distant coastline and water dissolve into a milky coastal haze.
+    const hz = x.createLinearGradient(0, 40, 0, 82);
     hz.addColorStop(0, 'rgba(255,255,255,0)');
-    hz.addColorStop(0.45, 'rgba(236,244,248,0.22)');
-    hz.addColorStop(0.55, 'rgba(220,228,226,0.16)');
+    hz.addColorStop(0.38, 'rgba(238,245,248,0.18)');
+    hz.addColorStop(0.52, 'rgba(228,238,240,0.26)');
+    hz.addColorStop(0.64, 'rgba(210,224,222,0.14)');
     hz.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = hz; x.fillRect(0, 44, 256, 34);
+    x.fillStyle = hz; x.fillRect(0, 40, 256, 42);
+
+    // Distant land/lagoon hint near horizon (Boca Chica flats / South Bay far shore).
+    // Kept very soft so it reads only as distant geography in reflections, not a stripe.
+    const dl = x.createLinearGradient(0, 60, 0, 76);
+    dl.addColorStop(0, 'rgba(132,140,126,0)');
+    dl.addColorStop(0.45, 'rgba(126,136,120,0.10)');
+    dl.addColorStop(1, 'rgba(110,126,120,0)');
+    x.fillStyle = dl; x.fillRect(0, 60, 256, 16);
 
     // Gulf of Mexico / South Bay water band on lower hemisphere (eastward reflection cue).
-    const wg = x.createLinearGradient(0, 72, 0, 116);
-    wg.addColorStop(0, 'rgba(56,112,126,0)');
-    wg.addColorStop(0.28, 'rgba(62,132,142,0.30)');
-    wg.addColorStop(0.58, 'rgba(44,104,116,0.24)');
+    // Extends toward horizon so distant sea is visible in metal reflections at 100km scale.
+    const wg = x.createLinearGradient(0, 68, 0, 118);
+    wg.addColorStop(0, 'rgba(74,136,150,0)');
+    wg.addColorStop(0.18, 'rgba(72,142,152,0.16)');
+    wg.addColorStop(0.38, 'rgba(62,132,142,0.30)');
+    wg.addColorStop(0.62, 'rgba(44,104,116,0.24)');
     wg.addColorStop(1, 'rgba(28,68,78,0.04)');
-    x.fillStyle = wg; x.fillRect(0, 72, 256, 44);
+    x.fillStyle = wg; x.fillRect(0, 68, 256, 50);
 
     // Sun reflection column on water (gives stainless steel / wet ground a readable glint).
+    // Fade with sun elevation so pre-dawn/night lighting doesn't leave a daytime glint.
     const sunX = ((su % 256) + 256) % 256;
-    const waterY = 92;
-    const sunGlow = x.createRadialGradient(sunX, waterY, 0, sunX, waterY, 46);
-    sunGlow.addColorStop(0, 'rgba(255,244,214,0.22)');
-    sunGlow.addColorStop(0.18, 'rgba(255,232,186,0.14)');
-    sunGlow.addColorStop(0.45, 'rgba(170,210,214,0.07)');
+    const sunAbove = THREE.MathUtils.clamp((64 - sv) / 30, 0, 1);
+    const sunLow = 1 - THREE.MathUtils.clamp((64 - sv) / 18, 0, 1); // stronger stretch near horizon
+    const waterY = 90 + sunLow * 4;
+    const sunGlow = x.createRadialGradient(sunX, waterY, 0, sunX, waterY, 34 + sunLow * 18);
+    sunGlow.addColorStop(0, `rgba(255,244,214,${(0.10 + sunLow * 0.14) * sunAbove})`);
+    sunGlow.addColorStop(0.18, `rgba(255,232,186,${(0.06 + sunLow * 0.10) * sunAbove})`);
+    sunGlow.addColorStop(0.45, `rgba(170,210,214,${0.06 * sunAbove})`);
     sunGlow.addColorStop(1, 'rgba(120,170,180,0)');
     x.fillStyle = sunGlow;
     x.fillRect(0, 70, 256, 50);
 
     // Subtle water glint streaks (humid, lightly rippled coastal water).
+    // Longer, tighter streaks near the horizon mimic 100km-scale aerial perspective.
     x.save();
     x.strokeStyle = '#d6ebee';
     x.lineWidth = 1;
     for (let i = 0; i < 8; i++) {
-      const yy = 83 + i * 3.0;
-      const spread = 18 + i * 10;
+      const yy = 82 + i * 3.2;
+      const spread = 18 + i * 12 + sunLow * 10;
       const fade = 1 - i / 9;
-      x.globalAlpha = 0.035 + fade * 0.075;
+      x.globalAlpha = (0.03 + fade * 0.075) * (0.35 + 0.65 * sunAbove);
       x.beginPath();
       x.moveTo(sunX - spread - 28 + (i % 2) * 6, yy);
-      x.quadraticCurveTo(sunX, yy + (i % 2 ? 1.4 : -1.1), sunX + spread + 24 - (i % 2) * 5, yy + 0.5);
+      x.quadraticCurveTo(sunX, yy + (i % 2 ? 1.2 : -0.9), sunX + spread + 24 - (i % 2) * 5, yy + 0.4);
       x.stroke();
     }
     x.restore();
@@ -9147,7 +9344,7 @@ G.env = (() => {
 
     // Sun disc + humid halo. Keep reflections warm but restrained so metal/water
     // reads as coastal daylight, not a washed-out white hotspot.
-    const glow = (u.uGlow && u.uGlow.value ? u.uGlow.value : 0.3);
+    const glow = (u.uGlow && u.uGlow.value != null) ? u.uGlow.value : 0.3;
     const haze = x.createRadialGradient(su, sv, 0, su, sv, 44);
     haze.addColorStop(0, 'rgba(255,248,228,0.48)');
     haze.addColorStop(0.25, 'rgba(255,228,184,0.18)');
@@ -11912,22 +12109,25 @@ G.pad = (() => {
       if (onLand(xLand, z0) && !onLand(xWater, z0)) {
         const pierMat = paint(0x7a6a55, 0.95, 0.02);
         const pileMat = paint(0x6a5a48, 0.95, 0.02);
+        const deckY = Math.max(groundH(xLand, z0) + 0.9, 1.15);
         for (let i = 0; i < 8; i++) {
           const t = i / 7;
           const x = xLand + (xWater - xLand) * t;
           const z = z0 + (i % 2 ? 1.2 : -1.2);
-          addMesh(new THREE.CylinderGeometry(0.22, 0.26, 3.2, 7), pileMat, x, -0.2, z, 0, 0, 0, { name: 'PierPile' });
+          const gy = Math.min(groundH(x, z), 0.1);
+          const pileH = Math.max(2.4, deckY - gy + 1.0);
+          addMesh(new THREE.CylinderGeometry(0.22, 0.26, pileH, 7), pileMat, x, deckY - pileH / 2, z, 0, 0, 0, { name: 'PierPile' });
         }
         for (let i = 0; i < 7; i++) {
           const t = (i + 0.5) / 7;
           const x = xLand + (xWater - xLand) * t;
-          addMesh(new THREE.BoxGeometry(9.5, 0.22, 2.6), pierMat, x, 1.25, z0, 0, 0.08, 0, { name: 'PierDeck' });
+          addMesh(new THREE.BoxGeometry(9.5, 0.22, 2.6), pierMat, x, deckY, z0, 0, 0.08, 0, { name: 'PierDeck' });
         }
         // small post railing
         for (let i = 0; i < 6; i++) {
           const t = i / 5;
           const x = xLand + (xWater - xLand) * t;
-          for (const sz of [-1.2, 1.2]) addMesh(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6), pileMat, x, 1.85, z0 + sz, 0, 0, 0, { name: 'PierRailPost' });
+          for (const sz of [-1.2, 1.2]) addMesh(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6), pileMat, x, deckY + 0.6, z0 + sz, 0, 0, 0, { name: 'PierRailPost' });
         }
       }
     }
@@ -12613,8 +12813,784 @@ G.pad = (() => {
     const fx = rB[0] + rdx * 50, fz = rB[1] + rdz * 50;
     const fl = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 42, 10), pipeMat);
     fl.position.set(fx, gy(fx, fz) + 21, fz); fl.castShadow = true; grp.add(fl);
+
+    // ---------------------------------------------------------------------
+    // Regional pre-liftoff scenery (0..100 km) - procedural, instanced
+    // ---------------------------------------------------------------------
+    (() => { try {
+      const rnd = G.util.mulberry(90210);
+      const R = (a,b)=>a+rnd()*(b-a);
+      const RI = (a,b)=>Math.floor(R(a,b+1));
+      const pick = arr => arr[(rnd()*arr.length)|0];
+      const onLand = (x,z)=>G.tex.landF(x,z) > 0;
+      const onWater = (x,z)=>G.tex.landF(x,z) <= 0;
+      const farBaseY = (x,z)=>{ const d=Math.hypot(x,z); return d < 9000 ? groundH(x,z) : 0.9; };
+      const waterY = () => -0.02;
+      const _road = (typeof blvdLine !== 'undefined' && blvdLine && blvdLine.length) ? blvdLine : [];
+      const shoreX = (z)=>{ const zz = Math.max(-90000, Math.min(90000, z)); return 1600 + zz * 0.18 + Math.sin(zz * 0.00035) * 120; };
+      const blvdLenSafe = (typeof blvdTotal !== 'undefined' && blvdTotal) ? blvdTotal : 0;
+      const blvdAtSafe = (typeof blvdAt === 'function') ? blvdAt : (s,o={})=>{o.x=0;o.z=0;o.dx=1;o.dz=0;return o;};
+      // (mats/geos/helpers defined below by scenery block)
+      const roadGeos = []; const roadEdgeGeos = [];
+      const roadMat = new THREE.MeshStandardMaterial({ color:0x3d3d3b, roughness:0.96, metalness:0.02, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 });
+      const roadEdge = new THREE.MeshStandardMaterial({ color:0x8a8578, roughness:0.95, metalness:0.02, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 });
+      const clearPad = (x,z, r=0)=>{
+        const d=Math.hypot(x,z);
+        if (d < 520+r) return false;
+        if (Math.abs(x) < 120+r && Math.abs(z) < 110+r) return false;
+        if (Math.hypot(x-PAD2[0], z-PAD2[1]) < 420+r) return false;
+        if (G.realBuilt && G.realBuilt(x,z)) return false;
+        return true;
+      };
+      const clearRoad = (x,z, margin=22)=>{
+        const road = (typeof blvdLine !== 'undefined' && blvdLine && blvdLine.length) ? blvdLine : [];
+        for(let i=1;i<road.length;i++){
+          const x0=road[i-1][0],z0=road[i-1][1],x1=road[i][0],z1=road[i][1];
+          const dx=x1-x0,dz=z1-z0; const L2=dx*dx+dz*dz||1;
+          const t=G.util.clamp(((x-x0)*dx+(z-z0)*dz)/L2,0,1);
+          if (Math.hypot(x-(x0+dx*t), z-(z0+dz*t)) < margin) return false;
+        }
+        // avoid highway 4 approximation westward
+        if (Math.abs(z - ( -120 + x*0.03 )) < 28 && x < -200 && x > -60000) return false;
+        return true;
+      };
+      const flatEnough = (x, z, r = 18) => {
+        const y = farBaseY(x, z); let ok = true;
+        for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; const xx = x + Math.cos(a) * r, zz = z + Math.sin(a) * r; if (onLand(xx, zz) !== onLand(x, z)) return false; if (Math.abs(farBaseY(xx, zz) - y) > 3.5) ok = false; }
+        return ok;
+      };
+      const footprintOnLand = (x, z, w, d, ry = 0, pad = 2) => {
+        const hw = w / 2 + pad, hd = d / 2 + pad;
+        for (const [dx, dz] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd], [0, -hd], [0, hd], [-hw, 0], [hw, 0], [0, 0]]) {
+          const rx = dx * Math.cos(ry) - dz * Math.sin(ry);
+          const rz = dx * Math.sin(ry) + dz * Math.cos(ry);
+          if (!onLand(x + rx, z + rz)) return false;
+        }
+        return true;
+      };
+      const placeOnLand = (fn, tries=40, r=0, margin=22)=>{
+        for(let i=0;i<tries;i++){ const x=R(-98000,98000), z=R(-98000,98000); if(!onLand(x,z)) continue; if(!clearPad(x,z,r)) continue; if(!clearRoad(x,z,margin)) continue; if(fn(x,z)) return true; }
+        return false;
+      };
+      const placeOnWater = (fn, tries=40)=>{
+        for(let i=0;i<tries;i++){ const x=R(-20000,98000), z=R(-98000,98000); if(!onWater(x,z)) continue; if(fn(x,z)) return true; }
+        return false;
+      };
+
+      const boxGeo = new THREE.BoxGeometry(1,1,1);
+      const cylGeo6 = new THREE.CylinderGeometry(0.5,0.5,1,6);
+      const cylGeo8 = new THREE.CylinderGeometry(0.5,0.5,1,8);
+      const coneGeo6 = new THREE.ConeGeometry(0.5,1,6);
+      const sphGeo = new THREE.SphereGeometry(0.5,7,6);
+      const icoGeo = new THREE.IcosahedronGeometry(0.6,0);
+
+      const matConcrete = new THREE.MeshStandardMaterial({ color:0x9a9a96, roughness:0.92, metalness:0.05 });
+      const matConcreteDark = new THREE.MeshStandardMaterial({ color:0x6f7478, roughness:0.95, metalness:0.05 });
+      const matMetal = new THREE.MeshStandardMaterial({ color:0x8f969c, roughness:0.55, metalness:0.65 });
+      const matMetalDark = new THREE.MeshStandardMaterial({ color:0x596066, roughness:0.6, metalness:0.55 });
+      const matWhite = new THREE.MeshStandardMaterial({ color:0xe7e8e5, roughness:0.55, metalness:0.25 });
+      const matTank = new THREE.MeshStandardMaterial({ color:0xd7dcdf, roughness:0.4, metalness:0.75 });
+      const matRoof = new THREE.MeshStandardMaterial({ color:0x7a6b5a, roughness:0.95, metalness:0.02 });
+      const matBlueRoof = new THREE.MeshStandardMaterial({ color:0x5d7488, roughness:0.8, metalness:0.15 });
+      const matGreen = new THREE.MeshStandardMaterial({ color:0x6d7a55, roughness:1, metalness:0 });
+      const matSand = new THREE.MeshStandardMaterial({ color:0xb8aa8a, roughness:1, metalness:0 });
+      const matWaterDark = new THREE.MeshStandardMaterial({ color:0x31484f, roughness:0.35, metalness:0.1, transparent:true, opacity:0.75 });
+      const matAsphalt = new THREE.MeshStandardMaterial({ color:0x3d3d3b, roughness:0.96, metalness:0.02, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 });
+      const matLine = new THREE.MeshBasicMaterial({ color:0xd7d2b8, transparent:true, opacity:0.55 });
+      const matRed = new THREE.MeshStandardMaterial({ color:0xc2473a, roughness:0.7, metalness:0.1 });
+      const matOrange = new THREE.MeshStandardMaterial({ color:0xd07a3a, roughness:0.75, metalness:0.1 });
+      const matBlack = new THREE.MeshStandardMaterial({ color:0x2a2c2f, roughness:0.8, metalness:0.2 });
+      const matDark = new THREE.MeshStandardMaterial({ color:0x4f565c, roughness:0.8, metalness:0.2 });
+      const matWater = new THREE.MeshStandardMaterial({ color:0x4f7f8a, roughness:0.35, metalness:0.05, transparent:true, opacity:0.45 });
+      const matHull = new THREE.MeshStandardMaterial({ color:0x6f7b86, roughness:0.7, metalness:0.25 });
+      const carBodyMat = new THREE.MeshStandardMaterial({ color:0x7a7f86, roughness:0.55, metalness:0.35 });
+      const carCabMat = new THREE.MeshStandardMaterial({ color:0xcfd7de, roughness:0.35, metalness:0.2, transparent:true, opacity:0.7 });
+      const cylGeo12 = new THREE.CylinderGeometry(0.5,0.5,1,12);
+      const sphGeo6 = new THREE.SphereGeometry(0.5,6,5);
+
+      const addInst = (geo, mat, items, name, shadow=false) => {
+        if (!items.length) return null;
+        const im = new THREE.InstancedMesh(geo, mat, items.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+        for (let i=0;i<items.length;i++){
+          const it = items[i];
+          p.set(it.x, it.y, it.z);
+          q.setFromAxisAngle(_bup, it.ry||0);
+          if (it.rx||it.rz){ const q2=new THREE.Quaternion(); q2.setFromEuler(new THREE.Euler(it.rx||0, it.ry||0, it.rz||0)); q.copy(q2); }
+          sc.set(it.sx||1, it.sy||1, it.sz||1);
+          im.setMatrixAt(i, m4.compose(p,q,sc));
+          if (it.c) im.setColorAt(i, it.c);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.castShadow = shadow; im.receiveShadow = shadow;
+        im.name = name;
+        scene.add(im);
+        return im;
+      };
+
+      // Helper to create a merged simple box cluster as one mesh (for town silhouettes)
+      const townMeshes = [];
+      const addTownCluster = (cx, cz, opts = {}) => {
+        if (!onLand(cx, cz) || !clearPad(cx, cz, 120)) return false;
+        const n = opts.n || RI(10, 28);
+        const spread = opts.spread || 180;
+        const geos = [];
+        for (let i = 0; i < n; i++) {
+          const x = cx + R(-spread, spread);
+          const z = cz + R(-spread, spread);
+          if (!onLand(x, z) || !clearPad(x, z, 40) || !clearRoad(x, z, 12)) continue;
+          if (Math.hypot(x - cx, z - cz) > spread * 1.1) continue;
+          const w = R(10, opts.maxW || 42), d = R(10, opts.maxD || 36);
+          const h = R(opts.minH || 4, opts.maxH || 22) * (rnd() < 0.15 ? R(1.5, 2.4) : 1);
+          const ry = R(0, Math.PI);
+          if (!footprintOnLand(x, z, w, d, ry, 2)) continue;
+          const y = farBaseY(x, z);
+          const g = new THREE.BoxGeometry(w, h, d);
+          g.rotateY(ry);
+          g.translate(x, y + h / 2, z);
+          geos.push(g);
+          // occasional parking lot (only when fully on land)
+          if (rnd() < 0.18) {
+            const pw = R(18, 40), pd = R(14, 30);
+            const px = x + R(-1, 1) * (w * 0.6 + pw * 0.4);
+            const pz = z + R(-1, 1) * (d * 0.6 + pd * 0.4);
+            const pry = R(0, Math.PI);
+            if (onLand(px, pz) && footprintOnLand(px, pz, pw, pd, pry, 1) && clearRoad(px, pz, 8) && clearPad(px, pz, 30)) {
+              const pg = new THREE.PlaneGeometry(pw, pd);
+              pg.rotateX(-Math.PI / 2); pg.rotateY(pry);
+              pg.translate(px, farBaseY(px, pz) + 0.06, pz);
+              geos.push(pg);
+            }
+          }
+        }
+        if (!geos.length) return false;
+        const merged = mergeGeo(geos);
+        const m = new THREE.Mesh(merged, opts.mat || matConcrete);
+        m.castShadow = false; m.receiveShadow = true;
+        m.name = opts.name || 'TownCluster';
+        scene.add(m);
+        townMeshes.push(m);
+        // a few point-like lit windows at night? skip (no perf budget for many). 
+        // Add a water tower / landmark for some clusters
+        if (opts.landmark && rnd() < 0.85) {
+          const lx = cx + R(-spread*0.4, spread*0.4), lz = cz + R(-spread*0.4, spread*0.4);
+          if (onLand(lx,lz) && clearPad(lx,lz,50)) addWaterTower(lx,lz, opts.landmarkScale||1);
+        }
+        return true;
+      };
+
+      // ---------- Roads / highways (simple strips) ----------
+      // roadMat/roadEdge/roadGeos defined earlier
+      const addRoadStrip = (pts, width = 10, edge = false) => {
+        for (let i = 1; i < pts.length; i++) {
+          const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
+          const len = Math.hypot(x1 - x0, z1 - z0); if (len < 1) continue;
+          const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+          const px = -dz * width / 2, pz = dx * width / 2;
+          const n = Math.max(2, Math.ceil(len / 60));
+          const pa = [], ia = [];
+          for (let j = 0; j <= n; j++) {
+            const t = j / n, cxp = x0 + (x1 - x0) * t, czp = z0 + (z1 - z0) * t;
+            for (const sg of [-1, 1]) {
+              const vx = cxp + px * sg, vz = czp + pz * sg;
+              const on = onLand(vx, vz);
+              let y;
+              if (on) {
+                y = (Math.hypot(vx, vz) < 9000 ? groundH(vx, vz) : 0.85) + 0.16;
+              } else {
+                // Only keep short crossings as low bridge hints; avoid long floating roads over open water.
+                const nearLand = onLand(vx + 18, vz) || onLand(vx - 18, vz) || onLand(vx, vz + 18) || onLand(vx, vz - 18)
+                  || onLand(vx + 36, vz) || onLand(vx - 36, vz) || onLand(vx, vz + 36) || onLand(vx, vz - 36);
+                y = nearLand ? 1.6 : 0.15;
+              }
+              pa.push(vx, y, vz);
+            }
+            if (j < n) { const a = j * 2; ia.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+          }
+          const gg = new THREE.BufferGeometry();
+          gg.setAttribute('position', new THREE.Float32BufferAttribute(pa, 3));
+          gg.setIndex(ia); gg.computeVertexNormals();
+          (edge ? roadEdgeGeos : roadGeos).push(gg);
+        }
+      };
+      const mkRoad = (pts,width=10)=>{ addRoadStrip(pts,width,false); addRoadStrip(pts,width*0.06,true); };
+
+      // Highway 4 westward continuation / local roads (approximate)
+      mkRoad([[-900, -30], [-3000, -120], [-8000, -260], [-16000, -700], [-26000, -1400], [-40000, -2600], [-60000, -4200], [-90000, -6500]], 16);
+      mkRoad([[-6000, -220], [-9000, -2500], [-14000, -7000], [-20000, -14000], [-28000, -24000]], 10); // southward spur toward Port Isabel
+      mkRoad([[-16000, -700], [-18000, 3000], [-22000, 10000], [-26000, 20000], [-32000, 35000]], 10); // northward rural road
+      mkRoad([[-26000, -1400], [-35000, -1000], [-50000, 1500], [-70000, 5000], [-95000, 9000]], 14); // toward Brownsville-ish
+      mkRoad([[850, -2400], [920, -8000], [1050, -16000], [1250, -26000], [1500, -45000]], 8); // coastal/beach access road (kept inland of Gulf shoreline)
+      // small service grid near port brownsville direction
+      mkRoad([[-42000, -3000], [-42000, 5000], [-52000, 5000], [-52000, -3000], [-42000, -3000]], 8);
+
+      if (roadGeos.length) { const m=new THREE.Mesh(mergeGeo(roadGeos), roadMat); m.receiveShadow=true; m.name='RegionalRoads'; scene.add(m); }
+      if (roadEdgeGeos.length) { const m=new THREE.Mesh(mergeGeo(roadEdgeGeos), roadEdge); m.receiveShadow=true; m.name='RegionalRoadEdges'; scene.add(m); }
+
+      // ---------- Power lines (long corridor) ----------
+      {
+        const poleMat = new THREE.MeshStandardMaterial({ color:0x7a7e82, roughness:0.75, metalness:0.35 });
+        const wireMat = new THREE.MeshStandardMaterial({ color:0x2a2a2a, roughness:0.9, metalness:0.2 });
+        const poleItems = [];
+        const armItems = [];
+        const pts = [];
+        for (let i=0;i<=120;i++){
+          const t=i/120;
+          const x = -800 - t*85000;
+          const z = -520 - t*5200 + Math.sin(t*8)*220;
+          pts.push([x,z]);
+        }
+        for (let i=0;i<pts.length;i+=2){
+          const [x,z]=pts[i]; if(!onLand(x,z) || !clearPad(x,z,60)) continue;
+          const y=farBaseY(x,z);
+          poleItems.push({x,y:y+9,z,sy:18, ry:R(-0.1,0.1)});
+          armItems.push({x,y:y+17.5,z,sx:6.2,sy:0.25,sz:0.25, ry:Math.atan2((pts[Math.min(i+1,pts.length-1)][0]-x),(pts[Math.min(i+1,pts.length-1)][1]-z)||1)});
+        }
+        addInst(cylGeo8, poleMat, poleItems, 'PowerPoles', false);
+        addInst(boxGeo, poleMat, armItems, 'PowerArms', false);
+        // wires as thin tubes/boxes between every 4th pole
+        const wireGeos=[];
+        for (let i = 0; i < pts.length - 2; i += 2) {
+          const [x0, z0] = pts[i], [x1, z1] = pts[i + 2]; if (!onLand(x0, z0) || !onLand(x1, z1)) continue;
+          if (!clearPad(x0, z0, 60) || !clearPad(x1, z1, 60)) continue;
+          const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+          if (!onLand(mx, mz)) continue; // avoid wires sagging across channels/water
+          const y0 = farBaseY(x0, z0) + 17.5, y1 = farBaseY(x1, z1) + 17.5;
+          for (const off of [-2.2, 0, 2.2]) {
+            const a = new THREE.Vector3(x0, y0, z0 + off * 0.2), b = new THREE.Vector3(x1, y1, z1 + off * 0.2);
+            const mid = a.clone().add(b).multiplyScalar(0.5); mid.y -= 1.4;
+            const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+            wireGeos.push(new THREE.TubeGeometry(curve, 6, 0.06, 4, false));
+          }
+        }
+        if (wireGeos.length) { const wm=new THREE.Mesh(mergeGeo(wireGeos), wireMat); wm.name='PowerWires'; scene.add(wm); }
+      }
+
+      // ---------- Wind turbines (South Texas plains west/northwest) ----------
+      {
+        const towerMat = new THREE.MeshStandardMaterial({ color: 0xe7ecef, roughness: 0.45, metalness: 0.25 });
+        const nacelleMat = new THREE.MeshStandardMaterial({ color: 0xf0f2f2, roughness: 0.4, metalness: 0.2 });
+        const bladeMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f7, roughness: 0.45, metalness: 0.1 });
+        const towers = [], nacelles = [], hubs = [];
+        const bladeItems = [];
+        const count = 90;
+        for (let i = 0; i < count; i++) {
+          const x = R(-85000, -8000); const z = R(-35000, 45000);
+          if (!onLand(x, z) || !clearPad(x, z, 180) || !clearRoad(x, z, 80)) continue;
+          // avoid water/bay side
+          if (x > -3000) continue;
+          const y = farBaseY(x, z);
+          const s = R(0.8, 1.3);
+          const h = R(55, 85) * s;
+          const yaw = R(0, Math.PI * 2);
+          const hy = y + h + 1.2 * s;
+          towers.push({ x, y: y + h / 2, z, sx: 2.2 * s, sy: h, sz: 2.2 * s });
+          // Nacelle/hub face downwind-ish along yaw; rotor sits on hub front face.
+          nacelles.push({ x: x + Math.cos(yaw) * 1.7 * s, y: hy, z: z - Math.sin(yaw) * 1.7 * s, sx: 7.2 * s, sy: 2.6 * s, sz: 2.6 * s, ry: yaw });
+          hubs.push({ x: x + Math.cos(yaw) * 4.0 * s, y: hy, z: z - Math.sin(yaw) * 4.0 * s, sx: 1.7 * s, sy: 1.7 * s, sz: 1.7 * s });
+          const rot = R(0, Math.PI * 2);
+          for (let b = 0; b < 3; b++) {
+            const a = rot + b * Math.PI * 2 / 3;
+            const r = 13 * s;
+            // Rz first (spin in XY), then Ry (yaw rotor plane) due to Euler XYZ application order.
+            const up = Math.cos(a) * r;
+            const side = -Math.sin(a) * r;
+            bladeItems.push({
+              x: x + Math.cos(yaw) * 4.15 * s - Math.sin(yaw) * side,
+              y: hy + up,
+              z: z - Math.sin(yaw) * 4.15 * s - Math.cos(yaw) * side,
+              sx: 1.0 * s, sy: 26 * s, sz: 0.42 * s,
+              rx: 0, ry: yaw, rz: a,
+            });
+          }
+        }
+        addInst(cylGeo8, towerMat, towers, 'WindTurbineTowers', false);
+        addInst(boxGeo, nacelleMat, nacelles, 'WindTurbineNacelles', false);
+        addInst(sphGeo, matMetal, hubs, 'WindTurbineHubs', false);
+        addInst(boxGeo, bladeMat, bladeItems, 'WindTurbineBlades', false);
+      }
+
+      // ---------- Water towers ----------
+      const waterTowerItemsBase=[], waterTowerItemsTank=[], waterTowerItemsTop=[];
+      function addWaterTower(x,z, s=1){
+        if(!onLand(x,z) || !clearPad(x,z,30)) return false;
+        const y = farBaseY(x,z);
+        const h = R(22,36)*s;
+        waterTowerItemsBase.push({x,y:y+h*0.35,z, sx:1.4*s, sy:h*0.7, sz:1.4*s});
+        waterTowerItemsBase.push({x,y:y+h*0.35,z, sx:1.4*s, sy:h*0.7, sz:1.4*s, ry:Math.PI/4});
+        waterTowerItemsTank.push({x,y:y+h*0.82,z, sx:7*s, sy:5.2*s, sz:7*s});
+        waterTowerItemsTop.push({x,y:y+h*1.02,z, sx:5.2*s, sy:2.2*s, sz:5.2*s});
+        return true;
+      }
+      // scatter standalone water towers / rural landmarks
+      for(let i=0;i<120;i++){
+        const x=R(-90000,30000), z=R(-70000,70000);
+        if(!onLand(x,z) || !clearPad(x,z,50) || !clearRoad(x,z,50)) continue;
+        if(Math.hypot(x,z) < 2500) continue;
+        addWaterTower(x,z, R(0.7,1.2));
+      }
+      addInst(cylGeo6, matMetalDark, waterTowerItemsBase, 'WaterTowerLegs', false);
+      addInst(cylGeo8, matWhite, waterTowerItemsTank, 'WaterTowerTanks', false);
+      addInst(coneGeo6, matConcrete, waterTowerItemsTop, 'WaterTowerTops', false);
+
+      // ---------- Radio / comms towers ----------
+      {
+        const towers=[], masts=[], dishes=[];
+        for(let i=0;i<70;i++){
+          const x=R(-95000,40000), z=R(-70000,70000);
+          if(!onLand(x,z) || !clearPad(x,z,60) || !clearRoad(x,z,40)) continue;
+          if(Math.hypot(x,z) < 1800) continue;
+          const y=farBaseY(x,z);
+          const h=R(35,95);
+          towers.push({x,y:y+h/2,z,sx:1.6,sy:h,sz:1.6});
+          towers.push({x,y:y+h*0.75,z,sx:4.5,sy:0.5,sz:0.5, ry:R(0,Math.PI)});
+          towers.push({x,y:y+h*0.75,z,sx:0.5,sy:0.5,sz:4.5, ry:R(0,Math.PI)});
+          masts.push({x,y:y+h+2.5,z,sx:0.3,sy:5,sz:0.3});
+          if(rnd()<0.6) dishes.push({x:x+0.8,y:y+h*0.7,z:z,sx:2.8,sy:2.8,sz:0.8, ry:R(0,Math.PI*2), rx:0.2});
+        }
+        addInst(cylGeo6, matMetal, towers, 'RadioTowers', false);
+        addInst(cylGeo6, matMetalDark, masts, 'RadioMasts', false);
+        // dishes as squashed spheres
+        if(dishes.length){
+          const im=new THREE.InstancedMesh(sphGeo, matWhite, dishes.length);
+          const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),p=new THREE.Vector3();
+          dishes.forEach((it,i)=>{ p.set(it.x,it.y,it.z); q.setFromEuler(new THREE.Euler(it.rx||0,it.ry||0,0)); sc.set(it.sx,it.sy,it.sz); im.setMatrixAt(i,m4.compose(p,q,sc)); });
+          im.name='RadioDishes'; scene.add(im);
+        }
+      }
+
+      // ---------- Town / industrial clusters (silhouettes) ----------
+      // Port Isabel / Laguna Heights area (WSW across bay)
+      addTownCluster(-12000, -9000, {n:50, spread:520, minH:4, maxH:18, maxW:50, maxD:40, name:'Town_PortIsabel'});
+      addTownCluster(-15000, -12000, {n:28, spread:320, minH:3, maxH:12, name:'Town_LagunaHeights', mat:matConcreteDark});
+      // Brownsville outskirts / port direction
+      addTownCluster(-38000, -3500, {n:80, spread:900, minH:5, maxH:28, maxW:60, maxD:50, name:'Town_BrownsvilleA', landmark:true, landmarkScale:1.2});
+      addTownCluster(-52000,  2500, {n:70, spread:850, minH:5, maxH:26, maxW:55, maxD:45, name:'Town_BrownsvilleB'});
+      addTownCluster(-65000,  9000, {n:60, spread:900, minH:4, maxH:24, name:'Town_BrownsvilleC', landmark:true});
+      addTownCluster(-30000,  6000, {n:35, spread:500, minH:4, maxH:16, name:'Town_NW'});
+      // SPI / beach town north along coast (on land strip)
+      addTownCluster(  4500, -18000, {n:30, spread:360, minH:4, maxH:20, name:'Town_CoastNorth1', mat:matWhite});
+      addTownCluster(  7000, -32000, {n:45, spread:520, minH:5, maxH:32, name:'Town_CoastNorth2', mat:matWhite, landmark:true});
+      addTownCluster(  9000, -52000, {n:35, spread:500, minH:5, maxH:28, name:'Town_CoastNorth3'});
+      // Small rural clusters
+      for (let i=0;i<18;i++){
+        const x = R(-85000,-6000), z = R(-45000,45000);
+        if(!onLand(x,z)) continue;
+        addTownCluster(x,z,{n:RI(6,18), spread:R(120,280), minH:3, maxH:12, maxW:28, maxD:24, name:'RuralCluster', mat: rnd()<0.5?matConcreteDark:matConcrete, landmark:rnd()<0.3});
+      }
+
+      // ---------- Industrial / warehouse yards ----------
+      const addWarehouseYard = (cx, cz, opts = {}) => {
+        if (!onLand(cx, cz) || !clearPad(cx, cz, 120)) return false;
+        const geos = [];
+        const n = opts.n || RI(6, 14);
+        for (let i = 0; i < n; i++) {
+          const x = cx + R(-(opts.spread || 220), opts.spread || 220);
+          const z = cz + R(-(opts.spread || 220), opts.spread || 220);
+          if (!onLand(x, z) || !clearPad(x, z, 40) || !clearRoad(x, z, 15)) continue;
+          const w = R(20, 55), d = R(18, 45), h = R(8, 16);
+          const ry = R(0, Math.PI);
+          if (!footprintOnLand(x, z, w + 18, d + 14, ry, 2)) continue;
+          const y = farBaseY(x, z);
+          const g = new THREE.BoxGeometry(w, h, d); g.rotateY(ry); g.translate(x, y + h / 2, z); geos.push(g);
+          // loading/parking apron
+          const pg = new THREE.PlaneGeometry(w + 18, d + 14); pg.rotateX(-Math.PI / 2); pg.rotateY(ry); pg.translate(x, y + 0.05, z);
+          geos.push(pg);
+        }
+        if(!geos.length) return false;
+        const m=new THREE.Mesh(mergeGeo(geos), matMetalDark); m.receiveShadow=true; m.name=opts.name||'WarehouseYard'; scene.add(m);
+        // add some tank/silo details
+        const tanks=[];
+        for(let i=0;i<RI(2,6);i++){
+          const x=cx+R(-180,180), z=cz+R(-180,180);
+          if(!onLand(x,z)||!clearPad(x,z,40)) continue;
+          const y=farBaseY(x,z); const r=R(2.5,5), h=R(6,14);
+          tanks.push({x,y:y+h/2,z,sx:r*2,sy:h,sz:r*2});
+        }
+        addInst(cylGeo8, matTank, tanks, (opts.name||'Warehouse')+'_Tanks', false);
+        return true;
+      };
+      addWarehouseYard(-28000,-9000,{n:16,spread:320,name:'PortIndustrialA'});
+      addWarehouseYard(-45000,-2000,{n:20,spread:420,name:'PortIndustrialB'});
+      addWarehouseYard(-60000, 5000,{n:14,spread:350,name:'PortIndustrialC'});
+      addWarehouseYard(-18000,-15000,{n:8,spread:200,name:'IndustrialSmallA'});
+      addWarehouseYard(-10000,  8000,{n:8,spread:200,name:'IndustrialSmallB'});
+
+      // ---------- Oil/gas tanks & refineries silhouettes far west (Brownsville/port) ----------
+      {
+        const tanks=[], stacks=[];
+        for(let i=0;i<60;i++){
+          const x=R(-75000,-35000), z=R(-15000,15000);
+          if(!onLand(x,z)||!clearPad(x,z,120)||!clearRoad(x,z,40)) continue;
+          const y=farBaseY(x,z);
+          const r=R(5,14), h=R(8,20);
+          tanks.push({x,y:y+h/2,z,sx:r*2,sy:h,sz:r*2});
+          if(rnd()<0.2) stacks.push({x:x+R(-10,10),y:y+R(18,35)/2,z:z+R(-10,10),sx:R(1.2,2.4),sy:R(18,35),sz:R(1.2,2.4)});
+        }
+        addInst(cylGeo8, matWhite, tanks, 'RefineryTanks', false);
+        addInst(cylGeo6, matMetalDark, stacks, 'RefineryStacks', false);
+      }
+
+      // ---------- Farms / ranches ----------
+      {
+        const barns = [], silos = [], fences = [], plots = [];
+        for (let i = 0; i < 120; i++) {
+          const x = R(-90000, -5000), z = R(-70000, 70000);
+          if (!onLand(x, z) || !clearPad(x, z, 80) || !clearRoad(x, z, 60)) continue;
+          if (Math.hypot(x, z) < 4000) continue;
+          const y = farBaseY(x, z);
+          const barnW = R(10, 18), barnD = R(8, 14), barnH = R(4.5, 7);
+          const barnRy = R(0, Math.PI);
+          if (!footprintOnLand(x, z, barnW, barnD, barnRy, 3)) continue;
+          // barn
+          barns.push({ x, y: y + barnH * 0.5, z, sx: barnW, sy: barnH, sz: barnD, ry: barnRy });
+          if (rnd() < 0.7) barns.push({ x, y: y + barnH + R(1.1, 1.8), z, sx: R(6, 10), sy: R(2.2, 3.5), sz: barnD, ry: barnRy });
+          // silo
+          if (rnd() < 0.6) {
+            const sx = x + R(-10, 10), sz = z + R(-10, 10);
+            if (onLand(sx, sz) && clearRoad(sx, sz, 18) && clearPad(sx, sz, 60) && footprintOnLand(sx, sz, 4, 4, 0, 2)) {
+              silos.push({ x: sx, y: farBaseY(sx, sz) + 5, z: sz, sx: R(2.5, 4) * 2, sy: R(8, 12), sz: R(2.5, 4) * 2 });
+            }
+          }
+          // field plot / dirt patch
+          const pw = R(40, 120), pd = R(30, 90);
+          const px = x + R(-30, 30), pz = z + R(-30, 30);
+          const pry = R(0, Math.PI);
+          if (onLand(px, pz) && clearPad(px, pz, 60) && footprintOnLand(px, pz, pw, pd, pry, 2) && clearRoad(px, pz, 20)) {
+            plots.push({ x: px, y: farBaseY(px, pz) + 0.04, z: pz, sx: pw, sy: 0.1, sz: pd, ry: pry });
+          }
+          // fence segments (a few posts/rails) - only where each segment is on land
+          const fw = R(25, 55), fd = R(20, 45);
+          for (const [dx, dz, sx, sz] of [[0, -fd, fw * 2, 0.3], [0, fd, fw * 2, 0.3], [-fw, 0, 0.3, fd * 2], [fw, 0, 0.3, fd * 2]]) {
+            const fx = x + dx, fz = z + dz;
+            if (!onLand(fx, fz) || !clearRoad(fx, fz, 8) || !clearPad(fx, fz, 50)) continue;
+            // sample ends to avoid crossing water
+            const ex = sx > sz ? sx * 0.5 : 0, ez = sz > sx ? sz * 0.5 : 0;
+            if (!onLand(fx - ex, fz - ez) || !onLand(fx + ex, fz + ez)) continue;
+            fences.push({ x: fx, y: farBaseY(fx, fz) + 0.7, z: fz, sx, sy: 1.2, sz, ry: 0 });
+          }
+        }
+        addInst(boxGeo, matRoof, barns, 'FarmBarns', false);
+        addInst(cylGeo8, matWhite, silos, 'FarmSilos', false);
+        addInst(boxGeo, new THREE.MeshStandardMaterial({ color: 0x7c6a50, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), plots, 'FarmPlots', false);
+        addInst(boxGeo, new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 1, metalness: 0 }), fences, 'FarmFences', false);
+      }
+
+      // ---------- Parking lots (standalone near roads/towns) ----------
+      {
+        const lots = [], cars1 = [], cars2 = [];
+        for (let i = 0; i < 50; i++) {
+          const x = R(-70000, 10000), z = R(-50000, 50000);
+          if (!onLand(x, z) || !clearPad(x, z, 100) || !clearRoad(x, z, 20)) continue;
+          const w = R(20, 55), d = R(18, 45);
+          const ry = R(0, Math.PI);
+          if (!footprintOnLand(x, z, w, d, ry, 2) || !flatEnough(x, z, Math.min(18, Math.max(w, d) * 0.35))) continue;
+          const y = farBaseY(x, z);
+          lots.push({ x, y: y + 0.05, z, sx: w, sy: 0.12, sz: d, ry });
+          const nCars = RI(2, 10);
+          for (let k = 0; k < nCars; k++) {
+            const lx = R(-w * 0.32, w * 0.32);
+            const lz = R(-d * 0.32, d * 0.32);
+            const cx = x + lx * Math.cos(ry) - lz * Math.sin(ry);
+            const cz = z + lx * Math.sin(ry) + lz * Math.cos(ry);
+            if (!onLand(cx, cz) || !clearRoad(cx, cz, 6)) continue;
+            const cy = farBaseY(cx, cz);
+            const carRy = ry + (rnd() < 0.5 ? 0 : Math.PI) + R(-0.08, 0.08);
+            const col = new THREE.Color().setHSL(rnd(), R(0.15, 0.45), R(0.25, 0.7));
+            cars1.push({ x: cx, y: cy + 0.5, z: cz, sx: 3.8, sy: 0.9, sz: 1.7, ry: carRy, c: col });
+            cars2.push({ x: cx, y: cy + 1.1, z: cz, sx: 1.8, sy: 0.7, sz: 1.5, ry: carRy, c: new THREE.Color(0x9fb6c4) });
+          }
+        }
+        addInst(boxGeo, matAsphalt, lots, 'ParkingLots', false);
+        addInst(boxGeo, carBodyMat, cars1, 'DistantCarsBody', false);
+        addInst(boxGeo, carCabMat, cars2, 'DistantCarsCab', false);
+      }
+
+      // ---------- Offshore ships / boats (Gulf, east side) ----------
+      {
+        const hulls = [], cabins = [], masts = [], wakes = [];
+        const deepEnoughWater = (x, z, r = 30) => {
+          for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (!onWater(x + dx, z + dz)) return false;
+          return true;
+        };
+        const addShip = (x, z, s = 1, ry = 0, type = 'boat') => {
+          if (Math.hypot(x, z) < 3500) return false; // avoid overlapping pad-vicinity boats
+          if (!deepEnoughWater(x, z, type === 'barge' ? 42 : 24)) return false;
+          const y = waterY();
+          const len = type === 'barge' ? 28 * s : 10 * s;
+          const wid = type === 'barge' ? 8 * s : 3.2 * s;
+          hulls.push({ x, y: y + 0.6 * s, z, sx: len, sy: 1.4 * s, sz: wid, ry, c: type === 'barge' ? new THREE.Color(0x5a6a78) : (rnd() < 0.5 ? new THREE.Color(0x8a3a2f) : new THREE.Color(0x3f6a86)) });
+          cabins.push({ x: x - Math.cos(ry) * len * 0.15, y: y + 2.0 * s, z: z + Math.sin(ry) * len * 0.15, sx: len * 0.25, sy: 1.8 * s, sz: wid * 0.7, ry, c: new THREE.Color(0xe8e8e4) });
+          masts.push({ x: x - Math.cos(ry) * len * 0.15, y: y + 4.2 * s, z: z + Math.sin(ry) * len * 0.15, sx: 0.18 * s, sy: 3.5 * s, sz: 0.18 * s, ry });
+          // Keep wake just above water plane to avoid z-fighting while not reading as floating.
+          wakes.push({ x: x - Math.cos(ry) * len * 0.9, y: 0.015, z: z + Math.sin(ry) * len * 0.9, sx: len * 2.2, sy: 0.05, sz: wid * 1.8, ry });
+          return true;
+        };
+        // more near/offshore boats
+        const boatSeeds = [
+          [1800,-2600,1.0,0.4,'boat'], [3200,-4200,0.9,1.2,'boat'], [5200,-7000,1.1,0.8,'boat'],
+          [7500,-12000,1.3,2.4,'barge'], [11000,-18000,0.8,1.9,'boat'], [16000,-8000,1.0,0.6,'boat'],
+          [22000,-25000,1.5,1.1,'barge'], [30000,-15000,1.2,2.7,'boat'], [45000,-35000,1.8,0.9,'barge'],
+          [60000,-10000,1.1,1.6,'boat'], [80000,-50000,2.0,0.7,'barge'], [15000, 8000,0.9,2.2,'boat'],
+          [26000, 20000,1.3,1.4,'barge'], [50000, 30000,1.0,0.5,'boat'], [70000, 0,1.6,2.0,'barge'],
+          [35000,-45000,1.0,1.0,'boat'], [90000,-20000,1.2,2.5,'boat']
+        ];
+        for(const b of boatSeeds) addShip(b[0],b[1],b[2],b[3],b[4]);
+        // random small boats
+        for(let i=0;i<40;i++){
+          const x=R(1500,95000), z=R(-80000,80000);
+          if(!onWater(x,z)) continue;
+          addShip(x,z, R(0.5,1.2), R(0,Math.PI*2), rnd()<0.25?'barge':'boat');
+        }
+        addInst(boxGeo, matWhite, hulls, 'OffshoreHulls', false);
+        addInst(boxGeo, matWhite, cabins, 'OffshoreCabins', false);
+        addInst(cylGeo6, matMetal, masts, 'OffshoreMasts', false);
+        // wakes (flat)
+        if(wakes.length){
+          const im=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.10,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}), wakes.length);
+          const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),p=new THREE.Vector3();
+          wakes.forEach((it,i)=>{ p.set(it.x,it.y,it.z); q.setFromEuler(new THREE.Euler(-Math.PI/2,it.ry||0,0)); sc.set(it.sx,1,it.sz); im.setMatrixAt(i,m4.compose(p,q,sc)); });
+          im.name='OffshoreWakes'; im.renderOrder=1.5; scene.add(im);
+        }
+      }
+
+      // ---------- Oil platforms (far offshore in Gulf) ----------
+      {
+        const legs=[], decks=[], tops=[], cranes=[];
+        for(let i=0;i<8;i++){
+          const x=R(25000,95000), z=R(-70000,60000);
+          if(!onWater(x,z)) continue;
+          // ensure fairly deep offshore
+          let nearLand=false; for(const [dx,dz] of [[0,0],[400,0],[-400,0],[0,400],[0,-400]]) if(onLand(x+dx,z+dz)) {nearLand=true;break;}
+          if(nearLand) continue;
+          const y=waterY();
+          for(const dx of [-10,10]) for(const dz of [-10,10]) legs.push({x:x+dx,y:y+10,z:z+dz,sx:1.8,sy:22,sz:1.8});
+          decks.push({x,y:y+21,z,sx:34,sy:2.2,sz:28});
+          decks.push({x:x+4,y:y+26,z:z-2,sx:10,sy:8,sz:10});
+          tops.push({x:x-8,y:y+28,z:z+6,sx:1.2,sy:18,sz:1.2});
+          cranes.push({x:x+10,y:y+28,z:z+8,sx:1.0,sy:16,sz:1.0,rx:0.15,rz:0.15});
+          // flare stack
+          tops.push({x:x+12,y:y+34,z:z-8,sx:0.8,sy:24,sz:0.8});
+        }
+        addInst(cylGeo6, matMetalDark, legs, 'OilPlatformLegs', false);
+        addInst(boxGeo, matMetal, decks, 'OilPlatformDecks', false);
+        addInst(cylGeo6, matMetal, tops, 'OilPlatformTowers', false);
+        addInst(cylGeo6, matOrange, cranes, 'OilPlatformCranes', false);
+      }
+
+      // ---------- Coastal dunes / beach details (Gulf side, on land near shore) ----------
+      {
+        const dunes=[], posts=[], board=[];
+        // shoreX() is only reliable near the mapped coast segment; for long-range placement
+        // sample land points and keep ones that are close to Gulf water to the east.
+        for (let i = 0; i < 12000 && dunes.length < 420; i++) {
+          const z = R(-85000, 45000);
+          // Bias toward the known Gulf shoreline band near pad, but allow farther north/south.
+          const sx = shoreX(G.util.clamp(z, -2800, 2800));
+          const approx = sx + (z > 2800 ? (z - 2800) * 0.18 : (z < -2800 ? (z + 2800) * 0.18 : 0));
+          const x = approx - R(8, 260); // inland (west) of approximate shoreline
+          if (!onLand(x, z) || !clearPad(x, z, 90) || !clearRoad(x, z, 20)) continue;
+          // Prefer Gulf-side shore: water nearby to east, land around sample.
+          if (!onWater(x + 28, z) && !onWater(x + 55, z) && !onWater(x + 90, z)) continue;
+          if (onWater(x - 40, z)) continue; // avoid tiny sandbars / wrong side of channels
+          const y = farBaseY(x, z);
+          if (y < 0.2 || y > 7) continue;
+          dunes.push({ x, y: y + 0.22, z, sx: R(10, 28), sy: R(0.45, 1.5), sz: R(6, 16), ry: R(0, Math.PI), c: new THREE.Color().setHSL(0.1, 0.18, R(0.55, 0.72)) });
+        }
+        // Beach access posts / small boardwalk hints along Gulf beach (on land only).
+        for (let i = 0; i < 2600 && posts.length < 90; i++) {
+          const z = R(-38000, -1200);
+          const sx = shoreX(G.util.clamp(z, -2800, 2800));
+          const approx = sx + (z > 2800 ? (z - 2800) * 0.18 : (z < -2800 ? (z + 2800) * 0.18 : 0));
+          const x = approx - R(18, 140);
+          if (!onLand(x, z) || !clearPad(x, z, 120) || !clearRoad(x, z, 18)) continue;
+          if (!onWater(x + 40, z) && !onWater(x + 80, z)) continue;
+          if (onWater(x - 20, z)) continue;
+          const y = farBaseY(x, z);
+          posts.push({ x, y: y + 0.9, z, sx: 0.2, sy: 1.8, sz: 0.2 });
+          if (rnd() < 0.22) board.push({ x: x + R(-2, 2), y: y + 0.18, z: z + R(-2, 2), sx: R(4, 8), sy: 0.18, sz: R(2.5, 4), ry: R(0, Math.PI) });
+        }
+        const duneMat = new THREE.MeshStandardMaterial({ color: 0xcdbb96, roughness: 1, metalness: 0, flatShading: true });
+        addInst(icoGeo, duneMat, dunes, 'CoastalDunes', false);
+        addInst(cylGeo6, new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 1 }), posts, 'BeachPosts', false);
+        addInst(boxGeo, new THREE.MeshStandardMaterial({ color: 0x9a8a74, roughness: 1 }), board, 'BeachBoardwalkBits', false);
+      }
+
+      // ---------- Wetlands / lagoon-side details (west/bay side) ----------
+      {
+        const reeds = [], pools = [], mud = [];
+        for (let i = 0; i < 900; i++) {
+          const x = R(-22000, 1200);
+          const z = R(-65000, 65000);
+          // prefer areas near water/shoreline but on land
+          if (!onLand(x, z) || !clearPad(x, z, 180) || !clearRoad(x, z, 16)) continue;
+          // Bias toward lagoon/bay side and away from Gulf beach strip.
+          if (x > 700 && z > -5000 && z < 12000) continue;
+          const nearWater = (onWater(x + 30, z) || onWater(x - 30, z) || onWater(x, z + 30) || onWater(x, z - 30));
+          if (!nearWater && rnd() < 0.88) continue;
+          const y = farBaseY(x, z);
+          if (y < 0.15 || y > 4.5) continue;
+          if (rnd() < 0.25) {
+            if (!flatEnough(x, z, 10)) continue;
+            pools.push({ x, y: y + 0.03, z, sx: R(6, 18), sy: 0.08, sz: R(4, 14), ry: R(0, Math.PI) });
+          } else if (rnd() < 0.35) {
+            if (!flatEnough(x, z, 8)) continue;
+            mud.push({ x, y: y + 0.04, z, sx: R(5, 14), sy: 0.1, sz: R(4, 12), ry: R(0, Math.PI) });
+          } else {
+            reeds.push({ x, y: y + 0.8, z, sx: R(0.5, 1.0), sy: R(1.0, 2.2), sz: R(0.5, 1.0), ry: R(0, Math.PI) });
+          }
+        }
+        addInst(coneGeo6, new THREE.MeshStandardMaterial({ color: 0x7f8a5a, roughness: 1, flatShading: true }), reeds, 'WetlandReeds', false);
+        addInst(new THREE.CylinderGeometry(0.5, 0.5, 1, 10), new THREE.MeshStandardMaterial({ color: 0x3a5a5a, roughness: 0.4, metalness: 0.05, transparent: true, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), pools, 'WetlandPools', false);
+        addInst(boxGeo, new THREE.MeshStandardMaterial({ color: 0x6a6254, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), mud, 'WetlandMud', false);
+      }
+
+      // ---------- Small roadside utility boxes / mile markers / guard posts ----------
+      {
+        const boxes=[], signs=[];
+        for(let s2=120; s2<blvdLenSafe; s2+= 220){
+          const o = blvdAtSafe(s2);
+          const side = (Math.floor(s2/220)%2)?1:-1;
+          const x=o.x - o.dz*14*side, z=o.z + o.dx*14*side;
+          if(!onLand(x,z)) continue;
+          const y=farBaseY(x,z);
+          boxes.push({x,y:y+0.6,z,sx:1.2,sy:1.2,sz:1.0,ry:Math.atan2(o.dx,o.dz)});
+          if(rnd()<0.5) signs.push({x:o.x - o.dz*8*side, y:y+1.2, z:o.z + o.dx*8*side, sx:0.12,sy:2.4,sz:0.12});
+        }
+        addInst(boxGeo, matConcreteDark, boxes, 'RoadsideBoxes', false);
+        addInst(cylGeo6, matMetal, signs, 'RoadsidePosts', false);
+      }
+
+      // ---------- Distant construction/storage clutter near pad perimeter (outside pad clear zone) ----------
+      {
+        const crates=[], trailers=[], cones=[];
+        for(let i=0;i<120;i++){
+          const a=R(0,Math.PI*2), d=R(520,1400);
+          const x=Math.cos(a)*d, z=Math.sin(a)*d;
+          if(!onLand(x,z)||!clearPad(x,z,20)||!clearRoad(x,z,30)) continue;
+          const y=farBaseY(x,z);
+          if(rnd()<0.4) crates.push({x,y:y+0.8,z,sx:R(2,6),sy:R(1.2,2.4),sz:R(2,5),ry:R(0,Math.PI)});
+          if(rnd()<0.12) trailers.push({x,y:y+1.2,z,sx:R(6,10),sy:R(2.2,3.2),sz:R(2.4,3.2),ry:R(0,Math.PI)});
+          if(rnd()<0.3) cones.push({x,y:y+0.35,z,sx:0.5,sy:0.7,sz:0.5});
+        }
+        addInst(boxGeo, new THREE.MeshStandardMaterial({color:0x8c7a5e, roughness:0.9, metalness:0.05}), crates, 'PerimeterCrates', false);
+        addInst(boxGeo, new THREE.MeshStandardMaterial({color:0xd8d8d4, roughness:0.6, metalness:0.2}), trailers, 'PerimeterTrailers', false);
+        addInst(coneGeo6, matOrange, cones, 'PerimeterCones', false);
+      }
+
+      // ---------- Beach houses / small coastal settlements ----------
+      // Placed inland/west of the Gulf shoreline; addTownCluster skips any building that fails land/footprint checks.
+      addTownCluster(900, -9000, { n: 16, spread: 160, minH: 3, maxH: 8, maxW: 18, maxD: 16, name: 'BeachHouses_A', mat: matWhite, landmark: false });
+      addTownCluster(1100, -14000, { n: 20, spread: 200, minH: 3, maxH: 9, maxW: 20, maxD: 16, name: 'BeachHouses_B', mat: matConcrete, landmark: false });
+      addTownCluster(800, -5000, { n: 10, spread: 140, minH: 3, maxH: 8, maxW: 16, maxD: 14, name: 'BeachHouses_C', mat: matWhite, landmark: false });
+      addTownCluster(1400, -32000, { n: 18, spread: 240, minH: 3, maxH: 11, maxW: 20, maxD: 18, name: 'BeachHouses_North', mat: matWhite });
+
+      // ---------- Border checkpoint hint far west (Hwy 4) ----------
+      {
+        const cx = -52000, cz = -3720; // far west along highway 4 (offset from road)
+        if (onLand(cx, cz) && clearPad(cx, cz, 120)) {
+          const y = farBaseY(cx, cz);
+          const geos = [];
+          const pushBox = (x, yy, z, sx, sy, sz, ry = 0) => {
+            const g = new THREE.BoxGeometry(sx, sy, sz);
+            g.rotateY(ry); g.translate(x, yy, z); geos.push(g);
+          };
+          // small checkpoint booths / canopy
+          pushBox(cx, y + 1.6, cz, 10, 3.2, 6, 0.1);
+          pushBox(cx + 16, y + 1.2, cz + 2, 8, 2.4, 5, 0.1);
+          pushBox(cx - 18, y + 0.15, cz, 28, 0.3, 12, 0.1); // pull-off slab
+          // barrier arms/posts
+          for (const dx of [-6, -2, 2, 6]) pushBox(cx + dx, y + 0.8, cz + 10, 0.25, 1.6, 0.25, 0);
+          for (const dx of [-6, -2, 2, 6]) pushBox(cx + dx, y + 0.8, cz - 10, 0.25, 1.6, 0.25, 0);
+          // small sign gantry
+          pushBox(cx + 30, y + 2.8, cz, 0.5, 5.6, 0.5, 0);
+          pushBox(cx + 38, y + 2.8, cz, 0.5, 5.6, 0.5, 0);
+          pushBox(cx + 34, y + 5.4, cz, 9, 1.2, 0.6, 0);
+          const m = new THREE.Mesh(mergeGeo(geos), matConcrete);
+          m.castShadow = false; m.receiveShadow = true; m.name = 'BorderCheckpointHint';
+          scene.add(m);
+          // a few parked cars / cones
+          const carsA = [], carsB = [], conesA = [];
+          for (let i = 0; i < 5; i++) {
+            const px = cx - 18 + R(-8, 8), pz = cz + R(-4, 4);
+            if (!onLand(px, pz)) continue;
+            const py = farBaseY(px, pz);
+            const ry = 0.1 + R(-0.08, 0.08);
+            const col = new THREE.Color().setHSL(rnd(), 0.2, 0.45);
+            carsA.push({ x: px, y: py + 0.5, z: pz, sx: 3.8, sy: 0.9, sz: 1.7, ry, c: col });
+            carsB.push({ x: px, y: py + 1.1, z: pz, sx: 1.8, sy: 0.7, sz: 1.5, ry, c: new THREE.Color(0xaeb8bf) });
+          }
+          for (let i = 0; i < 8; i++) conesA.push({ x: cx + R(-10, 10), y: farBaseY(cx, cz) + 0.35, z: cz + (i % 2 ? 10 : -10) + R(-1, 1), sx: 0.5, sy: 0.7, sz: 0.5 });
+          addInst(boxGeo, carBodyMat, carsA, 'CheckpointCarsBody', false);
+          addInst(boxGeo, carCabMat, carsB, 'CheckpointCarsCab', false);
+          addInst(coneGeo6, matOrange, conesA, 'CheckpointCones', false);
+        }
+      }
+
+      // ---------- Small bay-side fishing pier (South Bay / lagoon side) ----------
+      {
+        const candidates = [[-4200, -4200], [-5200, -7600], [-2600, -9800], [-6800, -2200]];
+        let placed = false;
+        for (const [cx, cz] of candidates) {
+          for (let attempt = 0; attempt < 30 && !placed; attempt++) {
+            const z = cz + R(-900, 900);
+            const x = cx + R(-900, 900);
+            if (!onLand(x, z) || !clearPad(x, z, 220) || !clearRoad(x, z, 40)) continue;
+            const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+            let best = null;
+            for (const [dx, dz] of dirs) {
+              const wx = x + dx * 28, wz = z + dz * 28;
+              if (onWater(wx, wz) && onWater(x + dx * 55, z + dz * 55) && onLand(x - dx * 8, z - dz * 8)) { best = [dx, dz]; break; }
+            }
+            if (!best) continue;
+            const [dx, dz] = best;
+            const len = R(28, 44);
+            const pierMat = new THREE.MeshStandardMaterial({ color: 0x7a6a55, roughness: 0.95, metalness: 0.02 });
+            const pileMat = new THREE.MeshStandardMaterial({ color: 0x6a5a48, roughness: 0.95, metalness: 0.02 });
+            const yLand = farBaseY(x, z);
+            const deckY = Math.max(yLand, 0.8) + 0.9;
+            for (let i = 0; i < 6; i++) {
+              const t = i / 5;
+              const px = x + dx * (8 + t * len);
+              const pz = z + dz * (8 + t * len);
+              const py = Math.min(farBaseY(px, pz), 0.2);
+              const pileH = Math.max(2.0, deckY - py + 1.2);
+              const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, pileH, 7), pileMat);
+              pile.position.set(px, deckY - pileH / 2, pz);
+              pile.castShadow = true; pile.receiveShadow = true; pile.name = 'BayPierPile';
+              scene.add(pile);
+            }
+            for (let i = 0; i < 5; i++) {
+              const t = (i + 0.5) / 5;
+              const px = x + dx * (8 + t * len);
+              const pz = z + dz * (8 + t * len);
+              const deck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.2, 5.2), pierMat);
+              deck.position.set(px, deckY, pz);
+              deck.rotation.y = Math.atan2(dx, dz);
+              deck.castShadow = true; deck.receiveShadow = true; deck.name = 'BayPierDeck';
+              scene.add(deck);
+            }
+            const hut = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.0, 2.2), new THREE.MeshStandardMaterial({ color: 0x9b8a72, roughness: 0.95 }));
+            hut.position.set(x - dx * 2, farBaseY(x - dx * 2, z - dz * 2) + 1.0, z - dz * 2);
+            hut.rotation.y = Math.atan2(dx, dz);
+            hut.castShadow = true; hut.receiveShadow = true; hut.name = 'BayPierHut';
+            scene.add(hut);
+            placed = true;
+          }
+          if (placed) break;
+        }
+      }
+
+      console.info('[pad] Regional scenery added (0-100km): towns/roads/power/wind/water towers/radio/farms/ships/platforms/dunes/wetlands');
+    } catch(e) { console.warn('100km scenery skipped', e); } })();
+
     FK.finish();
+
+
   }
+
+
 
   P.build = build;
   P.delugeOn = false;
@@ -13796,24 +14772,21 @@ G.rocket = (() => {
     makeWrapper('moon', 'moon', unit);
     makeWrapper('mars', 'mars', unit);
 
-    // Compute dimensions from the built model (meters in local units before wrapper scale).
+    // Compute dimensions from the built model and normalize to real Starship size.
     try {
       const box = new THREE.Box3().setFromObject(wPad.model);
       const size = new THREE.Vector3(); box.getSize(size);
-      let rawH = size.y || 121.4;
-      let rawR = Math.max(size.x, size.z) / 2 || 4.5;
-      // Safety: if model is unexpectedly tiny/huge, normalize to expected Starship stack size.
-      const expectedH = R.fallback ? 121.4 : 121400; // meters or mm
-      if (rawH < expectedH * 0.05 || rawH > expectedH * 20) {
-        const fix = expectedH / Math.max(rawH, 1e-6);
-        for (const k in wrappers) { wrappers[k].model.scale.multiplyScalar(fix); wrappers[k]._normFix = fix; }
-        rawH *= fix; rawR *= fix;
-      }
+      // size is in world units (includes root scale). Convert to local model units.
+      const rootS = wPad.root.scale.y || 1;
+      const rawHLocal = (size.y / rootS) || 1;
+      const targetH = R.fallback ? 121.4 : 121400; // procedural=m, GLB=mm
+      const norm = targetH / rawHLocal;
+      for (const k in wrappers) { wrappers[k].model.scale.setScalar(norm); wrappers[k]._normFix = norm; }
       const toM = R.fallback ? 1 : 0.001;
-      R.totalH = rawH * toM;
+      R.totalH = targetH * toM;
       R.boosterH = R.totalH * (71 / 121.4);
       R.shipH = R.totalH - R.boosterH;
-      R.maxR = rawR * toM;
+      R.maxR = ((Math.max(size.x, size.z) / 2) / rootS) * norm * toM;
     } catch (e) {
       R.totalH = 121.4; R.boosterH = 71; R.shipH = 50.3; R.maxR = 4.5;
     }
@@ -13882,8 +14855,12 @@ G.rocket = (() => {
         w.shipObj.quaternion.copy(w.shipHome.quat);
         w.shipObj.scale.copy(w.shipHome.scale);
       }
-      w.shipObj = null;
       w.shipHome = null;
+      const ship = findShip(w.model);
+      w.shipObj = ship || null;
+      w.shipScale = ship ? ship.scale.clone() : null;
+      if (ship) ship.visible = true;
+      w.root.visible = false;
       w.root.quaternion.identity();
       w.root.position.set(0, 0, 0);
       w.root.scale.setScalar(w.scale);
@@ -14198,8 +15175,33 @@ G.fx = (() => {
           });
       }
     },
+    mote(x, y, z, o = {}) {
+      // Subtle slow-drifting mote for thin-atmosphere / pre-liftoff ambience. Cheap, caller-controlled.
+      if (!poolN || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+      spawn(poolN, x, y, z, o.vx || 0, o.vy || 0, o.vz || 0,
+        { size: o.size || 12, grow: o.grow || 3, life: o.life || 20, alpha: o.alpha ?? 0.055, grav: o.grav ?? 0, drag: o.drag ?? 0.08, col: o.col || [0.78, 0.84, 0.92] });
+    },
+    ambient(x, y, z, o = {}) {
+      // Sparse ambient atmospheric motes around a point (e.g. 100km pre-liftoff). No-op when count <= 0.
+      if (!poolN || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+      const n = Math.min(96, Math.max(0, o.count | 0));
+      const r = Number.isFinite(o.radius) ? Math.max(0, o.radius) : 120;
+      if (n <= 0 || r <= 0) return;
+      const col = o.col || [0.74, 0.82, 0.92];
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const u = Math.random() * 2 - 1;
+        const rr = r * Math.cbrt(Math.random());
+        const sr = Math.sqrt(Math.max(0, 1 - u * u));
+        spawn(poolN,
+          x + Math.cos(a) * sr * rr, y + u * rr * 0.45, z + Math.sin(a) * sr * rr,
+          (o.vx || 0) + jitter(0.35), (o.vy || 0) + jitter(0.12), (o.vz || 0) + jitter(0.35),
+          { size: (o.size || 14) * rand(0.7, 1.4), grow: o.grow || 2.5, life: (o.life || 24) * rand(0.7, 1.3), alpha: (o.alpha ?? 0.045) * rand(0.7, 1.2), grav: o.grav ?? 0, drag: o.drag ?? 0.06, col });
+      }
+    },
     update(dt) {
-      if (poolN) { stepPool(poolN, dt); stepPool(poolA, dt); }
+      if (poolN) stepPool(poolN, dt);
+      if (poolA) stepPool(poolA, dt);
       if (activeWrap) updatePlumes(activeWrap, dt);
     },
   };
@@ -14380,7 +15382,7 @@ G.cams = (() => {
   function baseFov(ph, pin) {
     if (mode === 'cockpit') return pin ? 58 : 82;
     if (pin) return 48;
-    if (mode === 'pad' && G.world.active === 'pad') return 32;
+    if (mode === 'pad' && G.world.active === 'pad') return (ph === 'prelaunch' || ph === 'countdown') ? 34 : 32;
     if (ph === 'hotstage') return 42;
     if (ph === 'parking' || ph === 'tliCoast' || ph === 'lunarOrbit' ||
       ph === 'heliCruise' || ph === 'marsApproach' || ph === 'burn') return 38;
@@ -14657,10 +15659,17 @@ G.cams = (() => {
             trackDir.normalize();
             const frac = U.clamp(0.16 / zoom, 0.05, 0.42);
             fovW = U.clamp(2 * Math.atan(L * 0.5 / (dTrack * frac)) * 180 / Math.PI, 7, 30);
-            // During early pad liftoff keep wider context (tower/flame/steam) and avoid telephoto snap.
-            if (scn === 'pad' && (ph === 'ascent' || ph === 'hotstage') && (M.altM || 0) < 4000) {
-              const liftoffWiden = 1 - U.sstep(400, 4000, M.altM || 0);
-              fovW = U.clamp(Math.max(fovW, U.lerp(24, 34, liftoffWiden)), 12, 40);
+            // During prelaunch and early pad liftoff keep wider context (tower/flame/steam/horizon) and avoid telephoto snap.
+            if (scn === 'pad' && (ph === 'prelaunch' || ph === 'countdown' || ph === 'ascent' || ph === 'hotstage')) {
+              const altM = M.altM || 0;
+              if (altM < 4000) {
+                const liftoffWiden = 1 - U.sstep(400, 4000, altM);
+                fovW = U.clamp(Math.max(fovW, U.lerp(24, 34, liftoffWiden)), 12, 40);
+              } else {
+                // High-altitude ascent: keep enough FOV to read 100km-scale scenery/horizon.
+                const highAltWiden = U.sstep(4000, 100000, altM);
+                fovW = U.clamp(Math.max(fovW, U.lerp(18, 26, highAltWiden)), 10, 40);
+              }
             }
             if (scn === 'space') {
               const pb = primaryBody(posV);
@@ -14978,7 +15987,8 @@ G.mission = (() => {
     preLaunchChatter();
     M._prelaunchLogged = true;
 
-    if (G.world && G.world.switchTo) G.world.switchTo('pad', 0.3, 60000, false);
+    // 150km far plane supports pre-liftoff long-range scenery passes (e.g. 100km).
+    if (G.world && G.world.switchTo) G.world.switchTo('pad', 0.3, 150000, false);
     if (G.rocket && G.rocket.setActive) G.rocket.setActive('pad');
     const padWrap = G.rocket && G.rocket.wrappers && G.rocket.wrappers.pad;
     if (padWrap && padWrap.shipObj) padWrap.shipObj.visible = true;
@@ -15090,7 +16100,8 @@ G.mission = (() => {
       M._viewBeforeCatch = G.cams.mode;
       M.userViewLocked = false;
       M.view.groundCam = null; M.view.pin = null; M.view.pinLook = null;
-      G.world.switchTo('pad', 0.3, 60000, false);
+      // Match prelaunch: keep far plane large enough for 100km scenery.
+      G.world.switchTo('pad', 0.3, 150000, false);
       G.rocket.setActive('pad');
       const w = G.rocket.wrappers.pad;
       if (w && w.shipObj) w.shipObj.visible = false;
@@ -16494,7 +17505,10 @@ G.hud = (() => {
   }
   function keepVisible(mm) {
     if (!mm.running || mm.paused || mm.finished) return true;
-    if (mm.met < 5 || mm.phase === 'countdown') return true;
+    // Pre-liftoff scenery pass: allow HUD auto-hide so the pad/world view is unobstructed.
+    // UI reappears on pointer/key interaction (showUI). Countdown/phase labels remain in DOM.
+    if (mm.phase === 'prelaunch' || mm.phase === 'countdown') return false;
+    if (mm.met < 5) return true;
     if (mm.blackout || mm.phase === 'moonDescent' || mm.phase === 'marsLanding') return true;
     const now = performance.now();
     if (now - lastLogAt < 6000) return true;
@@ -16506,12 +17520,13 @@ G.hud = (() => {
     clearTimeout(uiTimer);
     const m = M();
     if (!m.running || m.paused || m.finished) return;
+    const preliftoff = m.phase === 'prelaunch' || m.phase === 'countdown';
     const tick = () => {
       const mm = M();
       if (keepVisible(mm)) { uiTimer = setTimeout(tick, 1000); return; }
       setUIHidden(true);
     };
-    uiTimer = setTimeout(tick, HIDE_MS);
+    uiTimer = setTimeout(tick, preliftoff ? 2200 : HIDE_MS);
   }
   H.showUI = function () { setUIHidden(false); scheduleHide(); };
   function initAutoHide() {
@@ -16619,11 +17634,15 @@ G.hud = (() => {
     $('prog').firstElementChild.style.width = (f * 100).toFixed(1) + '%';
     $('prog').setAttribute('aria-valuenow', Math.round(f * 100));
     $('prog-label').textContent = 'PHASE ' + (pi + 1) + '/' + pN + ' · ' + label;
-    // De-emphasize timeline chrome pre-liftoff so it doesn't compete with the pad view/countdown.
+    // De-emphasize HUD chrome pre-liftoff so it doesn't compete with the 100km pad scenery/countdown.
     $('prog').style.opacity = preliftoff ? '0.55' : '';
     $('prog-label').style.opacity = preliftoff ? '0.72' : '';
+    const tlp = $('p-tl');
+    if (tlp) tlp.style.opacity = preliftoff ? '0.84' : '';
     const bl = $('p-bl');
     if (bl) bl.style.opacity = preliftoff ? '0.84' : '';
+    const pr = $('p-right');
+    if (pr) pr.style.opacity = preliftoff ? '0.84' : '';
     // Keep view state consistent: "pad" is only meaningful on pad scene or during booster catch.
     if (G.cams && G.cams.mode === 'pad' && !padViewAvailable()) G.cams.setMode('chase');
     const viewMode = effectiveViewMode();
@@ -16852,32 +17871,38 @@ G.main = (() => {
   MAIN.frame = function (dt) {
     const m = M();
     if (!MAIN.paused) {
-      m.update(dt);
-      G.world.update(m.met);
-      // Drive mechanism targets before pad.update() so this frame lerps toward current targets (no 1-frame lag/pop).
-      // Strongback/QD retracts smoothly during T-10..T-2 (before liftoff release/ignition commit).
-      const tipP = (m.phase === 'prelaunch' ? 0 : G.util.clamp((m.met + 10) / 8, 0, 1));
-      G.pad.tipStrongback(tipP);
-      // Hold-down clamps release at liftoff (T0) and stay released.
-      if (m.met >= 0 && G.pad && G.pad.releaseClamps) G.pad.releaseClamps();
-      const catchP = G.util.sstep(G.cfg.TLCATCH - 5, G.cfg.TLCATCH + 0.5, m.met);
-      G.pad.catchAnim(catchP);
-      G.pad.update(dt, m.met, G.world.sunDir.y < -0.05);
-      G.fx.update(dt);
-      G.hud.update();
-      trailTimer += dt;
-      if (trailTimer > 1.1 && ['parking', 'burn', 'tliCoast', 'heliCruise', 'lunarOrbit', 'marsApproach'].includes(m.phase)) {
-        trailTimer = 0; G.mission.updateTrail();
-      }
+      try {
+        m.update(dt);
+        G.world.update(m.met);
+        // Drive mechanism targets before pad.update() so this frame lerps toward current targets (no 1-frame lag/pop).
+        // Strongback/QD retracts smoothly during T-10..T-2 (before liftoff release/ignition commit).
+        const tipP = (m.phase === 'prelaunch' ? 0 : G.util.clamp((m.met + 10) / 8, 0, 1));
+        G.pad.tipStrongback(tipP);
+        // Hold-down clamps release at liftoff (T0) and stay released.
+        if (m.met >= 0 && G.pad && G.pad.releaseClamps) G.pad.releaseClamps();
+        const catchP = G.util.sstep(G.cfg.TLCATCH - 5, G.cfg.TLCATCH + 0.5, m.met);
+        G.pad.catchAnim(catchP);
+        G.pad.update(dt, m.met, G.world.sunDir.y < -0.05);
+        G.fx.update(dt);
+        G.hud.update();
+        trailTimer += dt;
+        if (trailTimer > 1.1 && ['parking', 'burn', 'tliCoast', 'heliCruise', 'lunarOrbit', 'marsApproach'].includes(m.phase)) {
+          trailTimer = 0; G.mission.updateTrail();
+        }
+      } catch (e) { console.error('sim glitch', e); }
     }
     if (MAIN.noRender) return;
     try { G.world.composer.render(); }
-    catch (e) { console.warn('render glitch', e); G.world.renderer.render(G.world.scenes[G.world.active], G.world.cam); }
+    catch (e) {
+      console.warn('render glitch', e);
+      try { G.world.renderer.render(G.world.scenes[G.world.active], G.world.cam); } catch (e2) { console.error('render fallback failed', e2); }
+    }
   };
 
   MAIN.loop = function (now) {
     requestAnimationFrame(MAIN.loop);
     let dt = (now - prev) / 1000; prev = now;
+    if (!Number.isFinite(dt) || dt < 0) dt = 0;
     if (dt > 0.08) dt = 0.08;
     if (!MAIN.ready) return;
     MAIN.frame(dt);
@@ -16962,7 +17987,7 @@ G.main = (() => {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
+    if (!document.hidden) { prev = performance.now(); return; }
     try { G.audio.engine(0, 0); G.audio.wind(0); } catch (e) { }
     try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
   });
