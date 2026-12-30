@@ -2674,20 +2674,24 @@ ${xref}
     return { d, score: 1 - p[d], margin: p[d] - p[second], second };
   }
 
-  function otsu(gray) {
-    const hist = new Uint32Array(256);
-    for (let i = 0; i < gray.length; i++) hist[Math.max(0, Math.min(255, gray[i] | 0))]++;
-    const total = gray.length;
-    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+  function otsuHist(h) {
+    let total = 0, sum = 0;
+    for (let t = 0; t < 256; t++) { total += h[t]; sum += t * h[t]; }
+    if (!total) return 128;
     let sumB = 0, wB = 0, best = -1, thr = 128;
     for (let t = 0; t < 256; t++) {
-      wB += hist[t]; if (!wB) continue;
+      wB += h[t]; if (!wB) continue;
       const wF = total - wB; if (!wF) break;
-      sumB += t * hist[t];
+      sumB += t * h[t];
       const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
       if (v > best) { best = v; thr = t; }
     }
     return thr;
+  }
+  function otsu(gray) {
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < gray.length; i++) hist[Math.max(0, Math.min(255, gray[i] | 0))]++;
+    return otsuHist(hist);
   }
   function components(mask, w, h) {
     const seen = new Uint8Array(w * h), out = [], stack = [];
@@ -2933,7 +2937,7 @@ ${xref}
     const a = grayCut(img, Math.max(8, Math.min(W, H) * (minFrac || 0.2) * 2.5));
     const res = [];
     for (const dark of [1, 0]) {
-      const det = scanDigits(maskFrom(a.dev, W, H, a.cut, !!dark), W, H, minFrac);
+      const det = scanDigits(maskFrom(a.dev, W, H, dark ? a.cutD : a.cutB, !!dark), W, H, minFrac);
       res.push({ count: det.count, read: det.items ? scanRead(det.items, W, det.parts) : null });
     }
     const good = res.filter(r => r.read && r.read.ok).sort((a, b) => a.read.score - b.read.score)[0];
@@ -3074,10 +3078,11 @@ ${xref}
     return h;
   }
   let warpCanvas = null, warpCtx = null;
-  function warpQuad(img, quad, N) {
+  function warpQuad(img, quad, N, ss) {
     const h = homographyFromQuad(quad);
     if (!h) return null;
     const W = img.width, H = img.height, sd = img.data;
+    const K = ss > 1 ? ss : 1, inv = 1 / (K * K);
     if (!warpCanvas || warpCanvas.width !== N) {
       warpCanvas = document.createElement('canvas');
       warpCanvas.width = warpCanvas.height = N;
@@ -3085,23 +3090,41 @@ ${xref}
     }
     const out = warpCtx.createImageData(N, N), od = out.data;
     for (let y = 0; y < N; y++) {
-      const v = (y + 0.5) / N;
       for (let x = 0; x < N; x++) {
-        const u = (x + 0.5) / N;
-        const den = h[6] * u + h[7] * v + 1;
-        const sx = (h[0] * u + h[1] * v + h[2]) / den;
-        const sy = (h[3] * u + h[4] * v + h[5]) / den;
         const o0 = (y * N + x) * 4;
-        if (sx < 0 || sy < 0 || sx > W - 1.001 || sy > H - 1.001) { od[o0] = od[o0 + 1] = od[o0 + 2] = 255; od[o0 + 3] = 255; continue; }
-        const x0 = sx | 0, y0 = sy | 0, ax = sx - x0, ay = sy - y0;
-        const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
-        const ia = (y0 * W + x0) * 4, ib = (y0 * W + x1) * 4, ic = (y1 * W + x0) * 4, id = (y1 * W + x1) * 4;
-        for (let ch = 0; ch < 3; ch++) {
-          const a = sd[ia + ch] * (1 - ax) + sd[ib + ch] * ax;
-          const b = sd[ic + ch] * (1 - ax) + sd[id + ch] * ax;
-          od[o0 + ch] = a * (1 - ay) + b * ay;
+        if (K === 1) {
+          const u = (x + 0.5) / N, v = (y + 0.5) / N;
+          const den = h[6] * u + h[7] * v + 1;
+          const sx = (h[0] * u + h[1] * v + h[2]) / den;
+          const sy = (h[3] * u + h[4] * v + h[5]) / den;
+          if (sx < 0 || sy < 0 || sx > W - 1.001 || sy > H - 1.001) { od[o0] = od[o0 + 1] = od[o0 + 2] = 255; od[o0 + 3] = 255; continue; }
+          const x0 = sx | 0, y0 = sy | 0, ax = sx - x0, ay = sy - y0;
+          const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
+          const ia = (y0 * W + x0) * 4, ib = (y0 * W + x1) * 4, ic = (y1 * W + x0) * 4, id = (y1 * W + x1) * 4;
+          for (let ch = 0; ch < 3; ch++) {
+            const a = sd[ia + ch] * (1 - ax) + sd[ib + ch] * ax;
+            const b = sd[ic + ch] * (1 - ax) + sd[id + ch] * ax;
+            od[o0 + ch] = a * (1 - ay) + b * ay;
+          }
+          od[o0 + 3] = 255;
+          continue;
         }
-        od[o0 + 3] = 255;
+        let r = 0, g = 0, b = 0;
+        for (let sy2 = 0; sy2 < K; sy2++) for (let sx2 = 0; sx2 < K; sx2++) {
+          const u = (x + (sx2 + 0.5) / K) / N, v = (y + (sy2 + 0.5) / K) / N;
+          const den = h[6] * u + h[7] * v + 1;
+          const sx = (h[0] * u + h[1] * v + h[2]) / den;
+          const sy = (h[3] * u + h[4] * v + h[5]) / den;
+          if (sx < 0 || sy < 0 || sx > W - 1.001 || sy > H - 1.001) { r += 255; g += 255; b += 255; continue; }
+          const x0 = sx | 0, y0 = sy | 0, ax = sx - x0, ay = sy - y0;
+          const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
+          const ia = (y0 * W + x0) * 4, ib = (y0 * W + x1) * 4, ic = (y1 * W + x0) * 4, id = (y1 * W + x1) * 4;
+          const wa = (1 - ax) * (1 - ay), wb = ax * (1 - ay), wc = (1 - ax) * ay, wd = ax * ay;
+          r += sd[ia] * wa + sd[ib] * wb + sd[ic] * wc + sd[id] * wd;
+          g += sd[ia + 1] * wa + sd[ib + 1] * wb + sd[ic + 1] * wc + sd[id + 1] * wd;
+          b += sd[ia + 2] * wa + sd[ib + 2] * wb + sd[ic + 2] * wc + sd[id + 2] * wd;
+        }
+        od[o0] = r * inv; od[o0 + 1] = g * inv; od[o0 + 2] = b * inv; od[o0 + 3] = 255;
       }
     }
     warpCtx.putImageData(out, 0, 0);
@@ -3396,29 +3419,55 @@ ${xref}
         const a = bgGridBuf[(y0 * gw + x0) * BG_BINS] * (1 - ax) + bgGridBuf[(y0 * gw + x1) * BG_BINS] * ax;
         const b = bgGridBuf[(y1 * gw + x0) * BG_BINS] * (1 - ax) + bgGridBuf[(y1 * gw + x1) * BG_BINS] * ax;
         const bgv = a * (1 - ay) + b * ay;
-        dev[y * W + x] = bgv - gray[y * W + x];
+        dev[y * W + x] = (bgv - gray[y * W + x]) * 255 / Math.max(24, bgv);
       }
     }
     return dev;
   }
-  function grayCut(img, cell) {
-    const W = img.width, H = img.height, d = img.data;
-    const gray = new Float32Array(W * H);
-    for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-    const dev = illumDev(gray, W, H, cell || Math.max(8, Math.min(W, H) / 9));
-    const hist = new Uint32Array(256);
-    for (let i = 0; i < dev.length; i++) hist[Math.max(0, Math.min(255, Math.round(Math.abs(dev[i]))))]++;
-    let total = 0; for (let i = 0; i < 256; i++) total += hist[i];
-    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
-    let sumB = 0, wB = 0, best = -1, thr = 128;
-    for (let t = 0; t < 256; t++) {
-      wB += hist[t]; if (!wB) continue;
-      const wF = total - wB; if (!wF) break;
-      sumB += t * hist[t];
-      const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
-      if (v > best) { best = v; thr = t; }
+  function blurGray(gray, W, H, rad) {
+    if (rad <= 0) return gray;
+    const sig = rad * 0.55, k = [];
+    let ks = 0;
+    for (let i = -rad; i <= rad; i++) { const v = Math.exp(-i * i / (2 * sig * sig)); k.push(v); ks += v; }
+    for (let i = 0; i < k.length; i++) k[i] /= ks;
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      for (let x = 0; x < W; x++) {
+        let s = 0;
+        for (let i = -rad; i <= rad; i++) {
+          const xx = x + i < 0 ? 0 : x + i >= W ? W - 1 : x + i;
+          s += gray[row + xx] * k[i + rad];
+        }
+        tmp[row + x] = s;
+      }
     }
-    return { gray, dev, W, H, cut: Math.max(10, thr) };
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let s = 0;
+        for (let i = -rad; i <= rad; i++) {
+          const yy = y + i < 0 ? 0 : y + i >= H ? H - 1 : y + i;
+          s += tmp[yy * W + x] * k[i + rad];
+        }
+        out[y * W + x] = s;
+      }
+    }
+    return out;
+  }
+  function grayCut(img, cell, blurRad) {
+    const W = img.width, H = img.height, d = img.data;
+    let gray = new Float32Array(W * H);
+    for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+    if (blurRad > 0) gray = blurGray(gray, W, H, blurRad);
+    const dev = illumDev(gray, W, H, cell || Math.max(8, Math.min(W, H) / 9));
+    const hD = new Uint32Array(256), hB = new Uint32Array(256);
+    for (let i = 0; i < dev.length; i++) {
+      const v = dev[i];
+      if (v >= 0) hD[v > 255 ? 255 : Math.round(v)]++;
+      else hB[-v > 255 ? 255 : Math.round(-v)]++;
+    }
+    const cutD = otsuHist(hD), cutB = otsuHist(hB);
+    return { gray, dev, W, H, cut: cutD, cutD, cutB };
   }
   function maskFrom(dev, W, H, cut, dark, lowRatio) {
     const n = W * H;
@@ -3455,46 +3504,366 @@ ${xref}
     if (out.ink < n * 0.002 || out.ink > n * 0.20) return new Uint8Array(n);
     return out.mask;
   }
+  function lineCoverage(mask, W, H, xs, ys, horiz) {
+    const c0 = horiz ? ys[0] : xs[0], c9 = horiz ? ys[9] : xs[9];
+    const a0 = horiz ? xs[0] : ys[0], a1 = horiz ? xs[9] : ys[9];
+    let s = 0, n = 0;
+    for (let k = 0; k <= 9; k++) {
+      const c = horiz ? ys[k] : xs[k];
+      for (let a = Math.max(0, a0); a <= Math.min(horiz ? W : H, a1); a++) {
+        let hit = 0;
+        for (let d = -1; d <= 1; d++) {
+          const cc = c + d;
+          if (horiz) { if (cc >= 0 && cc < H && a < W) hit |= mask[cc * W + a]; }
+          else { if (cc >= 0 && cc < W && a < H) hit |= mask[a * W + cc]; }
+        }
+        s += hit ? 1 : 0; n++;
+      }
+    }
+    return n ? s / n : 0;
+  }
+  function boxBlurF32(src, W, H, rad) {
+    const out = new Float32Array(W * H);
+    const tmp = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += src[y * W + x]; tmp[(y + 1) * (W + 1) + (x + 1)] = tmp[y * (W + 1) + (x + 1)] + row; } }
+    for (let y = 0; y < H; y++) { const y0 = Math.max(0, y - rad), y1 = Math.min(H - 1, y + rad); for (let x = 0; x < W; x++) { const x0 = Math.max(0, x - rad), x1 = Math.min(W - 1, x + rad); const area = (x1 - x0 + 1) * (y1 - y0 + 1); const s = tmp[(y1 + 1) * (W + 1) + (x1 + 1)] - tmp[y0 * (W + 1) + (x1 + 1)] - tmp[(y1 + 1) * (W + 1) + x0] + tmp[y0 * (W + 1) + x0]; out[y * W + x] = s / area; } }
+    return out;
+  }
+  function gauss1d(arr, sigma) {
+    const rad = Math.max(1, Math.round(sigma * 3));
+    const k = []; let ks = 0;
+    for (let i = -rad; i <= rad; i++) { const v = Math.exp(-i * i / (2 * sigma * sigma)); k.push(v); ks += v; }
+    for (let i = 0; i < k.length; i++) k[i] /= ks;
+    const n = arr.length, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let j = -rad; j <= rad; j++) { const idx = Math.max(0, Math.min(n - 1, i + j)); s += arr[idx] * k[j + rad]; } out[i] = s; }
+    return out;
+  }
+  function gaussBlurF32(src, W, H, sigma) {
+    const rad = Math.max(1, Math.round(sigma * 3));
+    const k = []; let ks = 0;
+    for (let i = -rad; i <= rad; i++) { const v = Math.exp(-i * i / (2 * sigma * sigma)); k.push(v); ks += v; }
+    for (let i = 0; i < k.length; i++) k[i] /= ks;
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let j = -rad; j <= rad; j++) { const xx = Math.max(0, Math.min(W - 1, x + j)); s += src[y * W + xx] * k[j + rad]; } tmp[y * W + x] = s; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let j = -rad; j <= rad; j++) { const yy = Math.max(0, Math.min(H - 1, y + j)); s += tmp[yy * W + x] * k[j + rad]; } out[y * W + x] = s; }
+    return out;
+  }
+  function polyfit1(xs, ys, ws, deg) {
+    const m = deg + 1;
+    const A = Array.from({ length: m }, () => Array(m).fill(0));
+    const b = Array(m).fill(0);
+    for (let i = 0; i < xs.length; i++) {
+      const w = ws ? ws[i] : 1, x = xs[i], y = ys[i];
+      const xp = [1]; for (let k = 1; k <= 2 * deg; k++) xp.push(xp[k - 1] * x);
+      for (let r = 0; r < m; r++) { b[r] += w * xp[r] * y; for (let c = 0; c < m; c++) A[r][c] += w * xp[r + c]; }
+    }
+    for (let i = 0; i < m; i++) {
+      let piv = i; for (let r = i + 1; r < m; r++) if (Math.abs(A[r][i]) > Math.abs(A[piv][i])) piv = r;
+      [A[i], A[piv]] = [A[piv], A[i]]; [b[i], b[piv]] = [b[piv], b[i]];
+      if (Math.abs(A[i][i]) < 1e-12) continue;
+      for (let r = i + 1; r < m; r++) { const f = A[r][i] / A[i][i]; for (let c = i; c < m; c++) A[r][c] -= f * A[i][c]; b[r] -= f * b[i]; }
+    }
+    const x = Array(m).fill(0);
+    for (let i = m - 1; i >= 0; i--) { let s = b[i]; for (let c = i + 1; c < m; c++) s -= A[i][c] * x[c]; x[i] = Math.abs(A[i][i]) < 1e-12 ? 0 : s / A[i][i]; }
+    return x;
+  }
+  function polyval1(coef, x) { let v = 0, p = 1; for (let i = 0; i < coef.length; i++) { v += coef[i] * p; p *= x; } return v; }
+  function solve8(A, b) {
+    const n = 8, M = Array.from({ length: n }, () => Array(n).fill(0)), B = Array(n).fill(0);
+    for (let i = 0; i < A.length; i++) for (let r = 0; r < n; r++) { B[r] += A[i][r] * b[i]; for (let c = 0; c < n; c++) M[r][c] += A[i][r] * A[i][c]; }
+    for (let i = 0; i < n; i++) { let piv = i; for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[piv][i])) piv = r; [M[i], M[piv]] = [M[piv], M[i]]; [B[i], B[piv]] = [B[piv], B[i]]; if (Math.abs(M[i][i]) < 1e-12) continue; for (let r = i + 1; r < n; r++) { const f = M[r][i] / M[i][i]; for (let c = i; c < n; c++) M[r][c] -= f * M[i][c]; B[r] -= f * B[i]; } }
+    const x = Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let s = B[i]; for (let c = i + 1; c < n; c++) s -= M[i][c] * x[c]; x[i] = Math.abs(M[i][i]) < 1e-12 ? 0 : s / M[i][i]; } return x;
+  }
+  function dltH(pts) {
+    const A = [], b = [];
+    for (const [u, v, x, y] of pts) { A.push([u, v, 1, 0, 0, 0, -u * x, -v * x]); b.push(x); A.push([0, 0, 0, u, v, 1, -u * y, -v * y]); b.push(y); }
+    return solve8(A, b);
+  }
+  function applyH(Hm, u, v) { const den = Hm[6] * u + Hm[7] * v + 1; return [(Hm[0] * u + Hm[1] * v + Hm[2]) / den, (Hm[3] * u + Hm[4] * v + Hm[5]) / den]; }
+  function latticeFit1(P, N) {
+    const Ps = gauss1d(P, 1.5);
+    const sorted = Array.from(P).sort((a, b) => a - b);
+    const base = sorted[Math.floor(sorted.length / 2)] || 0;
+    let best = null;
+    for (let s = N / 16; s <= N / 5.5; s += 0.25) {
+      for (let ph = 0; ph < s; ph += 0.5) {
+        let sc = 0, c = 0;
+        for (let k = 0; k < 11; k++) { const pos = ph + s * k; if (pos < -0.5 || pos > N - 0.5) continue; const idx = Math.max(0, Math.min(N - 1, Math.round(pos))); sc += Math.max(0, Ps[idx] - base); c++; }
+        if (c < 5) continue;
+        if (!best || sc > best.sc) best = { sc, ph, s, c };
+      }
+    }
+    if (!best) return null;
+    let p = Array.from({ length: 11 }, (_, k) => best.ph + best.s * k);
+    let coef = [best.ph, best.s];
+    for (let it = 0; it < 10; it++) {
+      const obsK = [], obsX = [], obsW = [];
+      const w = 0.24 * best.s;
+      for (let k = 0; k < 11; k++) {
+        const x0 = p[k]; if (x0 < -w * 0.5 || x0 > N - 1 + w * 0.5) continue;
+        const a = Math.max(0, Math.floor(x0 - w)), z = Math.min(N - 1, Math.ceil(x0 + w)); if (z <= a) continue;
+        let bi = a, bv = -1; for (let i = a; i <= z; i++) if (Ps[i] > bv) { bv = Ps[i]; bi = i; }
+        const b0 = Math.max(0, Math.round(bi - 0.55 * best.s)), b1 = Math.min(N - 1, Math.round(bi + 0.55 * best.s));
+        const win = []; for (let i = b0; i <= b1; i++) win.push(Ps[i]); win.sort((a, b) => a - b);
+        const prom = bv - win[Math.floor(win.length / 2)];
+        obsK.push(k); obsX.push(bi); obsW.push(Math.max(0, prom));
+      }
+      if (obsK.length < 5) break;
+      const thr = 0.018;
+      let kk = [], xx = [], ww2 = [];
+      for (let i = 0; i < obsK.length; i++) if (obsW[i] > thr) { kk.push(obsK[i]); xx.push(obsX[i]); ww2.push(obsW[i]); }
+      if (kk.length < 5) break;
+      const deg = (kk.length >= 6 && Math.max(...kk) - Math.min(...kk) >= 5) ? 2 : 1;
+      for (let ref = 0; ref < 3; ref++) {
+        coef = polyfit1(kk, xx, ww2.map(w => Math.sqrt(w)), deg);
+        const rr = kk.map((k, i) => Math.abs(xx[i] - polyval1(coef, k)));
+        const keep = rr.map(v => v < Math.max(2.0, 0.12 * best.s));
+        if (keep.filter(Boolean).length < Math.max(5, deg + 2) || keep.every(Boolean)) break;
+        kk = kk.filter((_, i) => keep[i]); xx = xx.filter((_, i) => keep[i]); ww2 = ww2.filter((_, i) => keep[i]);
+      }
+      p = Array.from({ length: 11 }, (_, k) => polyval1(coef, k));
+    }
+    const okK = [], okX = [], okW = [];
+    { const w = 0.24 * best.s; for (let k = 0; k < 11; k++) { const x0 = p[k]; if (x0 < -w * 0.5 || x0 > N - 1 + w * 0.5) continue; const a = Math.max(0, Math.floor(x0 - w)), z = Math.min(N - 1, Math.ceil(x0 + w)); if (z <= a) continue; let bi = a, bv = -1; for (let i = a; i <= z; i++) if (Ps[i] > bv) { bv = Ps[i]; bi = i; } const b0 = Math.max(0, Math.round(bi - 0.55 * best.s)), b1 = Math.min(N - 1, Math.round(bi + 0.55 * best.s)); const win = []; for (let i = b0; i <= b1; i++) win.push(Ps[i]); win.sort((a, b) => a - b); okK.push(k); okX.push(bi); okW.push(bv - win[Math.floor(win.length / 2)]); } }
+    const thr = 0.018; const kk = [], xx = [], ww = [];
+    for (let i = 0; i < okK.length; i++) if (okW[i] > thr) { kk.push(okK[i]); xx.push(okX[i]); ww.push(okW[i]); }
+    if (kk.length < 5) return null;
+    let bestCand = null;
+    for (let sh = -12; sh <= 12; sh++) {
+      const nk = kk.map(k => k + sh); const msk = nk.map(k => k >= 0 && k <= 9);
+      if (msk.filter(Boolean).length < 6) continue;
+      const k2 = [], x2 = [], w2 = []; for (let i = 0; i < nk.length; i++) if (msk[i]) { k2.push(nk[i]); x2.push(xx[i]); w2.push(ww[i]); }
+      const deg = (k2.length >= 6 && Math.max(...k2) - Math.min(...k2) >= 5) ? 2 : 1;
+      const cf = polyfit1(k2, x2, w2.map(v => Math.sqrt(v)), deg);
+      let tot = 0;
+      for (let k = 0; k < 10; k++) {
+        const x = polyval1(cf, k); if (x < -0.12 * best.s || x > N - 1 + 0.12 * best.s) continue;
+        if (x < 0 || x > N - 1) continue;
+        const a = Math.max(0, Math.round(x - 0.22 * best.s)), z = Math.min(N - 1, Math.round(x + 0.22 * best.s)); if (z < a) continue;
+        let bi = a, bv = -1; for (let i = a; i <= z; i++) if (Ps[i] > bv) { bv = Ps[i]; bi = i; }
+        const b0 = Math.max(0, Math.round(bi - 0.55 * best.s)), b1 = Math.min(N - 1, Math.round(bi + 0.55 * best.s));
+        const win = []; for (let i = b0; i <= b1; i++) win.push(Ps[i]); win.sort((a, b) => a - b);
+        const prom = Math.max(0, bv - win[Math.floor(win.length / 2)]);
+        const edgeDist = Math.min(bi, N - 1 - bi);
+        const ew = Math.min(1, edgeDist / (N * 0.08));
+        tot += prom * ew;
+      }
+      const B0 = polyval1(cf, 0), B9 = polyval1(cf, 9);
+      const cov = Math.max(0, B0) + Math.max(0, (N - 1) - B9) + 0.6 * (Math.max(0, -B0) + Math.max(0, B9 - (N - 1)));
+      const score = tot - 0.0008 * cov;
+      if (!bestCand || score > bestCand.score) bestCand = { score, cf, B0, B9 };
+    }
+    if (!bestCand) return null;
+    return { coef: bestCand.cf, s: best.s, grid: Array.from({ length: 10 }, (_, k) => polyval1(bestCand.cf, k)) };
+  }
+  function latticeQuad(imgData) {
+    const small = fitImage(imgData, 640);
+    const W = small.width, H = small.height;
+    const gray = new Float32Array(W * H);
+    for (let i = 0, p = 0; i < W * H; i++, p += 4) gray[i] = 0.299 * small.data[p] + 0.587 * small.data[p + 1] + 0.114 * small.data[p + 2];
+    const g1 = gaussBlurF32(gray, W, H, 0.8);
+    const mean = boxBlurF32(g1, W, H, 16);
+    const res = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) res[i] = (g1[i] - mean[i]) / Math.max(mean[i], 25);
+    const pv = new Float32Array(W), ph = new Float32Array(H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) { let v = 0; for (let dx = -3; dx <= 3; dx++) { const xx = x + dx; if (xx < 0 || xx >= W) continue; const vv = Math.max(0, Math.min(0.5, res[y * W + xx])); if (vv > v) v = vv; } pv[x] += v; }
+      let rowSum = 0; for (let x = 0; x < W; x++) { let v = 0; for (let dy = -3; dy <= 3; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue; const vv = Math.max(0, Math.min(0.5, res[yy * W + x])); if (vv > v) v = vv; } rowSum += v; } ph[y] = rowSum / W;
+    }
+    for (let x = 0; x < W; x++) pv[x] /= H;
+    const fitV = latticeFit1(pv, W), fitH = latticeFit1(ph, H);
+    if (!fitV || !fitH) return null;
+    const cell = 0.5 * (fitV.s + fitH.s);
+    const ymid = (fitH.grid[0] + fitH.grid[9]) / 2;
+    const xmid = (fitV.grid[0] + fitV.grid[9]) / 2;
+    function sampleLines(axis, pos, otherLo, otherHi) {
+      const samples = [];
+      const nb = 9;
+      for (let b = 0; b < nb; b++) {
+        const c0 = otherLo + (b + 0.5) * (otherHi - otherLo) / nb;
+        const half = 0.32 * (otherHi - otherLo) / nb;
+        const a = Math.max(0, Math.round(c0 - half)), z = Math.min((axis === 1 ? H : W) - 1, Math.round(c0 + half));
+        if (z <= a) continue;
+        const n = axis === 1 ? W : H;
+        const prof = new Float32Array(n);
+        if (axis === 1) { for (let x = 0; x < n; x++) { let m = 0; for (let y = a; y <= z; y++) { let v = 0; for (let dx = -3; dx <= 3; dx++) { const xx = Math.max(0, Math.min(W - 1, x + dx)); const vv = res[y * W + xx]; if (vv > v) v = vv; } m += v; } prof[x] = m / (z - a + 1); } }
+        else { for (let y = 0; y < H; y++) { let m = 0; for (let x = a; x <= z; x++) { let v = 0; for (let dy = -3; dy <= 3; dy++) { const yy = Math.max(0, Math.min(H - 1, y + dy)); const vv = res[yy * W + x]; if (vv > v) v = vv; } m += v; } prof[y] = m / (z - a + 1); } }
+        const p0 = Math.round(pos), rad = Math.round(cell * 0.24);
+        const x0 = Math.max(0, p0 - rad), x1 = Math.min(n - 1, p0 + rad);
+        if (x1 <= x0) continue;
+        let bi = x0, bv = -1; for (let i = x0; i <= x1; i++) if (prof[i] > bv) { bv = prof[i]; bi = i; }
+        const b0 = Math.max(0, bi - Math.round(cell * 0.6)), b1 = Math.min(n - 1, bi + Math.round(cell * 0.6));
+        const win = []; for (let i = b0; i <= b1; i++) win.push(prof[i]); win.sort((a, b) => a - b);
+        const base = win[Math.floor(win.length * 0.3)];
+        if (bv < Math.max(0.035, base + 0.03)) continue;
+        let ws = 0, sx = 0; for (let i = x0; i <= x1; i++) { const wv = Math.max(0, prof[i] - Math.max(base, bv * 0.4)); ws += wv; sx += i * wv; }
+        if (ws <= 1e-6) continue;
+        samples.push({ other: c0, pos: sx / ws, pk: bv });
+      }
+      return samples;
+    }
+    function robustLine(samples) {
+      if (!samples.length) return null;
+      if (samples.length < 2) return { a: samples[0].pos, b: 0, n: 1 };
+      let use = samples.map(s => ({ ...s })); let coef = [0, 0];
+      for (let it = 0; it < 3; it++) {
+        if (use.length < 2) break;
+        coef = polyfit1(use.map(s => s.other), use.map(s => s.pos), use.map(s => Math.max(0.01, s.pk)), 1);
+        const resd = use.map(s => Math.abs(s.pos - polyval1(coef, s.other)));
+        const keep = resd.map(r => r < Math.max(cell * 0.1, 1.5));
+        if (keep.filter(Boolean).length < 2) break; use = use.filter((_, i) => keep[i]);
+      }
+      return { a: coef[0], b: coef[1], n: use.length };
+    }
+    const vlines = []; for (let k = 0; k < 10; k++) { const x = fitV.grid[k]; if (x < 2 || x > W - 3) { vlines.push({ a: x, b: 0, n: 0, x }); continue; } const ln = robustLine(sampleLines(1, x, Math.max(0, fitH.grid[0] + cell * 0.2), Math.min(H - 1, fitH.grid[9] - cell * 0.2))); if (ln && ln.n >= 2) vlines.push({ a: ln.a, b: ln.b, n: ln.n, x }); else vlines.push({ a: x, b: 0, n: 0, x }); }
+    const hlines = []; for (let l = 0; l < 10; l++) { const y = fitH.grid[l]; if (y < 2 || y > H - 3) { hlines.push({ a: y, b: 0, n: 0, y }); continue; } const ln = robustLine(sampleLines(0, y, Math.max(0, fitV.grid[0] + cell * 0.2), Math.min(W - 1, fitV.grid[9] - cell * 0.2))); if (ln && ln.n >= 2) hlines.push({ a: ln.a, b: ln.b, n: ln.n, y }); else hlines.push({ a: y, b: 0, n: 0, y }); }
+    function fillLines(lines, isV) { const idx = lines.map((l, i) => l.n >= 4 ? i : -1).filter(i => i >= 0); if (idx.length < 2) return lines; const cf = polyfit1(idx, idx.map(i => lines[i].b), null, 1); return lines.map((l, i) => { if (l.n >= 4) return l; const b = polyval1(cf, i); if (l.n >= 2) return { ...l, b }; const ref = isV ? ymid : xmid; const base = (l.x != null ? l.x : l.y); return { a: base - b * ref, b, n: l.n, x: l.x, y: l.y }; }); }
+    const vf = fillLines(vlines, true), hf = fillLines(hlines, false);
+    const vIdx = vlines.map((l, i) => l.n >= 4 ? i : -1).filter(i => i >= 0);
+    const hIdx = hlines.map((l, i) => l.n >= 4 ? i : -1).filter(i => i >= 0);
+    const pts = [];
+    for (const l of (hIdx.length ? hIdx : [1,2,3,4,5,6,7,8])) for (const k of (vIdx.length ? vIdx : [1,2,3,4,5,6,7,8])) {
+      const ax = vf[k].a != null ? vf[k].a : vf[k].x - vf[k].b * ymid; const bx = vf[k].b;
+      const ay = hf[l].a != null ? hf[l].a : hf[l].y - hf[l].b * xmid; const by = hf[l].b;
+      const den = 1 - bx * by; if (Math.abs(den) < 1e-6) continue;
+      const x = (ax + bx * ay) / den; const y = ay + by * x; pts.push([k / 9, l / 9, x, y]);
+    }
+    if (pts.length < 8) return null;
+    const Hm = dltH(pts);
+    const quad = [[0,0],[1,0],[1,1],[0,1]].map(([u,v]) => applyH(Hm, u, v));
+    const scale = small.width / imgData.width;
+    return quad.map(([x, y]) => [x / scale, y / scale]);
+  }
+
+  function photoReadRect(rimg, N) {
+    if (!rimg) return null;
+    const d = rimg.data;
+    const gray = new Float32Array(N * N);
+    for (let i = 0, p = 0; i < N * N; i++, p += 4) gray[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+    const gb = blurGray(gray, N, N, 1);
+    const xs = Array.from({ length: 10 }, (_, k) => Math.round(k * (N - 1) / 9));
+    const ys = xs.slice();
+    let best = null, bestScore = -Infinity;
+    for (const darkBias of [28, 36, 44]) {
+      for (const margin of [0.12, 0.16]) {
+        for (const band of [2, 3]) {
+          const mask = new Uint8Array(N * N);
+          for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+            const x0 = xs[c], x1 = xs[c + 1], y0 = ys[r], y1 = ys[r + 1];
+            const cw = x1 - x0, ch = y1 - y0;
+            const ix0 = Math.max(0, Math.round(x0 + cw * margin)), ix1 = Math.min(N, Math.round(x1 - cw * margin));
+            const iy0 = Math.max(0, Math.round(y0 + ch * margin)), iy1 = Math.min(N, Math.round(y1 - ch * margin));
+            const vals = [];
+            for (let y = iy0; y < iy1; y++) for (let x = ix0; x < ix1; x++) {
+              let onLine = false;
+              for (let k = 0; k < 10; k++) { if (Math.abs(x - xs[k]) <= band || Math.abs(y - ys[k]) <= band) { onLine = true; break; } }
+              if (!onLine) vals.push(gb[y * N + x]);
+            }
+            if (vals.length < 20) continue;
+            vals.sort((a, b) => a - b);
+            const med = vals[Math.floor(vals.length * 0.75)] || 200;
+            const thr = Math.min(med - darkBias, med * 0.78);
+            for (let y = iy0; y < iy1; y++) for (let x = ix0; x < ix1; x++) {
+              let onLine = false;
+              for (let k = 0; k < 10; k++) { if (Math.abs(x - xs[k]) <= band || Math.abs(y - ys[k]) <= band) { onLine = true; break; } }
+              if (onLine) continue;
+              if (gb[y * N + x] < thr) mask[y * N + x] = 1;
+            }
+          }
+          // clear grid bands
+          for (let k = 0; k < 10; k++) {
+            const gx = xs[k], gy = ys[k];
+            for (let y = 0; y < N; y++) for (let dx = -band; dx <= band; dx++) { const x = gx + dx; if (x >= 0 && x < N) mask[y * N + x] = 0; }
+            for (let x = 0; x < N; x++) for (let dy = -band; dy <= band; dy++) { const y = gy + dy; if (y >= 0 && y < N) mask[y * N + x] = 0; }
+          }
+          const cands = cellCandidates(mask, N, N, xs, ys);
+          let inked = 0; for (const c of cands) if (c.length) inked++;
+          const score = -Math.abs(inked - 30) - (inked < 17 || inked > 76 ? 1000 : 0);
+          if (!best || score > bestScore) { best = { cands, score }; bestScore = score; }
+          const g = decodeGrid(cands) || decodeGrid(cands, { nodes: 1200, solves: 180 });
+          if (g) return { grid: g, cands, decoded: true, score };
+        }
+      }
+    }
+    return best ? { grid: null, cands: best.cands, decoded: false, score: best.score } : null;
+  }
+
   function scanGridAt(img, detN) {
     const small = fitImage(img, detN);
     let box = null;
     const a = grayCut(small);
     for (const dark of [1, 0]) {
-      const cand = gridBox(maskFrom(a.dev, a.W, a.H, a.cut, !!dark), a.W, a.H);
+      const cand = gridBox(maskFrom(a.dev, a.W, a.H, dark ? a.cutD : a.cutB, !!dark), a.W, a.H);
       if (cand && (!box || cand.w * cand.h > box.w * box.h)) box = cand;
     }
-    if (!box) return { box: false, grid: null };
-    const quad = (box.seeds && fitQuad(box.o, a.W, box.seeds)) || box.corners;
-    const scale = small.width / img.width;
-    const quadFull = quad && quad.map(p => [p[0] / scale, p[1] / scale]);
-    const rect = warpQuad(img, quadFull, GRID_N);
-    if (!rect) return { box: true, grid: null };
-    const readRect = (rimg, N) => {
-      const b = grayCut(rimg, N / 9);
-      const full = { x0: 0, y0: 0, x1: N - 1, y1: N - 1 };
-      let bestLocal = null, bestLocalScore = -Infinity;
-      for (const dark of [1, 0]) {
-        const mask = maskFrom(b.dev, b.W, b.H, b.cut, !!dark);
-        const xs = gridLines(mask, b.W, b.H, full, false), ys = gridLines(mask, b.W, b.H, full, true);
-        const cands = cellCandidates(mask, b.W, b.H, xs, ys);
-        let inked = 0;
-        for (const c of cands) if (c.length) inked++;
-        const score = -Math.abs(inked - 30) - (inked < 17 || inked > 76 ? 1000 : 0);
-        if (!bestLocal || score > bestLocalScore) { bestLocal = cands; bestLocalScore = score; }
-        const g = decodeGrid(cands) || decodeGrid(cands, { nodes: 1200, solves: 180 });
-        if (g) return { grid: g, cands, decoded: true, score };
+    let quadFull = null;
+    if (box) {
+      const quad = (box.seeds && fitQuad(box.o, a.W, box.seeds)) || box.corners;
+      const scale = small.width / img.width;
+      quadFull = quad && quad.map(p => [p[0] / scale, p[1] / scale]);
+    }
+    const tryRead = (qf) => {
+      const rect = warpQuad(img, qf, GRID_N, 3);
+      if (!rect) return null;
+      const readRect = (rimg, N) => {
+        const b = grayCut(rimg, N / 9, 2);
+        const full = { x0: 0, y0: 0, x1: N - 1, y1: N - 1 };
+        const mD = maskFrom(b.dev, b.W, b.H, b.cutD, true);
+        const mB = maskFrom(b.dev, b.W, b.H, b.cutB, false);
+        let xsL = null, ysL = null, bestCov = -1;
+        for (const ml of [mD, mB]) {
+          const xs = gridLines(ml, b.W, b.H, full, false), ys = gridLines(ml, b.W, b.H, full, true);
+          const cov = (lineCoverage(ml, b.W, b.H, xs, ys, false) + lineCoverage(ml, b.W, b.H, xs, ys, true)) / 2;
+          if (cov > bestCov) { bestCov = cov; xsL = xs; ysL = ys; }
+        }
+        const xs = xsL, ys = ysL;
+        let bestLocal = null, bestLocalScore = -Infinity;
+        for (const dark of [1, 0]) {
+          const mask = dark ? mD : mB;
+          const cands = cellCandidates(mask, b.W, b.H, xs, ys);
+          let inked = 0; for (const c of cands) if (c.length) inked++;
+          const score = -Math.abs(inked - 30) - (inked < 17 || inked > 76 ? 1000 : 0);
+          if (!bestLocal || score > bestLocalScore) { bestLocal = cands; bestLocalScore = score; }
+          const g = decodeGrid(cands) || decodeGrid(cands, { nodes: 1200, solves: 180 });
+          if (g) return { grid: g, cands, decoded: true, score };
+        }
+        return { grid: null, cands: bestLocal, decoded: false, score: bestLocalScore };
+      };
+      let best = null, bestScore = -Infinity;
+      for (const N of [GRID_N, 360]) {
+        const rimg = N === GRID_N ? rect : fitImage(rect, N);
+        const out = readRect(rimg, N);
+        if (out.decoded) return { box: true, grid: out.grid, cands: out.cands, quad: qf, decoded: true };
+        if (out.cands && (!best || out.score > bestScore)) { best = out.cands; bestScore = out.score; }
       }
-      return { grid: null, cands: bestLocal, decoded: false, score: bestLocalScore };
+      const photo = photoReadRect(rect, GRID_N);
+      if (photo && photo.decoded) return { box: true, grid: photo.grid, cands: photo.cands, quad: qf, decoded: true };
+      if (photo && photo.cands && (!best || photo.score > bestScore)) { best = photo.cands; bestScore = photo.score; }
+      return { box: true, grid: null, cands: best, quad: qf, score: bestScore };
     };
 
-    let best = null, bestScore = -Infinity;
-    for (const N of [GRID_N, 360]) {
-      const rimg = N === GRID_N ? rect : fitImage(rect, N);
-      const out = readRect(rimg, N);
-      if (out.decoded) return { box: true, grid: out.grid, cands: out.cands, quad: quadFull, decoded: true };
-      if (out.cands && (!best || out.score > bestScore)) { best = out.cands; bestScore = out.score; }
+    if (quadFull) {
+      const out = tryRead(quadFull);
+      if (out && out.decoded) return out;
+      // fallback for photos with bright grid lines / uneven illumination
+      const lq = latticeQuad(img);
+      if (lq) {
+        const out2 = tryRead(lq);
+        if (out2 && out2.decoded) return out2;
+        if (out2 && (!out || (out2.score || -Infinity) >= (out.score || -Infinity))) return out2;
+      }
+      if (out) return out;
+      if (lq) return { box: true, grid: null, cands: null, quad: lq };
+    } else {
+      const lq = latticeQuad(img);
+      if (lq) {
+        const out2 = tryRead(lq);
+        if (out2) return out2;
+        return { box: true, grid: null, cands: null, quad: lq };
+      }
+      return { box: false, grid: null };
     }
-    return { box: true, grid: null, cands: best, quad: quadFull };
+    return { box: true, grid: null, cands: null, quad: quadFull };
   }
   function scanGridFrame(img) {
     let fallback = null;
@@ -3824,7 +4193,7 @@ ${xref}
     startScanCamera();
   });
 
-  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, readGrid: scanGridFrame, classify: classifyGlyph, normalize: normalizeGlyph, model: digitProbs, _dbg: { components, classifyBlob, splitWide, scanDigits, otsu, gridBox, gridLines, readGridCells, rectifyGrid, setErase: v => { LINE_ERASE = v; }, grayCut, acceptGrid, normalizeGlyph, SN, fitQuad, warpQuad, maskFrom, fitImage, cellCandidates, decodeGrid, classifyTop, ev: { EV, reset: evReset, add: evAdd, decode: evDecode, cands: evCands } } } };
+  window.__sudoku = { S, C, exportPdf, newPuzzle, TIERS, FAMOUS, input, select, doHint, doCheck, doUndo, doErase, render, done, setPalette, setPkmn, setIcons, fmt, voice: Voice, scan: { readFrame: scanReadFrame, readGrid: scanGridFrame, classify: classifyGlyph, normalize: normalizeGlyph, model: digitProbs, _dbg: { components, classifyBlob, splitWide, scanDigits, otsu, gridBox, gridLines, readGridCells, rectifyGrid, setErase: v => { LINE_ERASE = v; }, grayCut, acceptGrid, normalizeGlyph, SN, fitQuad, warpQuad, maskFrom, fitImage, cellCandidates, decodeGrid, classifyTop, latticeQuad, photoReadRect, ev: { EV, reset: evReset, add: evAdd, decode: evDecode, cands: evCands } } } };
 
   setIcons(S.icons || 'colour');
   const urlSeed = (() => {
