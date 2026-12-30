@@ -13763,7 +13763,10 @@ G.rocket = (() => {
     const flaps = hingeInfo(model);
     buildForwardFlaps(model, flaps);
     const shipNode = new THREE.Object3D(); shipNode.name = 'shipSplit';
-    const wrap = { root, model, flaps, shipNode, sceneName, scale };
+    // Find key parts for camera/mission code
+    let shipObj = null, boosterObj = model;
+    model.traverse(o => { if (o.name === 'Ship_01') shipObj = o; });
+    const wrap = { root, model, flaps, shipNode, sceneName, scale, shipObj, boosterObj, shipScale: shipObj ? shipObj.scale.clone() : null };
     wrappers[name] = wrap;
     G.world.scenes[sceneName].add(root);
     return wrap;
@@ -13788,10 +13791,33 @@ G.rocket = (() => {
       pmrem.dispose();
     } catch (e) { console.warn('env fail', e); }
     const unit = R.fallback ? 1 : 0.001; // procedural model is meters; GLB model is mm
-    makeWrapper('pad', 'pad', unit);
+    const wPad = makeWrapper('pad', 'pad', unit);
     makeWrapper('space', 'space', unit * 0.001); // space scene uses km-scale coordinates
     makeWrapper('moon', 'moon', unit);
     makeWrapper('mars', 'mars', unit);
+
+    // Compute dimensions from the built model (meters in local units before wrapper scale).
+    try {
+      const box = new THREE.Box3().setFromObject(wPad.model);
+      const size = new THREE.Vector3(); box.getSize(size);
+      let rawH = size.y || 121.4;
+      let rawR = Math.max(size.x, size.z) / 2 || 4.5;
+      // Safety: if model is unexpectedly tiny/huge, normalize to expected Starship stack size.
+      const expectedH = R.fallback ? 121.4 : 121400; // meters or mm
+      if (rawH < expectedH * 0.05 || rawH > expectedH * 20) {
+        const fix = expectedH / Math.max(rawH, 1e-6);
+        for (const k in wrappers) { wrappers[k].model.scale.multiplyScalar(fix); wrappers[k]._normFix = fix; }
+        rawH *= fix; rawR *= fix;
+      }
+      const toM = R.fallback ? 1 : 0.001;
+      R.totalH = rawH * toM;
+      R.boosterH = R.totalH * (71 / 121.4);
+      R.shipH = R.totalH - R.boosterH;
+      R.maxR = rawR * toM;
+    } catch (e) {
+      R.totalH = 121.4; R.boosterH = 71; R.shipH = 50.3; R.maxR = 4.5;
+    }
+
     R.setActive('pad');
     R.setFlaps({ booster: 0, grid: 0, aft: 0, fwd: 0 });
     return R;
