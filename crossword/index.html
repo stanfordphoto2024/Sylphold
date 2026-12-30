@@ -693,8 +693,6 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
         if(rnk < LIMITS.classic){ mClassic[wi]|=bit; nClassic++; }
         if(rnk < LIMITS.expert){ mExpert[wi]|=bit; nExpert++; }
       }
-      // Expert is specified as 35,000-50,000+; use the full lexicon for expert coverage.
-      // (mExpert remains as a 50k cap for reference; actual expert pool uses `all`.)
       const pm=[];
       for(let pos=0;pos<L;pos++){
         const m=[]; for(let c=0;c<26;c++) m.push(new Uint32Array(W));
@@ -709,11 +707,11 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
         lf.push(a);
       }
       BIT[L]={arr,N,W,all,mBreeze,mClassic,mExpert,pm,lf,
-        masks:{breeze:mBreeze, classic:mClassic, expert:all, all},
-        tN:{breeze:nBreeze, classic:nClassic, expert:nAll, all:nAll}
+        masks:{breeze:mBreeze, classic:mClassic, expert:mExpert, all},
+        tN:{breeze:nBreeze, classic:nClassic, expert:nExpert, all:nAll}
       };
     }
-    return {BIT,numLemmas,LIMITS:{...LIMITS, expert: allEntries.length}};
+    return {BIT,numLemmas,LIMITS};
   }
 
   function buildPuzzleForSolver(puz){
@@ -765,6 +763,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       const minGood=o.minGood||10;
       const pool=o.pool||level;
       const enforceLemma=o.enforceLemma!==false;
+      const usedWords=o.usedWords||null;
       const t0=Date.now();
       const slots=session.puz.slots;
       const assign=new Int32Array(S).fill(-1);
@@ -784,24 +783,32 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       }
       function getCandidates(sid, depth){
         const s=slots[sid], B=sdata.BIT[s.len], v=valid[sid], u=used[s.len], arr=B.arr, W=B.W;
-        const candIdxArr=[]; const candScoreArr=[];
+        const candIdxArr=[]; const candScoreArr=[]; const candUsedArr=[];
         const m=B.masks[pool]; let seen2=0;
         for(let k=0;k<W;k++){
           let x=v[k]&m[k]&~u[k];
           while(x){ const b=31-Math.clz32(x&-x); x&=(x-1); const idx=(k<<5)+b; if(idx>=B.N) continue;
             const e=arr[idx]; const lid=e.lid; if(uLemma && (uLemma[lid>>>5]&(1<<(lid&31)))) continue;
             let sc=0; for(let p=0;p<s.len;p++) sc += (B.lf[p][e.w.charCodeAt(p)-97]||0);
-            sc = sc*100 + rng()*jitter - (e.tier)*tierPenalty - (e.q-4000)*0.00004;
+            const wasUsed = usedWords && usedWords[e.w] ? 1 : 0;
+            sc = sc*100 + rng()*jitter - (e.tier)*tierPenalty - (e.q-4000)*0.00004 - (wasUsed ? 100000 : 0);
             seen2++;
-            if(candIdxArr.length < 74){ candIdxArr.push(idx); candScoreArr.push(sc); }
-            else { const j=(rng()*seen2)|0; if(j < 74){ candIdxArr[j]=idx; candScoreArr[j]=sc; } }
+            if(candIdxArr.length < 90){ candIdxArr.push(idx); candScoreArr.push(sc); candUsedArr.push(wasUsed); }
+            else { const j=(rng()*seen2)|0; if(j < 90){ candIdxArr[j]=idx; candScoreArr[j]=sc; candUsedArr[j]=wasUsed; } }
           }
         }
-        const found=Math.min(seen2, 74);
+        const found=Math.min(seen2, 90);
         const orderIdx=candIdxArr.map((_,i)=>i).sort((a,b)=>candScoreArr[b]-candScoreArr[a]);
-        const take=Math.min(maxTry, found, orderIdx.length);
+        // Strictly prefer unused words; allow used only when unused candidates are insufficient.
+        let takeIdx = orderIdx;
+        if (usedWords) {
+          const unused = orderIdx.filter(i => !candUsedArr[i]);
+          if (unused.length >= Math.min(maxTry, 6) || unused.length === found) takeIdx = unused;
+          else if (unused.length > 0) takeIdx = unused.concat(orderIdx.filter(i => candUsedArr[i]));
+        }
+        const take=Math.min(maxTry, takeIdx.length);
         const out = outCands[depth];
-        for(let i=0;i<take;i++) out[i]=candIdxArr[orderIdx[i]];
+        for(let i=0;i<take;i++) out[i]=candIdxArr[takeIdx[i]];
         return {out,count:take,found};
       }
       let nodes=0;
@@ -889,6 +896,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
 
   function fillPuzzle(puz, lex, seedStr, difficulty){
     const level = (difficulty === 'breeze' || difficulty === 'classic' || difficulty === 'expert') ? difficulty : 'classic';
+    const usedWords = loadUsedWords();
     // Try strict pool first, then relax as a last resort so generation never hangs.
     const pools = level === 'breeze' ? ['breeze','classic','expert']
                 : level === 'classic' ? ['classic','expert']
@@ -897,14 +905,14 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       const pool = pools[p];
       const attempts = (p === 0) ? 6 : 3;
       for (let attempt=0; attempt<attempts; attempt++){
-        const opts = attempt >= 4 ? {pool, maxNodes:16000, maxMs:900, maxTry:28}
-                   : attempt >= 2 ? {pool, maxNodes:10000, maxMs:600, maxTry:22}
-                   : {pool, maxNodes:8000, maxMs:450, maxTry:18};
+        const opts = attempt >= 4 ? {pool, usedWords, maxNodes:16000, maxMs:900, maxTry:28}
+                   : attempt >= 2 ? {pool, usedWords, maxNodes:10000, maxMs:600, maxTry:22}
+                   : {pool, usedWords, maxNodes:8000, maxMs:450, maxTry:18};
         const res = solvePuzzle(puz, lex.byLen, seedStr + '|a' + p + '_' + attempt, level, opts);
         if (res.ok) return res;
       }
     }
-    return solvePuzzle(puz, lex.byLen, seedStr + '|last', level, {pool:'expert', maxNodes:25000, maxMs:1200, maxTry:32});
+    return solvePuzzle(puz, lex.byLen, seedStr + '|last', level, {pool:'expert', usedWords, maxNodes:25000, maxMs:1200, maxTry:32});
   }
   function pickClue(entry, rng){
     if (!entry.clues || !entry.clues.length) return {text: '—', label:'', pos:'x', style:'d'};
@@ -953,9 +961,37 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
 
   const STORAGE_KEY = 'inkwell.v1';
   const STATS_KEY = 'inkwell.stats.v1';
+  const USED_KEY   = 'inkwell.used.v1';
   function defaultStats(){ return { solved:0, revealed:0, started:0, best:{breeze:null,classic:null,expert:null}, streak:0, lastDay:null }; }
   function loadStats(){ return Object.assign(defaultStats(), store.get(STATS_KEY, {})); }
   function saveStats(s){ store.set(STATS_KEY, s); }
+
+  function loadUsedWords(){
+    const raw = store.get(USED_KEY, null);
+    if (raw && typeof raw === 'object' && raw.words && typeof raw.words === 'object') return raw.words;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+    return Object.create(null);
+  }
+  function saveUsedWords(map){
+    store.set(USED_KEY, { v:1, words: map, count: Object.keys(map).length, updatedAt: new Date().toISOString() });
+  }
+  function markWordsUsed(words){
+    if (!Array.isArray(words) || !words.length) return loadUsedWords();
+    const map = loadUsedWords();
+    let changed = false;
+    for (const w of words){
+      const k = String(w||'').toLowerCase();
+      if (!k) continue;
+      if (!map[k]) { map[k] = 1; changed = true; }
+    }
+    if (changed) saveUsedWords(map);
+    return map;
+  }
+  function getUsedWordCount(){ return Object.keys(loadUsedWords()).length; }
+  function getPoolTarget(difficulty){
+    const d = (APP && APP._sdata && APP._sdata.LIMITS) ? APP._sdata.LIMITS : {breeze:16000, classic:25000, expert:50000};
+    return d[difficulty] || d.classic || 25000;
+  }
 
   function puzzleKey(){ return APP.difficulty + '|' + APP.seed + '|' + APP.templateIndex; }
 
@@ -1049,6 +1085,8 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       const key = slot.answer.toLowerCase();
       slot.clueImage = (APP.imageMap && key && APP.imageMap[key]) ? APP.imageMap[key] : null;
     }
+    // Accumulate used vocabulary (auto-saved) for progress tracking.
+    markWordsUsed(puz.slots.map(s => s.answer));
     const firstAcross = puz.slots.findIndex(s=>s.dir==='across');
     APP.activeSlot = firstAcross >= 0 ? firstAcross : 0;
     APP.dir = puz.slots[APP.activeSlot] ? puz.slots[APP.activeSlot].dir : 'across';
@@ -1089,7 +1127,17 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     $('#puzzleTitle').textContent = 'The ' + (names[APP.difficulty]||'Classic');
     const n = APP.puz ? APP.puz.n : 0;
     const slotCount = APP.puz ? APP.puz.slots.length : 0;
-    $('#puzzleByline').textContent = n ? `${n} × ${n} · ${slotCount} clues · Seed ${APP.seed}` : '';
+    const usedMap = loadUsedWords();
+    const usedCount = Object.keys(usedMap).length;
+    const limit = getPoolTarget(APP.difficulty);
+    let usedInPool = 0;
+    if (APP && APP.lex && APP.lex.all) {
+      for (const e of APP.lex.all) { if (e.grank < limit && usedMap[e.w]) usedInPool++; }
+    } else {
+      usedInPool = Math.min(usedCount, limit);
+    }
+    const pct = limit ? ((usedInPool/limit)*100).toFixed(1) : '0.0';
+    $('#puzzleByline').textContent = n ? `${n} × ${n} · ${slotCount} clues · Seed ${APP.seed} · Vocab ${usedInPool.toLocaleString()}/${limit.toLocaleString()} (${pct}%)` : '';
     $('#clueNote').textContent = slotCount ? `${slotCount} clues` : '';
   }
 
@@ -1676,6 +1724,33 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     const s = loadStats();
     const best = s.best || {};
     const fmtBest = v => v == null ? '—' : fmtTime(v);
+    const usedMap = loadUsedWords();
+    const usedCount = Object.keys(usedMap).length;
+    const limits = (APP && APP._sdata && APP._sdata.LIMITS) ? APP._sdata.LIMITS : {breeze:16000, classic:25000, expert:50000};
+    function poolProgress(limit){
+      let n = 0;
+      // approximate by counting used words whose global rank is within limit
+      if (APP && APP.lex && APP.lex.all) {
+        for (const e of APP.lex.all) { if (e.grank < limit && usedMap[e.w]) n++; }
+      } else {
+        // fallback: show total used (unknown pool breakdown before lex loaded)
+        n = Math.min(usedCount, limit);
+      }
+      const pct = limit ? Math.min(100, (n/limit)*100) : 0;
+      return {n, limit, pct};
+    }
+    const pb = poolProgress(limits.breeze);
+    const pc = poolProgress(limits.classic);
+    const pe = poolProgress(limits.expert);
+    const bar = (p) => `
+      <div style="margin:8px 0 10px;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted);margin-bottom:4px;">
+          <span>${p.n.toLocaleString()} / ${p.limit.toLocaleString()}</span><span>${p.pct.toFixed(1)}%</span>
+        </div>
+        <div style="height:6px;background:var(--rule-light);border-radius:999px;overflow:hidden;">
+          <div style="height:100%;width:${p.pct}%;background:var(--accent);"></div>
+        </div>
+      </div>`;
     openModal('Your stats', `
       <div class="stats-grid">
         <div class="stat"><div class="stat-value">${s.solved||0}</div><div class="stat-label">Solved</div></div>
@@ -1689,8 +1764,19 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
         <li><strong>Classic:</strong> ${fmtBest(best.classic)}</li>
         <li><strong>Expert:</strong> ${fmtBest(best.expert)}</li>
       </ul>
-      <p>Stats are stored only in this browser.</p>
+      <h3>Vocabulary progress</h3>
+      <p style="margin-bottom:6px;">Unique words used across generated puzzles (auto-saved).</p>
+      <div style="margin-top:8px;">
+        <div style="font-size:12px;font-weight:600;color:var(--ink);">Breeze (basic)</div>
+        ${bar(pb)}
+        <div style="font-size:12px;font-weight:600;color:var(--ink);">Classic (intermediate)</div>
+        ${bar(pc)}
+        <div style="font-size:12px;font-weight:600;color:var(--ink);">Expert (advanced)</div>
+        ${bar(pe)}
+      </div>
+      <p style="margin-top:10px;">Total unique words used: <strong>${usedCount.toLocaleString()}</strong>. Stats are stored only in this browser.</p>
     `, [
+      {label:'Reset vocab', secondary:true, close:false, onClick:()=>{ if(confirm('Reset vocabulary progress?')){ store.del(USED_KEY); closeModal(); renderMeta(); toast('Vocabulary progress reset.'); } }},
       {label:'Reset stats', secondary:true, close:false, onClick:()=>{ if(confirm('Reset all local stats?')){ store.del(STATS_KEY); closeModal(); toast('Stats reset.'); } }},
       {label:'Close', secondary:false}
     ]);
