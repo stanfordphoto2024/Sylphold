@@ -9634,17 +9634,259 @@ G.pad = (() => {
       movingCars.push({ g: gg, s: 300 + i * 700, dir: i % 2 ? -1 : 1, spd: 18 + i * 5, lane: i % 2 ? 2.2 : -2.2 });
     }
     P.groundAt = groundH;
-    helo = new THREE.Group(); helo.name = 'PatrolHelo';
-    const heloMat = new THREE.MeshStandardMaterial({ color: 0x2d3a44, roughness: 0.6, metalness: 0.4 });
-    const hBody = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.1, 1.2), heloMat); helo.add(hBody);
-    const hTail = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.1, 4.2, 6), heloMat);
-    hTail.rotation.z = Math.PI / 2; hTail.position.set(-3.4, 0.2, 0); helo.add(hTail);
-    const hFin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.5), heloMat); hFin.position.set(-5.4, 0.5, 0); helo.add(hFin);
-    const hSkid = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.6), heloMat); hSkid.position.y = -0.75; helo.add(hSkid);
-    hRotor = new THREE.Mesh(new THREE.BoxGeometry(9, 0.05, 0.35), heloMat); hRotor.position.y = 0.75; helo.add(hRotor);
-    hTailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.4, 0.12), heloMat); hTailRotor.position.set(-5.6, 0.5, 0.3); helo.add(hTailRotor);
-    helo.scale.setScalar(1.6);
-    scene.add(helo);
+    // Helipad + parked utility helicopter (realistic static display / idle)
+    {
+      const hx = lotX + 72, hz = lotZ + 56;
+      // nudge onto valid land if needed
+      let hpx = hx, hpz = hz;
+      for (let tries = 0; tries < 10 && G.tex.landF(hpx, hpz) <= 0; tries++) { hpx -= 8; hpz -= 4; }
+      const hpy = groundH(hpx, hpz);
+      const helipadR = 9.5;
+
+      // Concrete helipad base
+      const padMat = new THREE.MeshStandardMaterial({ color: 0x8f8e8a, roughness: 0.96, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(helipadR, helipadR + 0.4, 0.35, 32), padMat);
+      pad.position.set(hpx, hpy + 0.18, hpz); pad.receiveShadow = true; scene.add(pad);
+      const padTop = new THREE.Mesh(new THREE.CircleGeometry(helipadR - 0.2, 32), new THREE.MeshStandardMaterial({ color: 0xa8a7a2, roughness: 0.94, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+      padTop.rotation.x = -Math.PI / 2; padTop.position.set(hpx, hpy + 0.36, hpz); padTop.receiveShadow = true; scene.add(padTop);
+
+      // H marking + circle marking (decals)
+      const markMat = new THREE.MeshBasicMaterial({ color: 0xf2f0e8, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      const hBar = (w, h, x, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), markMat); m.rotation.x = -Math.PI / 2; m.position.set(hpx + x, hpy + 0.38, hpz + z); scene.add(m); };
+      hBar(1.1, 6.8, -1.8, 0); hBar(1.1, 6.8, 1.8, 0); hBar(4.7, 1.1, 0, 0);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(helipadR - 1.4, helipadR - 0.9, 48), new THREE.MeshBasicMaterial({ color: 0xf0b34a, transparent: true, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(hpx, hpy + 0.375, hpz); scene.add(ring);
+
+      // Perimeter lights
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2;
+        const lx = hpx + Math.cos(a) * (helipadR - 0.45), lz = hpz + Math.sin(a) * (helipadR - 0.45);
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.16, 8), new THREE.MeshStandardMaterial({ color: 0x445055, roughness: 0.6, metalness: 0.5 }));
+        lamp.position.set(lx, hpy + 0.43, lz); scene.add(lamp);
+        const lens = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshStandardMaterial({ color: 0xd8ffe8, emissive: 0x88ffbb, emissiveIntensity: 0.4, roughness: 0.2 }));
+        lens.position.set(lx, hpy + 0.54, lz); scene.add(lens);
+      }
+
+      // Windsock near helipad
+      const wsx = hpx + helipadR + 4.5, wsz = hpz - 4.0, wsy = groundH(wsx, wsz);
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0xb0b4b8, roughness: 0.5, metalness: 0.7 });
+      const wsPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5.2, 8), poleMat);
+      wsPole.position.set(wsx, wsy + 2.6, wsz); scene.add(wsPole);
+      const wsSock = new THREE.Group(); wsSock.position.set(wsx, wsy + 5.1, wsz); scene.add(wsSock);
+      const sockSegs = [0xff6a2a, 0xffffff, 0xff6a2a, 0xffffff];
+      for (let i = 0; i < sockSegs.length; i++) {
+        const r0 = 0.38 - i * 0.05, r1 = 0.33 - i * 0.05;
+        const seg = new THREE.Mesh(new THREE.ConeGeometry((r0 + r1) * 0.5, 0.75, 10, 1, true), new THREE.MeshStandardMaterial({ color: sockSegs[i], roughness: 0.8, side: THREE.DoubleSide }));
+        seg.rotation.z = -Math.PI / 2; seg.position.x = 0.38 + i * 0.72; wsSock.add(seg);
+      }
+      wsSock.rotation.y = 0.45;
+
+      // Support objects: fuel cart / drums, extinguisher box, cones, chocks, utility ATV, equipment case
+      const drumMat = new THREE.MeshStandardMaterial({ color: 0xc24a2a, roughness: 0.55, metalness: 0.35 });
+      const drumGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.2, 12);
+      for (const [dx, dz] of [[-2.2, 0.2], [-1.1, 0.9]]) {
+        const d = new THREE.Mesh(drumGeo, drumMat); d.position.set(hpx - helipadR - 3.5 + dx, hpy + 0.6, hpz + 5.5 + dz); d.castShadow = true; d.receiveShadow = true; scene.add(d);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.08, 10), new THREE.MeshStandardMaterial({ color: 0x888b8f, roughness: 0.4, metalness: 0.8 }));
+        cap.position.set(hpx - helipadR - 3.5 + dx, hpy + 1.24, hpz + 5.5 + dz); scene.add(cap);
+      }
+      // fuel cart frame
+      const cartX = hpx - helipadR - 3.8, cartZ = hpz + 5.8, cartY = groundH(cartX, cartZ);
+      const cart = new THREE.Group(); cart.position.set(cartX, cartY, cartZ); cart.rotation.y = 0.25; scene.add(cart);
+      const cartDeck = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 1.2), new THREE.MeshStandardMaterial({ color: 0x55585d, roughness: 0.7, metalness: 0.6 }));
+      cartDeck.position.set(0, 0.55, 0); cartDeck.castShadow = true; cartDeck.receiveShadow = true; cart.add(cartDeck);
+      for (const [wx, wz] of [[-0.8, -0.7], [0.8, -0.7], [-0.8, 0.7], [0.8, 0.7]]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.16, 10), new THREE.MeshStandardMaterial({ color: 0x222426, roughness: 0.9, metalness: 0.1 }));
+        w.rotation.x = Math.PI / 2; w.position.set(wx, 0.28, wz); cart.add(w);
+      }
+      const hose = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.06, 8, 16, Math.PI * 1.4), new THREE.MeshStandardMaterial({ color: 0x2f3338, roughness: 0.85 }));
+      hose.position.set(0.9, 0.95, 0); hose.rotation.y = Math.PI / 2; cart.add(hose);
+
+      // fire extinguisher box
+      const boxX = hpx + helipadR + 2.8, boxZ = hpz + 3.5, boxY = groundH(boxX, boxZ);
+      const fbox = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.5), new THREE.MeshStandardMaterial({ color: 0xc83a2e, roughness: 0.55, metalness: 0.2 }));
+      fbox.position.set(boxX, boxY + 0.55, boxZ); fbox.rotation.y = -0.3; fbox.castShadow = true; scene.add(fbox);
+
+      // cones and chocks
+      const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6a1f, roughness: 0.75, metalness: 0.05 });
+      for (const [cx, cz] of [[hpx + 4.5, hpz + helipadR + 1.8], [hpx + 5.8, hpz + helipadR + 1.2], [hpx - 5.2, hpz - helipadR - 1.5]]) {
+        const cy = groundH(cx, cz);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.7, 10), coneMat); cone.position.set(cx, cy + 0.35, cz); scene.add(cone);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.55), new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.9 })); base.position.set(cx, cy + 0.03, cz); scene.add(base);
+      }
+      const chockMat = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.8, metalness: 0.05 });
+      for (const [cx, cz, ry] of [[hpx - 1.4, hpz - 2.4, 0.15], [hpx + 1.6, hpz - 2.2, -0.1]]) {
+        const cy = groundH(cx, cz);
+        const ch = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.28), chockMat); ch.position.set(cx, cy + 0.11, cz); ch.rotation.y = ry; scene.add(ch);
+      }
+
+      // Small utility ATV / cart near helipad
+      const atvX = hpx + helipadR + 6.5, atvZ = hpz - 1.5, atvY = groundH(atvX, atvZ);
+      const atv = new THREE.Group(); atv.position.set(atvX, atvY, atvZ); atv.rotation.y = -0.7; scene.add(atv);
+      const atvBodyMat = new THREE.MeshStandardMaterial({ color: 0x3f6a45, roughness: 0.7, metalness: 0.15 });
+      const atvBody = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.8, 1.4), atvBodyMat); atvBody.position.y = 0.95; atvBody.castShadow = true; atv.add(atvBody);
+      const atvCab = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.7, 1.2), new THREE.MeshStandardMaterial({ color: 0x2e2f31, roughness: 0.6, metalness: 0.2 })); atvCab.position.set(-0.2, 1.55, 0); atv.add(atvCab);
+      const atvBed = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 1.3), new THREE.MeshStandardMaterial({ color: 0x556058, roughness: 0.8, metalness: 0.2 })); atvBed.position.set(0.72, 1.2, 0); atv.add(atvBed);
+      for (const [wx, wz] of [[-0.9, -0.78], [0.9, -0.78], [-0.9, 0.78], [0.9, 0.78]]) {
+        const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.34, 12), new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.95, metalness: 0.05 }));
+        tire.rotation.x = Math.PI / 2; tire.position.set(wx, 0.42, wz); atv.add(tire);
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.36, 8), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.7 }));
+        rim.rotation.x = Math.PI / 2; rim.position.set(wx, 0.42, wz); atv.add(rim);
+      }
+      const roll = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.06, 8, 12, Math.PI), poleMat);
+      roll.position.set(-0.2, 1.9, 0); roll.rotation.z = Math.PI / 2; roll.rotation.y = Math.PI / 2; atv.add(roll);
+
+      // Small equipment case
+      const caseX = hpx - helipadR - 1.2, caseZ = hpz - 5.0, caseY = groundH(caseX, caseZ);
+      const ecase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 0.7), new THREE.MeshStandardMaterial({ color: 0x6f7a7f, roughness: 0.55, metalness: 0.25 }));
+      ecase.position.set(caseX, caseY + 0.225, caseZ); ecase.rotation.y = 0.4; scene.add(ecase);
+
+      // ---------- Realistic utility helicopter (parked, idle rotors animated) ----------
+      helo = new THREE.Group(); helo.name = 'PatrolHelo';
+      scene.add(helo);
+
+      const paintMat = new THREE.MeshStandardMaterial({ color: 0xf2f3f2, roughness: 0.42, metalness: 0.18 });
+      const paintAccentMat = new THREE.MeshStandardMaterial({ color: 0xe4572e, roughness: 0.45, metalness: 0.12 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.55, metalness: 0.45 });
+      const metalMat = new THREE.MeshStandardMaterial({ color: 0x8c939a, roughness: 0.32, metalness: 0.82 });
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x253947, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+      const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.95, metalness: 0.05 });
+
+      // Fuselage belly / cabin
+      const belly = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.35, 1.9), paintMat);
+      belly.position.set(-0.2, 1.55, 0); belly.castShadow = true; belly.receiveShadow = true; helo.add(belly);
+      const cabinTop = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.85, 1.75), paintMat);
+      cabinTop.position.set(0.15, 2.35, 0); cabinTop.castShadow = true; helo.add(cabinTop);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(1.05, 16, 14, 0, Math.PI), paintMat);
+      nose.scale.set(1.35, 0.82, 0.92); nose.rotation.y = Math.PI / 2;
+      nose.position.set(2.0, 1.62, 0); nose.castShadow = true; helo.add(nose);
+      const noseCap = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), darkMat);
+      noseCap.scale.set(1.3, 0.8, 0.9); noseCap.position.set(3.25, 1.32, 0); helo.add(noseCap);
+
+      // Cockpit glazing
+      const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.95, 1.45), glassMat);
+      frontGlass.position.set(1.95, 2.25, 0); frontGlass.rotation.z = -0.28; helo.add(frontGlass);
+      const sideGlassL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.8, 0.05), glassMat);
+      sideGlassL.position.set(1.0, 2.2, 0.95); helo.add(sideGlassL);
+      const sideGlassR = sideGlassL.clone(); sideGlassR.position.z = -0.95; sideGlassR.rotation.y = -0.05; helo.add(sideGlassR);
+      const doorGlassL = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.75, 0.05), glassMat);
+      doorGlassL.position.set(-0.2, 2.05, 0.96); helo.add(doorGlassL);
+      const doorGlassR = doorGlassL.clone(); doorGlassR.position.z = -0.96; helo.add(doorGlassR);
+
+      // Cabin door/panel suggestion and accent stripe
+      const doorLine = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.04), paintAccentMat);
+      doorLine.position.set(-0.15, 1.45, 0.96); helo.add(doorLine);
+      const doorLineR = doorLine.clone(); doorLineR.position.z = -0.96; helo.add(doorLineR);
+      const accentStripe = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.28, 1.98), paintAccentMat);
+      accentStripe.position.set(-0.1, 1.08, 0); helo.add(accentStripe);
+
+      // Tail boom
+      const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.22, 5.8, 12), paintMat);
+      boom.rotation.z = Math.PI / 2; boom.position.set(-4.4, 2.05, 0); boom.castShadow = true; helo.add(boom);
+      const boomCone = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.36, 1.8, 12), paintMat);
+      boomCone.rotation.z = Math.PI / 2; boomCone.position.set(-2.2, 1.95, 0); helo.add(boomCone);
+
+      // Tail fin / stabilizers
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.7, 0.12), paintMat);
+      fin.position.set(-6.9, 2.85, 0); fin.rotation.z = 0.22; fin.castShadow = true; helo.add(fin);
+      const finCap = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 0.14), paintAccentMat);
+      finCap.position.set(-7.25, 3.45, 0); finCap.rotation.z = 0.22; helo.add(finCap);
+      const hStab = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 2.5), darkMat);
+      hStab.position.set(-6.3, 2.2, 0); helo.add(hStab);
+      const vEndL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 0.08), paintAccentMat);
+      vEndL.position.set(-6.3, 2.42, 1.2); helo.add(vEndL);
+      const vEndR = vEndL.clone(); vEndR.position.z = -1.2; helo.add(vEndR);
+
+      // Engine / exhaust / mast fairing
+      const engineDeck = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.35), darkMat);
+      engineDeck.position.set(-0.9, 2.95, 0); engineDeck.castShadow = true; helo.add(engineDeck);
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.8, 10), metalMat);
+      exhaust.rotation.z = Math.PI / 2 + 0.25; exhaust.position.set(-1.9, 2.9, 0.42); helo.add(exhaust);
+      const exhaust2 = exhaust.clone(); exhaust2.position.z = -0.42; helo.add(exhaust2);
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 1.0), new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: 0.8, metalness: 0.2 }));
+      intake.position.set(-0.2, 2.95, 0); helo.add(intake);
+
+      // Skids + cross tubes
+      const skidGeo = new THREE.CylinderGeometry(0.09, 0.09, 5.2, 8);
+      const skidL = new THREE.Mesh(skidGeo, metalMat); skidL.rotation.z = Math.PI / 2; skidL.position.set(0.2, 0.35, 1.05); skidL.castShadow = true; helo.add(skidL);
+      const skidR = skidL.clone(); skidR.position.z = -1.05; helo.add(skidR);
+      for (const sx of [-1.2, 1.4]) {
+        for (const sz of [-1.05, 1.05]) {
+          const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.05, 8), metalMat);
+          strut.position.set(sx, 0.88, sz * 0.72);
+          strut.rotation.x = sz > 0 ? 0.35 : -0.35;
+          helo.add(strut);
+        }
+        const cross = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.1, 8), metalMat);
+        cross.rotation.x = Math.PI / 2; cross.position.set(sx, 0.82, 0); helo.add(cross);
+      }
+      const skidShoeGeo = new THREE.BoxGeometry(0.9, 0.08, 0.28);
+      for (const sx of [-2.0, 2.2]) for (const sz of [-1.05, 1.05]) {
+        const shoe = new THREE.Mesh(skidShoeGeo, darkMat); shoe.position.set(sx, 0.28, sz); helo.add(shoe);
+      }
+
+      // Main rotor mast / hub / blades
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.0, 10), metalMat);
+      mast.position.set(-0.2, 3.45, 0); helo.add(mast);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.28, 12), darkMat);
+      hub.position.set(-0.2, 3.95, 0); helo.add(hub);
+      hRotor = new THREE.Group(); hRotor.position.set(-0.2, 4.0, 0); helo.add(hRotor);
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0x2e3338, roughness: 0.45, metalness: 0.35 });
+      const bladeTipMat = new THREE.MeshStandardMaterial({ color: 0xd7d2c6, roughness: 0.5, metalness: 0.1 });
+      for (let i = 0; i < 4; i++) {
+        const b = new THREE.Group(); b.rotation.y = (i / 4) * Math.PI * 2; hRotor.add(b);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.06, 0.42), bladeMat);
+        blade.position.set(3.2, 0, 0); blade.rotation.z = 0.06; blade.castShadow = true; b.add(blade);
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.065, 0.43), bladeTipMat);
+        tip.position.set(6.0, 0.02, 0); tip.rotation.z = 0.06; b.add(tip);
+      }
+      const rotorCap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), metalMat);
+      rotorCap.position.y = 0.08; hRotor.add(rotorCap);
+      // subtle rotor blur disc (idle spin reads as realistic)
+      const rotorBlur = new THREE.Mesh(new THREE.RingGeometry(0.8, 6.2, 40), new THREE.MeshBasicMaterial({ color: 0x1a1d20, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }));
+      rotorBlur.rotation.x = -Math.PI / 2; rotorBlur.position.y = -0.01; hRotor.add(rotorBlur);
+
+      // Tail rotor
+      const tailHub = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.18, 10), metalMat);
+      tailHub.rotation.x = Math.PI / 2; tailHub.position.set(-7.05, 3.05, 0.34); helo.add(tailHub);
+      hTailRotor = new THREE.Group(); hTailRotor.position.set(-7.05, 3.05, 0.42); helo.add(hTailRotor);
+      for (let i = 0; i < 2; i++) {
+        const tbld = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.7, 0.12), bladeMat);
+        tbld.rotation.z = i === 0 ? 0 : Math.PI / 2; hTailRotor.add(tbld);
+      }
+      const tailCap = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), metalMat); tailCap.position.z = 0.05; hTailRotor.add(tailCap);
+      const tailBlur = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.88, 24), new THREE.MeshBasicMaterial({ color: 0x1a1d20, transparent: true, opacity: 0.10, side: THREE.DoubleSide, depthWrite: false }));
+      tailBlur.position.z = 0.01; hTailRotor.add(tailBlur);
+
+      // Details: antenna, search light, nav lights, beacon, steps
+      const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.1, 6), metalMat);
+      antenna.position.set(-2.2, 2.7, -0.55); antenna.rotation.z = -0.25; helo.add(antenna);
+      const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.9, 6), metalMat);
+      whip.position.set(1.2, 2.95, 0.6); whip.rotation.z = 0.2; helo.add(whip);
+      const search = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.26, 10), darkMat);
+      search.rotation.z = Math.PI / 2; search.position.set(2.4, 0.95, 0); helo.add(search);
+      const searchLens = new THREE.Mesh(new THREE.CircleGeometry(0.14, 12), new THREE.MeshStandardMaterial({ color: 0xffffee, emissive: 0xfff2c0, emissiveIntensity: 0.7 }));
+      searchLens.position.set(2.54, 0.95, 0); searchLens.rotation.y = Math.PI / 2; helo.add(searchLens);
+      const navRed = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff2a20, emissiveIntensity: 1.2 }));
+      navRed.position.set(-0.8, 1.35, 1.0); helo.add(navRed);
+      const navGreen = navRed.clone(); navGreen.material = new THREE.MeshStandardMaterial({ color: 0x50f080, emissive: 0x30d060, emissiveIntensity: 1.2 }); navGreen.position.z = -1.0; helo.add(navGreen);
+      const beaconMat = new THREE.MeshStandardMaterial({ color: 0xff5555, emissive: 0xff1a1a, emissiveIntensity: 0.8 });
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), beaconMat);
+      beacon.position.set(-1.1, 3.4, 0); helo.add(beacon);
+      helo.userData.beaconMat = beaconMat;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, 0.35), metalMat);
+      step.position.set(0.6, 0.75, 1.08); helo.add(step);
+      const step2 = step.clone(); step2.position.z = -1.08; helo.add(step2);
+
+      // Position helicopter parked on helipad (skid shoes sit on pad surface)
+      const heloBaseY = hpy + 0.12; // pad top ~hpy+0.36 minus skid bottom clearance
+      helo.position.set(hpx, heloBaseY, hpz);
+      helo.rotation.y = -0.55;
+      helo.scale.setScalar(1.05);
+      helo.userData.baseY = heloBaseY;
+      helo.userData.baseX = hpx;
+      helo.userData.baseZ = hpz;
+      helo.userData.baseRot = -0.55;
+    }
     const poles = [];
     for (let s2 = 20; s2 < blvdLen; s2 += 65) {
       const o = blvdAt(s2), x2 = o.x - o.dz * 20, z2 = o.z + o.dx * 20;
@@ -9663,13 +9905,18 @@ G.pad = (() => {
         pts.push(new THREE.Vector3(a[0], a[1] + 8.7, a[2] + off));
         if (i < poles.length - 1) {
           const b = poles[i + 1];
-          for (let j = 1; j < 6; j++) {
-            const t = j / 6;
+          for (let j = 1; j < 4; j++) { // fewer sag samples (mesh cable, no GL line flicker)
+            const t = j / 4;
             pts.push(new THREE.Vector3(a[0] + (b[0] - a[0]) * t, a[1] + 8.7 - Math.sin(t * Math.PI) * 0.9, a[2] + off));
           }
         }
       }
-      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x222222 })));
+      // Use a mesh cable instead of THREE.Line to avoid 1px line aliasing/flicker.
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.15);
+      const cableGeo = new THREE.TubeGeometry(curve, Math.max(8, pts.length - 1), 0.045, 5, false);
+      const cable = new THREE.Mesh(cableGeo, new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.92, metalness: 0.15 }));
+      cable.castShadow = false; cable.receiveShadow = false;
+      scene.add(cable);
     }
 
     const boatWhite = new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.6 });
@@ -9742,9 +9989,9 @@ G.pad = (() => {
     surfGeo.setIndex(si);
     surfCol = surfGeo.getAttribute('color');
     surfCfg = { n: surfN, rows: surfRows.length, z0: surfZ0, z1: surfZ1 };
-    foamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.48, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    foamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.22, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const foam = new THREE.Mesh(surfGeo, foamMat);
-    foam.renderOrder = 3; foam.name = 'SurfFoam'; scene.add(foam);
+    foam.renderOrder = 1.8; foam.name = 'SurfFoam'; scene.add(foam);
     const shGeo = new THREE.BufferGeometry();
     const shc = [];
     for (let i = 0; i <= surfN; i++) for (let r = 0; r < shRows.length; r++) {
@@ -9756,8 +10003,8 @@ G.pad = (() => {
     shGeo.setAttribute('position', new THREE.Float32BufferAttribute(shp, 3));
     shGeo.setAttribute('color', new THREE.Float32BufferAttribute(shc, 3));
     shGeo.setIndex(shi);
-    const shMesh = new THREE.Mesh(shGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-    shMesh.renderOrder = 2; shMesh.name = 'ShallowTint'; scene.add(shMesh);
+    const shMesh = new THREE.Mesh(shGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    shMesh.renderOrder = 1.4; shMesh.name = 'ShallowTint'; scene.add(shMesh);
 
     // Damp sand band just inland of Gulf shoreline (wet/drying swash zone)
     const ws = [], wsi = [], wsc = [];
@@ -10011,6 +10258,7 @@ G.pad = (() => {
     }
 
     buildSiteDetails(scene, groundH, blvd, blvdLen, blvdAt, shoreX);
+    buildPadVicinityDetails(scene, groundH, blvd, shoreX);
 
     // Subtle pad-perimeter windsock (coastal facility atmosphere cue)
     {
@@ -11451,6 +11699,294 @@ G.pad = (() => {
 
   }
 
+  function buildPadVicinityDetails(scene, groundH, blvd, shoreX) {
+    const U = G.util;
+    const rnd = U.mulberry(20260501);
+    const UP = new THREE.Vector3(0, 1, 0);
+    const gY = (x, z) => Math.max(groundH(x, z), GROUND_Y);
+    const onLand = (x, z) => G.tex.landF(x, z) > 0;
+    const nearRoad = (x, z, pad = 8) => {
+      for (let i = 1; i < blvd.length; i++) {
+        const x0 = blvd[i - 1][0], z0 = blvd[i - 1][1], x1 = blvd[i][0], z1 = blvd[i][1];
+        const L2 = Math.hypot(x1 - x0, z1 - z0) || 1;
+        const tt = U.clamp(((x - x0) * (x1 - x0) + (z - z0) * (z1 - z0)) / (L2 * L2), 0, 1);
+        if (Math.hypot(x - (x0 + (x1 - x0) * tt), z - (z0 + (z1 - z0) * tt)) < pad) return true;
+      }
+      if (typeof shoreX === 'function' && Math.abs(x - (shoreX(z) - 160)) < pad) return true;
+      return false;
+    };
+    const nearPadArea = (x, z) => {
+      if (Math.hypot(x, z) < 170) return true; // OLM pad keepout
+      if (Math.hypot(x - PAD2[0], z - PAD2[1]) < 150) return true; // Pad 2 keepout
+      if (Math.abs(x) < 95 && Math.abs(z) < 80) return true;
+      return false;
+    };
+    const blocked = (x, z, roadPad = 8) => !onLand(x, z) || nearPadArea(x, z) || (G.realBuilt && G.realBuilt(x, z)) || nearRoad(x, z, roadPad);
+    const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, opts = {}) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+      m.castShadow = opts.castShadow !== false; m.receiveShadow = opts.receiveShadow !== false;
+      if (opts.name) m.name = opts.name;
+      scene.add(m);
+      return m;
+    };
+
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8f969c, roughness: 0.6, metalness: 0.6 });
+    const steelDark = new THREE.MeshStandardMaterial({ color: 0x596168, roughness: 0.72, metalness: 0.45 });
+    const conc = new THREE.MeshStandardMaterial({ color: 0xa8a39a, roughness: 0.95, metalness: 0.02 });
+    const plasticWhite = new THREE.MeshStandardMaterial({ color: 0xdedbd4, roughness: 0.75, metalness: 0.05 });
+    const paint = (c, r = 0.6, m = 0.15) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x222426, roughness: 0.95, metalness: 0.05 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x8fb6d8, roughness: 0.2, metalness: 0.25, transparent: true, opacity: 0.55 });
+    const hazard = paint(0xd8b72a, 0.82, 0.04);
+
+    // --- Perimeter cameras on tripods ---
+    const camSpots = [
+      { x: -155, z: -120, ry: 0.75 },
+      { x: 150, z: -118, ry: 2.35 },
+      { x: 152, z: 128, ry: 3.8 },
+      { x: -158, z: 112, ry: 5.5 },
+      { x: -430, z: 20, ry: 0.9 },   // near Pad 2 approach
+      { x: -235, z: 190, ry: 4.2 },
+    ];
+    camSpots.forEach((c, i) => {
+      if (blocked(c.x, c.z, 4)) return;
+      const y = gY(c.x, c.z);
+      const pole = add(new THREE.CylinderGeometry(0.06, 0.08, 2.8, 8), steelDark, c.x, y + 1.4, c.z, 0, c.ry, 0, { name: 'PerimeterCamPole' });
+      // tripod feet
+      for (let k = 0; k < 3; k++) {
+        const a = c.ry + k * Math.PI * 2 / 3;
+        const fx = c.x + Math.cos(a) * 0.55, fz = c.z + Math.sin(a) * 0.55;
+        add(new THREE.CylinderGeometry(0.035, 0.04, 1.0, 6), steelDark, (c.x + fx) * 0.5, y + 0.35, (c.z + fz) * 0.5, Math.cos(a) * 0.55, 0, -Math.sin(a) * 0.55, { name: 'PerimeterCamLeg' });
+        add(new THREE.BoxGeometry(0.16, 0.05, 0.22), rubber, fx, y + 0.025, fz, 0, c.ry, 0, { name: 'PerimeterCamFoot' });
+      }
+      add(new THREE.BoxGeometry(0.42, 0.28, 0.72), paint(0xe5e3dc, 0.7, 0.08), c.x + Math.sin(c.ry) * 0.12, y + 2.9, c.z + Math.cos(c.ry) * 0.12, 0, c.ry, 0, { name: 'PerimeterCamBody' });
+      add(new THREE.CylinderGeometry(0.11, 0.14, 0.32, 10), steelDark, c.x + Math.sin(c.ry) * 0.42, y + 2.9, c.z + Math.cos(c.ry) * 0.42, Math.PI / 2, 0, c.ry, { name: 'PerimeterCamLens' });
+      add(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 10), glass, c.x + Math.sin(c.ry) * 0.58, y + 2.9, c.z + Math.cos(c.ry) * 0.58, Math.PI / 2, 0, c.ry, { name: 'PerimeterCamGlass' });
+      add(new THREE.BoxGeometry(0.26, 0.16, 0.18), steel, c.x - Math.sin(c.ry) * 0.25, y + 2.62, c.z - Math.cos(c.ry) * 0.25, 0, c.ry, 0, { name: 'PerimeterCamJunction' });
+      // small concrete pad under tripod
+      add(new THREE.CylinderGeometry(0.9, 1.0, 0.12, 10), conc, c.x, y + 0.06, c.z, 0, c.ry, 0, { name: 'PerimeterCamPad', castShadow: false });
+    });
+
+    // --- Small radar/sensor dishes on masts ---
+    const sensorSpots = [
+      { x: -185, z: 165, ry: 0.5, dish: 1.1 },
+      { x: 185, z: 150, ry: -0.8, dish: 0.9 },
+      { x: -470, z: 175, ry: 1.2, dish: 1.0 }, // Pad 2 side
+    ];
+    sensorSpots.forEach((s) => {
+      if (blocked(s.x, s.z, 4)) return;
+      const y = gY(s.x, s.z);
+      add(new THREE.CylinderGeometry(0.16, 0.2, 0.25, 10), conc, s.x, y + 0.125, s.z, 0, 0, 0, { name: 'SensorBase', castShadow: false });
+      add(new THREE.CylinderGeometry(0.09, 0.12, 4.6, 8), steel, s.x, y + 2.55, s.z, 0, 0, 0, { name: 'SensorMast' });
+      add(new THREE.BoxGeometry(0.8, 0.35, 0.6), paint(0xcfd3d6, 0.55, 0.2), s.x, y + 4.9, s.z, 0, s.ry, 0, { name: 'SensorHead' });
+      const dish = add(new THREE.SphereGeometry(s.dish, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.48), plasticWhite, s.x + Math.sin(s.ry) * 0.45, y + 5.05, s.z + Math.cos(s.ry) * 0.45, Math.PI * 0.52, s.ry, 0, { name: 'SensorDish' });
+      dish.scale.z = 0.55;
+      add(new THREE.CylinderGeometry(0.04, 0.06, 0.9, 6), steelDark, s.x + Math.sin(s.ry) * 0.9, y + 5.0, s.z + Math.cos(s.ry) * 0.9, Math.PI / 2, 0, s.ry, { name: 'SensorFeed' });
+      add(new THREE.BoxGeometry(0.9, 0.55, 0.7), paint(0x7a8288, 0.8, 0.1), s.x - Math.sin(s.ry) * 0.8, y + 0.3, s.z - Math.cos(s.ry) * 0.8, 0, s.ry, 0, { name: 'SensorCabinet' });
+    });
+
+    // --- Cable trays and junction boxes (service corridor near pad/tank farm) ---
+    const cableRuns = [
+      { x: 95, z: -30, len: 18, ry: 0.12, yOff: 0 },
+      { x: 118, z: 55, len: 14, ry: -0.08, yOff: 0 },
+      { x: -130, z: -35, len: 16, ry: 0.04, yOff: 0 },
+      { x: -255, z: 150, len: 12, ry: 0.35, yOff: 0 },
+    ];
+    cableRuns.forEach((r, idx) => {
+      if (blocked(r.x, r.z, 3)) return;
+      const y = gY(r.x, r.z);
+      // low supports
+      for (let i = -1; i <= 1; i++) {
+        const t = i * (r.len * 0.32);
+        const sx = r.x + Math.cos(r.ry) * t;
+        const sz = r.z - Math.sin(r.ry) * t;
+        if (blocked(sx, sz, 2)) continue;
+        add(new THREE.BoxGeometry(0.25, 0.45, 0.25), steelDark, sx, gY(sx, sz) + 0.225, sz, 0, r.ry, 0, { name: 'CableTraySupport' });
+      }
+      add(new THREE.BoxGeometry(r.len, 0.12, 0.9), steelDark, r.x, y + 0.5, r.z, 0, r.ry, 0, { name: 'CableTray' });
+      add(new THREE.BoxGeometry(r.len - 0.2, 0.08, 0.78), paint(0x70787e, 0.85, 0.15), r.x, y + 0.58, r.z, 0, r.ry, 0, { name: 'CableTrayLid' });
+      // junction box at end
+      const bx = r.x + Math.cos(r.ry) * (r.len * 0.55);
+      const bz = r.z - Math.sin(r.ry) * (r.len * 0.55);
+      if (!blocked(bx, bz, 2)) {
+        add(new THREE.BoxGeometry(1.1, 0.85, 0.75), paint(0x8a8f92, 0.75, 0.2), bx, gY(bx, bz) + 0.425, bz, 0, r.ry + 0.2, 0, { name: 'JunctionBox' });
+        add(new THREE.BoxGeometry(1.14, 0.06, 0.79), paint(0x747a7f, 0.7, 0.25), bx, gY(bx, bz) + 0.86, bz, 0, r.ry + 0.2, 0, { name: 'JunctionBoxLid' });
+      }
+    });
+
+    // --- Floodlight carts ---
+    const cartSpots = [
+      { x: -175, z: -70, ry: 0.9 },
+      { x: 170, z: -75, ry: 2.2 },
+      { x: 135, z: 165, ry: -1.1 },
+      { x: -210, z: 180, ry: 0.3 },
+    ];
+    cartSpots.forEach((c) => {
+      if (blocked(c.x, c.z, 4)) return;
+      const y = gY(c.x, c.z);
+      // chassis
+      add(new THREE.BoxGeometry(2.2, 0.25, 1.2), paint(0xd2c73a, 0.8, 0.08), c.x, y + 0.72, c.z, 0, c.ry, 0, { name: 'FloodlightCartBase' });
+      // wheels
+      [[-0.85, -0.68], [-0.85, 0.68], [0.85, -0.68], [0.85, 0.68]].forEach(([dx, dz]) => {
+        const wx = c.x + Math.cos(c.ry) * dx - Math.sin(c.ry) * dz;
+        const wz = c.z - Math.sin(c.ry) * dx - Math.cos(c.ry) * dz;
+        add(new THREE.CylinderGeometry(0.28, 0.28, 0.18, 10), rubber, wx, y + 0.28, wz, Math.PI / 2, 0, c.ry, { name: 'FloodlightCartWheel' });
+      });
+      // mast
+      add(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 8), steel, c.x, y + 2.45, c.z, 0, 0, 0, { name: 'FloodlightCartMast' });
+      add(new THREE.BoxGeometry(0.18, 0.9, 0.18), steelDark, c.x - Math.cos(c.ry) * 0.55, y + 1.3, c.z + Math.sin(c.ry) * 0.55, 0.35, c.ry, 0, { name: 'FloodlightCartBrace' });
+      // lamp bank
+      add(new THREE.BoxGeometry(1.4, 0.55, 0.25), steelDark, c.x, y + 4.2, c.z, 0, c.ry, 0, { name: 'FloodlightCartBank' });
+      for (const ox of [-0.42, 0, 0.42]) {
+        const lx = c.x + Math.cos(c.ry) * ox;
+        const lz = c.z - Math.sin(c.ry) * ox;
+        add(new THREE.CylinderGeometry(0.18, 0.22, 0.16, 10), paint(0xf4f1e6, 0.35, 0.1), lx + Math.sin(c.ry) * 0.18, y + 4.2, lz + Math.cos(c.ry) * 0.18, Math.PI / 2, 0, c.ry, { name: 'FloodlightCartLamp' });
+      }
+      // generator box
+      add(new THREE.BoxGeometry(0.9, 0.7, 0.75), paint(0xb53a2a, 0.75, 0.1), c.x - Math.cos(c.ry) * 0.35, y + 1.07, c.z + Math.sin(c.ry) * 0.35, 0, c.ry, 0, { name: 'FloodlightCartGenerator' });
+    });
+
+    // --- Traffic cones, barriers, wheel chocks, fuel hose reels (road/service details) ---
+    const coneSpots = [
+      { x: -120, z: -205 }, { x: -112, z: -205 }, { x: -104, z: -205 },
+      { x: 118, z: -210 }, { x: 126, z: -208 },
+      { x: -305, z: 260 }, { x: -298, z: 265 }, { x: -291, z: 270 },
+      { x: 180, z: 230 }, { x: 188, z: 232 },
+    ];
+    coneSpots.forEach((p, i) => {
+      if (!onLand(p.x, p.z) || (G.realBuilt && G.realBuilt(p.x, p.z))) return;
+      if (nearPadArea(p.x, p.z)) return;
+      // cones can sit near roads but not in the middle of them
+      if (nearRoad(p.x, p.z, 2.5)) return;
+      const y = gY(p.x, p.z);
+      add(new THREE.BoxGeometry(0.52, 0.06, 0.52), rubber, p.x, y + 0.03, p.z, 0, i * 0.2, 0, { name: 'TrafficConeBase', castShadow: false });
+      add(new THREE.ConeGeometry(0.2, 0.72, 8), paint(0xe86a1f, 0.8, 0.05), p.x, y + 0.42, p.z, 0, i * 0.2, 0, { name: 'TrafficCone' });
+      add(new THREE.CylinderGeometry(0.14, 0.17, 0.12, 8), paint(0xf2efe8, 0.7, 0.03), p.x, y + 0.42, p.z, 0, i * 0.2, 0, { name: 'TrafficConeStripe' });
+    });
+
+    const barrierSpots = [
+      { x: -165, z: -205, ry: 0.08, len: 2.4 },
+      { x: -160, z: -204, ry: 0.08, len: 2.4 },
+      { x: 205, z: 245, ry: -0.35, len: 2.4 },
+      { x: 210, z: 243, ry: -0.35, len: 2.4 },
+      { x: -360, z: 245, ry: 0.18, len: 2.4 },
+    ];
+    barrierSpots.forEach((b) => {
+      if (blocked(b.x, b.z, 3)) return;
+      const y = gY(b.x, b.z);
+      add(new THREE.BoxGeometry(b.len, 0.18, 0.8), conc, b.x, y + 0.09, b.z, 0, b.ry, 0, { name: 'BarrierBase', castShadow: false });
+      add(new THREE.BoxGeometry(b.len * 0.92, 0.72, 0.42), conc, b.x, y + 0.54, b.z, 0, b.ry, 0, { name: 'BarrierBody' });
+      add(new THREE.BoxGeometry(b.len * 0.96, 0.08, 0.48), paint(0xc8c2b8, 0.9, 0.02), b.x, y + 0.92, b.z, 0, b.ry, 0, { name: 'BarrierCap' });
+    });
+
+    const chockSpots = [
+      { x: -88, z: -188, ry: 0.2 }, { x: -85.5, z: -188, ry: 0.2 },
+      { x: 210, z: 210, ry: -0.5 }, { x: 212.2, z: 208.8, ry: -0.5 },
+      { x: -410, z: 205, ry: 0.1 }, { x: -407.5, z: 205.2, ry: 0.1 },
+    ];
+    chockSpots.forEach((w) => {
+      if (blocked(w.x, w.z, 2.5)) return;
+      const y = gY(w.x, w.z);
+      const geo = new THREE.BoxGeometry(0.8, 0.26, 0.34);
+      const m = add(geo, paint(0xf0c43a, 0.85, 0.05), w.x, y + 0.13, w.z, 0, w.ry, 0, { name: 'WheelChock' });
+      // simple wedge feel via a second sloped top block
+      add(new THREE.BoxGeometry(0.72, 0.12, 0.28), rubber, w.x, y + 0.27, w.z, 0, w.ry, 0, { name: 'WheelChockStrip', castShadow: false });
+      void m;
+    });
+
+    const hoseReels = [
+      { x: 125, z: 95, ry: 0.6 },
+      { x: -150, z: 160, ry: -0.3 },
+      { x: -420, z: 150, ry: 1.0 },
+    ];
+    hoseReels.forEach((h) => {
+      if (blocked(h.x, h.z, 3)) return;
+      const y = gY(h.x, h.z);
+      add(new THREE.BoxGeometry(1.3, 0.18, 0.9), steelDark, h.x, y + 0.09, h.z, 0, h.ry, 0, { name: 'HoseReelBase', castShadow: false });
+      add(new THREE.CylinderGeometry(0.52, 0.52, 0.36, 14), paint(0x9a9ea2, 0.55, 0.35), h.x, y + 0.72, h.z, Math.PI / 2, 0, h.ry, { name: 'HoseReelDrum' });
+      add(new THREE.CylinderGeometry(0.56, 0.56, 0.05, 14), steel, h.x + Math.cos(h.ry) * 0.2, y + 0.72, h.z - Math.sin(h.ry) * 0.2, Math.PI / 2, 0, h.ry, { name: 'HoseReelFlange' });
+      add(new THREE.CylinderGeometry(0.56, 0.56, 0.05, 14), steel, h.x - Math.cos(h.ry) * 0.2, y + 0.72, h.z + Math.sin(h.ry) * 0.2, Math.PI / 2, 0, h.ry, { name: 'HoseReelFlange' });
+      add(new THREE.BoxGeometry(0.1, 0.9, 0.1), steelDark, h.x + 0.45, y + 0.54, h.z + 0.28, 0, h.ry, 0, { name: 'HoseReelPost' });
+      add(new THREE.BoxGeometry(0.1, 0.9, 0.1), steelDark, h.x - 0.45, y + 0.54, h.z - 0.28, 0, h.ry, 0, { name: 'HoseReelPost' });
+      add(new THREE.TorusGeometry(0.32, 0.07, 8, 16, Math.PI * 1.6), rubber, h.x + Math.sin(h.ry) * 0.55, y + 0.25, h.z + Math.cos(h.ry) * 0.55, Math.PI / 2, h.ry, 0, { name: 'HoseLoose', castShadow: false });
+    });
+
+    // --- Coastal/nearby: small tracked support vehicle ---
+    const vehicleSpots = [
+      { x: -245, z: 250, ry: -0.45 }, // service yard inland
+      { x: 205, z: 285, ry: 2.7 },
+    ];
+    vehicleSpots.forEach((v) => {
+      if (blocked(v.x, v.z, 5)) return;
+      const y = gY(v.x, v.z);
+      const bodyCol = paint(0xd07a2a, 0.78, 0.12);
+      add(new THREE.BoxGeometry(3.6, 1.1, 2.2), bodyCol, v.x, y + 1.25, v.z, 0, v.ry, 0, { name: 'TrackedVehicleBody' });
+      add(new THREE.BoxGeometry(1.8, 0.8, 1.9), paint(0xc96f24, 0.8, 0.1), v.x - Math.cos(v.ry) * 0.5, y + 2.05, v.z + Math.sin(v.ry) * 0.5, 0, v.ry, 0, { name: 'TrackedVehicleCab' });
+      add(new THREE.BoxGeometry(1.2, 0.45, 0.08), glass, v.x - Math.cos(v.ry) * 1.35, y + 2.15, v.z + Math.sin(v.ry) * 1.35, 0, v.ry, 0, { name: 'TrackedVehicleWindow' });
+      // track housings
+      for (const side of [-1, 1]) {
+        const ox = Math.sin(v.ry) * side * 1.05;
+        const oz = Math.cos(v.ry) * side * 1.05;
+        add(new THREE.BoxGeometry(3.9, 0.75, 0.7), paint(0x3a3f43, 0.9, 0.12), v.x + ox, y + 0.55, v.z + oz, 0, v.ry, 0, { name: 'TrackedVehicleTrack' });
+        // road wheels
+        for (let i = -2; i <= 2; i++) {
+          const tx = v.x + Math.cos(v.ry) * i * 0.72 + ox;
+          const tz = v.z - Math.sin(v.ry) * i * 0.72 + oz;
+          add(new THREE.CylinderGeometry(0.28, 0.28, 0.2, 8), rubber, tx, y + 0.34, tz, Math.PI / 2, 0, v.ry, { name: 'TrackedVehicleWheel' });
+        }
+      }
+      // front blade / utility arm
+      add(new THREE.BoxGeometry(2.4, 0.8, 0.2), steel, v.x + Math.cos(v.ry) * 2.2, y + 0.65, v.z - Math.sin(v.ry) * 2.2, 0.2, v.ry, 0, { name: 'TrackedVehicleBlade' });
+      add(new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6), steelDark, v.x + Math.cos(v.ry) * 1.7, y + 0.95, v.z - Math.sin(v.ry) * 1.7, Math.PI / 2 - 0.4, 0, v.ry, { name: 'TrackedVehicleArm' });
+      // warning beacon
+      add(new THREE.CylinderGeometry(0.12, 0.14, 0.18, 8), paint(0xffa030, 0.4, 0.2), v.x - Math.cos(v.ry) * 0.9, y + 2.55, v.z + Math.sin(v.ry) * 0.9, 0, 0, 0, { name: 'TrackedVehicleBeacon' });
+    });
+
+    // --- Pallet stacks ---
+    const palletSpots = [
+      { x: -205, z: 235, ry: 0.2 }, { x: -201, z: 238, ry: 0.35 },
+      { x: 165, z: 255, ry: -0.4 }, { x: 168, z: 258, ry: -0.1 },
+      { x: -455, z: 205, ry: 0.5 },
+    ];
+    palletSpots.forEach((p, i) => {
+      if (blocked(p.x, p.z, 3)) return;
+      const y = gY(p.x, p.z);
+      const levels = 1 + (i % 3);
+      for (let l = 0; l < levels; l++) {
+        const py = y + 0.08 + l * 0.22;
+        add(new THREE.BoxGeometry(1.4, 0.14, 1.1), paint(0x8a6a45, 0.92, 0.03), p.x, py, p.z, 0, p.ry + l * 0.05, 0, { name: 'Pallet' });
+        // slats
+        for (const sx of [-0.5, 0, 0.5]) {
+          const slx = p.x + Math.cos(p.ry) * sx;
+          const slz = p.z - Math.sin(p.ry) * sx;
+          add(new THREE.BoxGeometry(0.16, 0.16, 1.12), paint(0x7a5d3d, 0.95, 0.02), slx, py - 0.01, slz, 0, p.ry, 0, { name: 'PalletSlat', castShadow: false });
+        }
+      }
+      // cargo box on some pallets
+      if (i % 2 === 0) {
+        add(new THREE.BoxGeometry(1.0, 0.7, 0.85), paint(0x9aa0a4, 0.8, 0.12), p.x, y + 0.18 + levels * 0.22 + 0.35, p.z, 0, p.ry, 0, { name: 'PalletCrate' });
+      }
+    });
+
+    // --- Water barrels ---
+    const barrelSpots = [
+      { x: -190, z: -155 }, { x: -188, z: -153.2 }, { x: -186.2, z: -155.5 },
+      { x: 155, z: -170 }, { x: 157, z: -168.5 },
+      { x: -440, z: 185 }, { x: -438, z: 186.8 }, { x: -436.5, z: 184.5 },
+      { x: 200, z: 270 }, { x: 202, z: 271.5 },
+    ];
+    barrelSpots.forEach((b, i) => {
+      if (blocked(b.x, b.z, 2.5)) return;
+      const y = gY(b.x, b.z);
+      const col = i % 3 === 0 ? 0x2f6ea8 : (i % 3 === 1 ? 0x4a7a8f : 0x7a7f84);
+      add(new THREE.CylinderGeometry(0.48, 0.48, 1.2, 10), paint(col, 0.72, 0.12), b.x, y + 0.6, b.z, 0, i * 0.4, 0, { name: 'WaterBarrel' });
+      add(new THREE.TorusGeometry(0.49, 0.035, 6, 12), steelDark, b.x, y + 0.35, b.z, Math.PI / 2, 0, 0, { name: 'WaterBarrelRing', castShadow: false });
+      add(new THREE.TorusGeometry(0.49, 0.035, 6, 12), steelDark, b.x, y + 0.85, b.z, Math.PI / 2, 0, 0, { name: 'WaterBarrelRing', castShadow: false });
+      add(new THREE.CylinderGeometry(0.5, 0.5, 0.04, 10), paint(0x5b666d, 0.8, 0.15), b.x, y + 1.2, b.z, 0, 0, 0, { name: 'WaterBarrelLid' });
+    });
+  }
+
   function buildTankFarm(scene, groundH) {
     const rm = G.realMap;
     const shellMat = new THREE.MeshStandardMaterial({ color: 0xd8d5cf, roughness: 0.55, metalness: 0.1 });
@@ -11737,21 +12273,21 @@ G.pad = (() => {
         const sz = surfCfg.z0 + (surfCfg.z1 - surfCfg.z0) * i / surfCfg.n;
         const ph = i * 0.65 + Math.sin(sz * 0.0045) * 5.0;
         // Patchy breaker sets (small irregular Gulf surf, not a constant line)
-        const setA = 0.5 + 0.5 * Math.max(0, Math.sin(ts * 0.20 + sz * 0.0021 + i * 0.028));
-        const setB = 0.6 + 0.4 * Math.max(0, Math.sin(ts * 0.34 - sz * 0.0014 + i * 0.017));
-        const set = (0.65 * setA + 0.35 * setB);
+        const setA = 0.5 + 0.5 * Math.max(0, Math.sin(ts * 0.14 + sz * 0.0018 + i * 0.018));
+        const setB = 0.6 + 0.4 * Math.max(0, Math.sin(ts * 0.24 - sz * 0.0011 + i * 0.012));
+        const set = (0.70 * setA + 0.30 * setB);
         for (let r = 0; r < NR; r++) {
-          const w = Math.sin(ts * 0.95 - ph + r * 0.82);
+          const w = Math.sin(ts * 0.55 - ph + r * 0.82);
           let a = Math.max(0, w);
-          // small Gulf breakers: bright inner foam band, quick fade offshore
-          const rowGain = r === 0 ? 0.42 : r === 1 ? 0.86 : r === 2 ? 0.56 : r === 3 ? 0.28 : 0.12;
+          // small Gulf breakers: soft inner foam band, quick fade offshore (no hard line/flicker)
+          const rowGain = r === 0 ? 0.18 : r === 1 ? 0.34 : r === 2 ? 0.20 : r === 3 ? 0.10 : 0.04;
           a = a * a * rowGain * set;
           const k = (i * NR + r) * 3;
           // warm off-white foam with slight sand tint near shore
-          const shoreWarm = r <= 1 ? 0.97 : 0.985;
+          const shoreWarm = r <= 1 ? 0.98 : 0.99;
           arr[k] = a;
           arr[k + 1] = a * shoreWarm;
-          arr[k + 2] = a * (shoreWarm - 0.05);
+          arr[k + 2] = a * (shoreWarm - 0.03);
         }
       }
       surfCol.needsUpdate = true;
@@ -11766,11 +12302,19 @@ G.pad = (() => {
       mc.g.rotation.y = Math.atan2(-o.dz * mc.dir, o.dx * mc.dir);
     }
     if (helo) {
-      const ha = tb * 0.12;
-      helo.position.set(Math.cos(ha) * 300, 140 + Math.sin(tb * 0.5) * 8, Math.sin(ha) * 300);
-      helo.rotation.y = -ha + Math.PI / 2;
-      hRotor.rotation.y = tb * 30;
-      hTailRotor.rotation.x = tb * 40;
+      const bx = helo.userData.baseX ?? 0, by = helo.userData.baseY ?? 0, bz = helo.userData.baseZ ?? 0;
+      const br = helo.userData.baseRot ?? 0;
+      // Parked on helipad with idle rotor spin and subtle vibration (animation hooks preserved)
+      helo.position.set(bx, by + Math.sin(tb * 1.8) * 0.012, bz);
+      helo.rotation.set(Math.sin(tb * 2.2) * 0.0025, br + Math.sin(tb * 0.35) * 0.008, Math.cos(tb * 1.7) * 0.0025);
+      if (hRotor) hRotor.rotation.y = tb * 18.0;
+      if (hTailRotor) hTailRotor.rotation.z = tb * 28.0;
+      const beaconMat = helo.userData.beaconMat;
+      if (beaconMat) beaconMat.emissiveIntensity = 0.25 + (Math.sin(tb * 4.2) > 0.75 ? 2.2 : 0.0);
+      // subtle idle rotor wash on sandy helipad (cheap/throttled)
+      if (G.fx && G.fx.rotorWash && ((performance.now() * 0.001) % 0.18 < 0.02)) {
+        G.fx.rotorWash(bx, by, bz, 0.38);
+      }
     }
     const sunY = U.clamp(G.world.sunDir.y, -0.2, 1);
     const altM = G.fxState ? G.fxState.altM : 0;
@@ -13066,6 +13610,35 @@ G.fx = (() => {
     dust(x, y, z, o = {}) {
       spawn(poolN, x, y, z, o.vx, o.vy, o.vz,
         { size: o.size || 8, grow: o.grow || 6, life: o.life || 14, alpha: o.alpha ?? 0.4, grav: o.grav ?? -1.6, drag: o.drag ?? 0.2, col: o.col || DUST_TAN });
+    },
+    rotorWash(x, y, z, strength = 1) {
+      // Subtle sandy downwash puff (Boca Chica): cheap, safe to call often.
+      if (!poolN || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+      const s = U.clamp(Number.isFinite(Number(strength)) ? Number(strength) : 1, 0, 3);
+      if (s <= 0) return;
+      const n = 1 + ((Math.random() < Math.min(1, 0.55 * s)) ? 1 : 0); // 1-2 puffs
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = rand(0.4, 2.8);
+        const spd = rand(3.5, 9.5) * (0.6 + 0.4 * s);
+        const col = (Math.random() < 0.55) ? DUST_TAN : pick(SMOKE_COASTAL);
+        spawn(poolN,
+          x + Math.cos(a) * r,
+          Math.max(0.15, y + rand(0, 0.35)),
+          z + Math.sin(a) * r,
+          Math.cos(a) * spd + BREEZE.x * 0.12 + jitter(0.8),
+          rand(0.3, 1.6) * (0.5 + 0.5 * s),
+          Math.sin(a) * spd + BREEZE.z * 0.12 + jitter(0.8),
+          {
+            size: rand(4.5, 8.5) * (0.75 + 0.35 * s),
+            grow: rand(5, 10),
+            life: rand(1.6, 3.0) * (0.85 + 0.2 * s),
+            alpha: rand(0.08, 0.16) * Math.min(1, 0.55 + 0.45 * s),
+            grav: -2.0 - rand(0, 0.8),
+            drag: 0.85,
+            col,
+          });
+      }
     },
     update(dt) {
       if (poolN) { stepPool(poolN, dt); stepPool(poolA, dt); }
@@ -15026,16 +15599,10 @@ G.mission = (() => {
       }
       M._plannedFrame = 'helio';
     } else return;
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineBasicMaterial({ color: M.route === 'moon' ? 0x38bdf8 : 0xf97316, transparent: true, opacity: 0.6 }));
-    line.frustumCulled = false; line.renderOrder = 3;
-    line.visible = (s === G.world.scenes.space);
-    s.add(line); M.plannedLine = line;
-    if (!M.trail) {
-      M.trailPts = [];
-      const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffcc44, transparent: true, opacity: 0.9 }));
-      trail.frustumCulled = false; trail.renderOrder = 4; s.add(trail); M.trail = trail;
-    }
+    // Planned/trail lines intentionally disabled: GL lines caused visible flicker/artifacts in space view.
+    M.trailPts = M.trailPts || [];
+    if (M.plannedLine) { M.plannedLine.visible = false; }
+    if (M.trail) { M.trail.visible = false; }
     if (!M.marker) {
       const mk = new THREE.Sprite(new THREE.SpriteMaterial({
         map: G.tex.glow, color: 0xffdd66, transparent: true, opacity: 0.95,
