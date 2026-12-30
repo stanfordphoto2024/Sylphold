@@ -888,12 +888,23 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
   }
 
   function fillPuzzle(puz, lex, seedStr, difficulty){
-    for (let attempt=0; attempt<12; attempt++){
-      const opts = attempt >= 8 ? {maxNodes:30000, maxMs:1500, maxTry:36} : (attempt >= 4 ? {maxNodes:20000, maxMs:1100, maxTry:28} : null);
-      const res = solvePuzzle(puz, lex.byLen, seedStr + '|a' + attempt, difficulty, opts);
-      if (res.ok) return res;
+    const level = (difficulty === 'breeze' || difficulty === 'classic' || difficulty === 'expert') ? difficulty : 'classic';
+    // Try strict pool first, then relax as a last resort so generation never hangs.
+    const pools = level === 'breeze' ? ['breeze','classic','expert']
+                : level === 'classic' ? ['classic','expert']
+                : ['expert'];
+    for (let p=0; p<pools.length; p++){
+      const pool = pools[p];
+      const attempts = (p === 0) ? 6 : 3;
+      for (let attempt=0; attempt<attempts; attempt++){
+        const opts = attempt >= 4 ? {pool, maxNodes:16000, maxMs:900, maxTry:28}
+                   : attempt >= 2 ? {pool, maxNodes:10000, maxMs:600, maxTry:22}
+                   : {pool, maxNodes:8000, maxMs:450, maxTry:18};
+        const res = solvePuzzle(puz, lex.byLen, seedStr + '|a' + p + '_' + attempt, level, opts);
+        if (res.ok) return res;
+      }
     }
-    return solvePuzzle(puz, lex.byLen, seedStr + '|last', difficulty, {maxNodes:50000, maxMs:2200, maxTry:40});
+    return solvePuzzle(puz, lex.byLen, seedStr + '|last', level, {pool:'expert', maxNodes:25000, maxMs:1200, maxTry:32});
   }
   function pickClue(entry, rng){
     if (!entry.clues || !entry.clues.length) return {text: '—', label:'', pos:'x', style:'d'};
@@ -1229,21 +1240,54 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     slot._imageLoading = true; slot._imageMissing = false;
     if (APP.puz && APP.puz.slots[APP.activeSlot] === slot) renderActiveClue();
     try {
-      const title = encodeURIComponent(key);
-      const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${title}&prop=pageimages|pageprops&piprop=thumbnail|name&pithumbsize=640&redirects=1&format=json&origin=*`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('http ' + res.status);
-      const data = await res.json();
-      const pages = Object.values(((data.query||{}).pages)||{});
       let found = null;
-      for (const p of pages){
-        if (p.missing !== undefined) continue;
-        if (p.pageprops && p.pageprops.disambiguation !== undefined) continue;
-        const src = p.thumbnail && p.thumbnail.source;
-        if (!src) continue;
-        found = { src, alt: slot.answer || key, credit: 'Image: Wikipedia / Wikimedia Commons', sourceUrl: 'https://en.wikipedia.org/wiki/' + encodeURIComponent((p.title||key).replace(/ /g,'_')) };
-        break;
+      // 1) Wikipedia page image (semantic match)
+      try {
+        const title = encodeURIComponent(key);
+        const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${title}&prop=pageimages|pageprops&piprop=thumbnail|name&pithumbsize=640&redirects=1&format=json&origin=*`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          const pages = Object.values(((data.query||{}).pages)||{});
+          for (const p of pages){
+            if (p.missing !== undefined) continue;
+            if (p.pageprops && p.pageprops.disambiguation !== undefined) continue;
+            const src = p.thumbnail && p.thumbnail.source;
+            if (!src) continue;
+            found = { src, alt: slot.answer || key, credit: 'Image: Wikipedia / Wikimedia Commons', sourceUrl: 'https://en.wikipedia.org/wiki/' + encodeURIComponent((p.title||key).replace(/ /g,'_')) };
+            break;
+          }
+        }
+      } catch (_) {}
+
+      // 2) Wikimedia Commons search fallback (online image library)
+      if (!found) {
+        try {
+          const q = encodeURIComponent(key);
+          const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=640&format=json&origin=*`;
+          const res = await fetch(url);
+          if (res.ok) {
+            const data = await res.json();
+            const pages = Object.values(((data.query||{}).pages)||{}).sort((a,b)=>(a.index||999)-(b.index||999));
+            for (const p of pages){
+              const infos = p.imageinfo || [];
+              if (!infos.length) continue;
+              const info = infos[0];
+              const mime = String(info.mime||'').toLowerCase();
+              if (!mime.startsWith('image/') || mime === 'image/svg+xml') continue;
+              const title = String(p.title||'').toLowerCase();
+              if (['icon','logo','flag','coat of arms','map','audio','pronunciation','disambig'].some(b=>title.includes(b))) continue;
+              const src = info.thumburl || info.url;
+              if (!src) continue;
+              const meta = info.extmetadata || {};
+              const lic = (meta.LicenseShortName && meta.LicenseShortName.value ? meta.LicenseShortName.value : '').replace(/<[^>]+>/g,'').trim();
+              found = { src, alt: slot.answer || key, credit: (lic ? lic + ' / ' : '') + 'Wikimedia Commons', sourceUrl: info.descriptionurl || ('https://commons.wikimedia.org/wiki/' + encodeURIComponent((p.title||'').replace(/ /g,'_'))) };
+              break;
+            }
+          }
+        } catch (_) {}
       }
+
       APP.imageCache[key] = found; // null or object
       slot._imageLoading = false;
       if (found) { slot.clueImage = found; slot._imageMissing = false; }
