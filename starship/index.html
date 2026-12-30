@@ -15361,7 +15361,7 @@ G.fx = (() => {
 G.cams = (() => {
   const U = G.util;
   const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  let mode = 'chase';
+  let mode = 'track';
   let lastNonCockpit = 'chase';
   let trauma = 0, yawOff = 0, pitchOff = 0, zoom = 1, dragging = false;
   let lastDrag = 0, px = 0, py = 0;
@@ -15584,16 +15584,26 @@ G.cams = (() => {
         if (!trackAnchor || trackScene !== scn || frameChanged) {
           trackScene = scn;
           trackFrame = frame;
-          if (scn === 'pad') trackAnchor = new THREE.Vector3(207, 26, 259);
+          if (scn === 'pad') trackAnchor = new THREE.Vector3(165, 34, 228);
           else if (localSurface) {
             const gY = (M.groundCam && Number.isFinite(M.groundCam.y)) ? M.groundCam.y : (posV.y - L * 0.5);
             const off = Math.max(220 * L, 220);
             trackAnchor = new THREE.Vector3(posV.x + off, gY + Math.max(18, L * 0.6), posV.z + off * 0.75);
           } else {
             const pb = primaryBody(posV);
-            trackAnchor = pb
-              ? posV.clone().addScaledVector(posV.clone().sub(pb.pos).normalize(), Math.max(8000, pb.r * 2))
-              : posV.clone().add(new THREE.Vector3(2000, 800, 2000));
+            if (pb) {
+              const out = posV.clone().sub(pb.pos).normalize();
+              const side = new THREE.Vector3().crossVectors(out, up);
+              if (side.lengthSq() < 1e-6) side.set(1, 0, 0.2);
+              side.normalize();
+              // Start with a 3/4 view: planet as backdrop, ship readable in foreground.
+              trackAnchor.copy(posV)
+                .addScaledVector(out, Math.max(12000, pb.r * 1.6))
+                .addScaledVector(side, Math.max(5000, pb.r * 0.55))
+                .addScaledVector(up, Math.max(2200, pb.r * 0.22));
+            } else {
+              trackAnchor.copy(posV).add(new THREE.Vector3(2000, 800, 2000));
+            }
             trackBodyR = pb ? Math.round(pb.r) : 0;
           }
           if (scn !== 'space') trackBodyR = 0;
@@ -15642,8 +15652,15 @@ G.cams = (() => {
               if (scn === 'space' && (dTrack > maxD * 3 || bodyChanged)) {
                 const pb = pbNow || primaryBody(posV);
                 const dir = pb ? posV.clone().sub(pb.pos).normalize() : toShip.clone().multiplyScalar(-1);
-                trackAnchor.copy(posV).addScaledVector(dir, maxD);
-                trackDir.copy(dir).negate();
+                const side = new THREE.Vector3().crossVectors(dir, up);
+                if (side.lengthSq() < 1e-6) side.set(1, 0, 0.2);
+                side.normalize();
+                // Keep a readable 3/4 angle instead of a flat radial top-down view.
+                trackAnchor.copy(posV)
+                  .addScaledVector(dir, maxD * 0.82)
+                  .addScaledVector(side, maxD * 0.42)
+                  .addScaledVector(up, maxD * 0.18);
+                trackDir.copy(posV).sub(trackAnchor).normalize();
                 snapNext = true;
               } else {
                 trackAnchor.addScaledVector(toShip, 1 - maxD / dTrack);
@@ -15697,7 +15714,15 @@ G.cams = (() => {
               wantPos.y = Math.max(wantPos.y, 6);
             }
             wantLook = wantPos.clone().addScaledVector(look, dTrack);
-            wantLook.y -= dTrack * Math.tan(fovW * Math.PI / 360) * 0.28;
+            let lookDown = 0.28;
+            if (scn === 'pad' && (ph === 'prelaunch' || ph === 'countdown' || ((ph === 'ascent' || ph === 'hotstage') && (M.altM || 0) < 4000))) {
+              // Keep full stack + pad/tower context readable at launch start.
+              lookDown = 0.16;
+            } else if (scn === 'space') {
+              // Slightly less top-heavy framing in space for a more natural angle.
+              lookDown = 0.20;
+            }
+            wantLook.y -= dTrack * Math.tan(fovW * Math.PI / 360) * lookDown;
           }
         }
       } else {
@@ -15746,6 +15771,13 @@ G.cams = (() => {
               sideYaw.normalize();
               const upYaw = new THREE.Vector3().crossVectors(sideYaw, outDir).normalize();
               outDir.addScaledVector(sideYaw, Math.sin(yawOff) * 0.35).addScaledVector(upYaw, Math.sin(pitchOff) * 0.25).normalize();
+            } else {
+              // Default slight 3/4 angle for a more cinematic composition.
+              const sideYaw = new THREE.Vector3().crossVectors(outDir, up);
+              if (sideYaw.lengthSq() > 1e-8) {
+                sideYaw.normalize();
+                outDir.addScaledVector(sideYaw, 0.18).addScaledVector(up, 0.06).normalize();
+              }
             }
             wantPos = posV.clone().addScaledVector(outDir, d);
             wantLook = posV.clone();
@@ -15995,7 +16027,7 @@ G.mission = (() => {
     if (G.rocket && G.rocket.setActive) G.rocket.setActive('pad');
     const padWrap = G.rocket && G.rocket.wrappers && G.rocket.wrappers.pad;
     if (padWrap && padWrap.shipObj) padWrap.shipObj.visible = true;
-    if (G.cams && G.cams.setMode) G.cams.setMode('chase');
+    if (G.cams && G.cams.setMode) G.cams.setMode('track');
     if (G.cams && G.cams.snap) G.cams.snap();
     if (G.pad && G.pad.resetMech) G.pad.resetMech();
   };
@@ -17848,7 +17880,7 @@ G.main = (() => {
       setLoad(0.68, 'PRE-FILTERING PBR TEXTURES · 4K EARTH · LRO ALBEDO · MARS SURVEYOR');
       setLoad(0.82, 'SPOOLING FLIGHT COMPUTER · KEPLER SOLVER · J2000 EPHEMERIS');
       G.cams.bindInput(G.world.renderer.domElement);
-      G.cams.setMode('chase');
+      G.cams.setMode('track');
       G.hud.init();
       G.mission.start('moon');
       G.rocket.setActive('pad');
