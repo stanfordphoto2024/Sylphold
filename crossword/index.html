@@ -206,8 +206,15 @@ html[data-theme="dark"] .cell.revealed .cell-letter{color:#E8C97A;}
   font-size:10px; font-weight:700; letter-spacing:.14em; text-transform:uppercase;
   color:var(--accent); white-space:nowrap; padding-top:3px; min-width:86px;
 }
-.active-clue-text{font-size:15px; line-height:1.65; color:var(--ink); margin:0;}
+.active-clue-text{font-size:15px; line-height:1.65; color:var(--ink); margin:0; min-width:0;}
 .active-clue-text .muted{color:var(--ink-muted);}
+.clue-text-main{display:block;}
+.clue-image-wrap{margin:10px 0 0; display:inline-block; max-width:min(280px, 100%);}
+.clue-image-btn{padding:0; margin:0; border:0; background:none; cursor:pointer; display:block; width:100%;}
+.clue-image-btn:focus-visible{outline:2px solid rgba(212,93,76,.35); outline-offset:2px; border-radius:4px;}
+.clue-image{display:block; width:100%; max-height:180px; object-fit:contain; background:var(--cell); border:1px solid var(--rule); border-radius:3px;}
+.clue-image-credit{margin-top:4px; font-size:10px; line-height:1.4; color:var(--ink-faint);}
+.clue-image-status{margin-top:8px; font-size:12px; color:var(--ink-muted);}
 
 .clues-column{min-width:0; padding-top:6px;}
 .clues-header{
@@ -442,6 +449,8 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
             <button class="action-btn" id="btnRevealPuzzle" type="button">Reveal puzzle</button>
             <span class="action-sep" aria-hidden="true"></span>
             <button class="action-btn" id="btnClearMarks" type="button">Clear checks</button>
+            <span class="action-sep" aria-hidden="true"></span>
+            <button class="action-btn" id="btnExportWords" type="button">Image words</button>
           </div>
         </div>
       </div>
@@ -651,12 +660,13 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     const byLen = {};
     for (const k of Object.keys(entriesByLen)){
       const arr = entriesByLen[k].slice();
-      arr.sort((a,b)=>(a.tier-b.tier)||(a.q-b.q));
+      arr.sort((a,b)=>(a.tier-b.tier)||(a.q-b.q)||(a.w<b.w?-1:a.w>b.w?1:0));
       const seen=new Set(); const out=[];
       for(const e of arr){ if(seen.has(e.w)) continue; seen.add(e.w); out.push(e); }
       byLen[k]=out;
     }
     const lemmaIds = new Map(); let numLemmas=0;
+    const allEntries=[];
     for (const Ls of Object.keys(byLen)){
       for(const e of byLen[Ls]){
         e.lemma = e.lemma || e.w;
@@ -664,18 +674,27 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
         let lid = lemmaIds.get(e.lemma);
         if(lid===undefined){ lid=numLemmas++; lemmaIds.set(e.lemma,lid); }
         e.lid = lid;
+        allEntries.push(e);
       }
     }
+    // Global rank by (tier, q, word) defines difficulty pools.
+    allEntries.sort((a,b)=>(a.tier-b.tier)||(a.q-b.q)||(a.w<b.w?-1:a.w>b.w?1:0));
+    for(let i=0;i<allEntries.length;i++) allEntries[i].grank = i;
+    const LIMITS = { breeze: 16000, classic: 25000, expert: 50000 };
     const BIT={};
     for (const Ls of Object.keys(byLen)){
       const L=+Ls, arr=byLen[Ls], N=arr.length, W=(N+31)>>>5;
-      const all=new Uint32Array(W), t0=new Uint32Array(W), t01=new Uint32Array(W);
-      let n0=0,n01=0;
+      const all=new Uint32Array(W), mBreeze=new Uint32Array(W), mClassic=new Uint32Array(W), mExpert=new Uint32Array(W);
+      let nBreeze=0,nClassic=0,nExpert=0,nAll=0;
       for(let i=0;i<N;i++){
-        const bit=1<<(i&31), w=i>>>5; all[w]|=bit;
-        if(arr[i].tier===0){ t0[w]|=bit; t01[w]|=bit; n0++; n01++; }
-        else if(arr[i].tier===1){ t01[w]|=bit; n01++; }
+        const bit=1<<(i&31), wi=i>>>5; all[wi]|=bit; nAll++;
+        const rnk = arr[i].grank ?? 1e9;
+        if(rnk < LIMITS.breeze){ mBreeze[wi]|=bit; nBreeze++; }
+        if(rnk < LIMITS.classic){ mClassic[wi]|=bit; nClassic++; }
+        if(rnk < LIMITS.expert){ mExpert[wi]|=bit; nExpert++; }
       }
+      // Expert is specified as 35,000-50,000+; use the full lexicon for expert coverage.
+      // (mExpert remains as a 50k cap for reference; actual expert pool uses `all`.)
       const pm=[];
       for(let pos=0;pos<L;pos++){
         const m=[]; for(let c=0;c<26;c++) m.push(new Uint32Array(W));
@@ -689,9 +708,12 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
         for(let c=0;c<26;c++) a[c]=a[c]/tot;
         lf.push(a);
       }
-      BIT[L]={arr,N,W,all,t0,t01,pm,lf,masks:[t0,t01,all],tN:[n0,n01,N]};
+      BIT[L]={arr,N,W,all,mBreeze,mClassic,mExpert,pm,lf,
+        masks:{breeze:mBreeze, classic:mClassic, expert:all, all},
+        tN:{breeze:nBreeze, classic:nClassic, expert:nAll, all:nAll}
+      };
     }
-    return {BIT,numLemmas};
+    return {BIT,numLemmas,LIMITS:{...LIMITS, expert: allEntries.length}};
   }
 
   function buildPuzzleForSolver(puz){
@@ -720,6 +742,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     const sdata = APP._sdata;
     const p2 = buildPuzzleForSolver(puz);
     const S = p2.slots.length;
+    const level = (difficulty === 'breeze' || difficulty === 'classic' || difficulty === 'expert') ? difficulty : 'classic';
 
     function makeSession(){
       const maxDepth=S+2;
@@ -740,7 +763,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       const jitter=o.jitter??6.0;
       const tierPenalty=o.tierPenalty??2.2;
       const minGood=o.minGood||10;
-      const preferLevel=o.preferLevel??0;
+      const pool=o.pool||level;
       const enforceLemma=o.enforceLemma!==false;
       const t0=Date.now();
       const slots=session.puz.slots;
@@ -751,7 +774,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       for(const Ls of Object.keys(sdata.BIT)) used[Ls]=new Uint32Array(sdata.BIT[Ls].W);
       const uLemma=enforceLemma?new Uint32Array((sdata.numLemmas+31)>>>5):null;
       const savedValid=session.savedValid, savedCnt=session.savedCnt, cnt=session.cnt, outCands=session.outCands;
-      for(let i=0;i<S;i++){ const B=sdata.BIT[slots[i].len]; valid[i]=B.all.slice(); cnt[i]=B.tN[preferLevel]; }
+      for(let i=0;i<S;i++){ const B=sdata.BIT[slots[i].len]; valid[i]=B.masks[pool].slice(); cnt[i]=B.tN[pool]; }
       function hasAny(sid){
         const s=slots[sid], B=sdata.BIT[s.len], v=valid[sid], u=used[s.len], W=B.W;
         if(!uLemma){ for(let k=0;k<W;k++) if(v[k]&~u[k]) return true; return false; }
@@ -759,31 +782,27 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
         for(let k=0;k<W;k++){ let x=v[k]&~u[k]; while(x){ const b=31-Math.clz32(x&-x); x&=(x-1); const idx=(k<<5)+b; if(idx>=B.N) continue; const lid=arr[idx].lid; if(!(uLemma[lid>>>5]&(1<<(lid&31)))) return true; } }
         return false;
       }
-      function getCandidates(sid, lv, depth){
+      function getCandidates(sid, depth){
         const s=slots[sid], B=sdata.BIT[s.len], v=valid[sid], u=used[s.len], arr=B.arr, W=B.W;
         const candIdxArr=[]; const candScoreArr=[];
-        for(let attemptLv=lv; attemptLv<=2; attemptLv++){
-          const m=B.masks[attemptLv]; let seen2=0;
-          candIdxArr.length=0; candScoreArr.length=0;
-          for(let k=0;k<W;k++){
-            let x=v[k]&m[k]&~u[k];
-            while(x){ const b=31-Math.clz32(x&-x); x&=(x-1); const idx=(k<<5)+b; if(idx>=B.N) continue;
-              const e=arr[idx]; const lid=e.lid; if(uLemma && (uLemma[lid>>>5]&(1<<(lid&31)))) continue;
-              let sc=0; for(let p=0;p<s.len;p++) sc += (B.lf[p][e.w.charCodeAt(p)-97]||0);
-              sc = sc*100 + rng()*jitter - (e.tier-attemptLv)*tierPenalty - (e.q-4000)*0.00004;
-              seen2++;
-              if(candIdxArr.length < 74){ candIdxArr.push(idx); candScoreArr.push(sc); }
-              else { const j=(rng()*seen2)|0; if(j < 74){ candIdxArr[j]=idx; candScoreArr[j]=sc; } }
-            }
+        const m=B.masks[pool]; let seen2=0;
+        for(let k=0;k<W;k++){
+          let x=v[k]&m[k]&~u[k];
+          while(x){ const b=31-Math.clz32(x&-x); x&=(x-1); const idx=(k<<5)+b; if(idx>=B.N) continue;
+            const e=arr[idx]; const lid=e.lid; if(uLemma && (uLemma[lid>>>5]&(1<<(lid&31)))) continue;
+            let sc=0; for(let p=0;p<s.len;p++) sc += (B.lf[p][e.w.charCodeAt(p)-97]||0);
+            sc = sc*100 + rng()*jitter - (e.tier)*tierPenalty - (e.q-4000)*0.00004;
+            seen2++;
+            if(candIdxArr.length < 74){ candIdxArr.push(idx); candScoreArr.push(sc); }
+            else { const j=(rng()*seen2)|0; if(j < 74){ candIdxArr[j]=idx; candScoreArr[j]=sc; } }
           }
-          const found=Math.min(seen2, 74);
-          const orderIdx=candIdxArr.map((_,i)=>i).sort((a,b)=>candScoreArr[b]-candScoreArr[a]);
-          const take=Math.min(maxTry, found, orderIdx.length);
-          const out = outCands[depth];
-          for(let i=0;i<take;i++) out[i]=candIdxArr[orderIdx[i]];
-          if(found >= minGood || attemptLv===2) return {out,count:take,found};
         }
-        return {out:outCands[depth],count:0,found:0};
+        const found=Math.min(seen2, 74);
+        const orderIdx=candIdxArr.map((_,i)=>i).sort((a,b)=>candScoreArr[b]-candScoreArr[a]);
+        const take=Math.min(maxTry, found, orderIdx.length);
+        const out = outCands[depth];
+        for(let i=0;i<take;i++) out[i]=candIdxArr[orderIdx[i]];
+        return {out,count:take,found};
       }
       let nodes=0;
       function place(sid, wordIdx, depth){
@@ -835,7 +854,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
         const sid=selectSlot();
         if(sid===-1) return true;
         if(cnt[sid]===0 && !hasAny(sid)) return false;
-        const cand = getCandidates(sid, preferLevel, depth);
+        const cand = getCandidates(sid, depth);
         const out=cand.out, count=cand.count;
         for(let i=0;i<count;i++){
           const wi=out[i];
@@ -854,17 +873,15 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     }
 
     const session = makeSession();
-    const baseTries = (difficulty==='easy'? 8 : difficulty==='hard'? 14 : 12);
     const schedules = [
-      {preferLevel:0, maxNodes:7000, maxMs:450, maxTry:16, jitter:5.0},
-      {preferLevel:0, maxNodes:9000, maxMs:500, maxTry:20, jitter:8.0},
-      {preferLevel:1, maxNodes:9000, maxMs:550, maxTry:20, jitter:7.0},
-      {preferLevel:2, maxNodes:12000, maxMs:700, maxTry:24, jitter:8.0},
+      {pool:level, maxNodes:8000, maxMs:500, maxTry:18, jitter:5.0},
+      {pool:level, maxNodes:12000, maxMs:700, maxTry:22, jitter:8.0},
+      {pool:level, maxNodes:16000, maxMs:900, maxTry:26, jitter:9.0},
+      {pool:level, maxNodes:22000, maxMs:1200, maxTry:30, jitter:10.0},
     ];
-    const total = Math.max(baseTries, schedules.length);
-    for(let i=0;i<total;i++){
-      const sc=schedules[Math.min(i,schedules.length-1)];
-      const r=solveAttempt(session, seedStr + '|v3|' + i, Object.assign({}, sc, opts));
+    for(let i=0;i<schedules.length;i++){
+      const sc=schedules[i];
+      const r=solveAttempt(session, seedStr + '|v4|' + level + '|' + i, Object.assign({}, sc, opts));
       if(r.ok) return r;
     }
     return {ok:false, assignment:{}, meta:{nodes:0,ms:0,fail:true}};
@@ -872,11 +889,11 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
 
   function fillPuzzle(puz, lex, seedStr, difficulty){
     for (let attempt=0; attempt<12; attempt++){
-      const opts = attempt >= 6 ? {tierMax:3, nodeLimit:70000, maxTry:120} : (attempt >= 3 ? {nodeLimit:45000, maxTry:90} : null);
+      const opts = attempt >= 8 ? {maxNodes:30000, maxMs:1500, maxTry:36} : (attempt >= 4 ? {maxNodes:20000, maxMs:1100, maxTry:28} : null);
       const res = solvePuzzle(puz, lex.byLen, seedStr + '|a' + attempt, difficulty, opts);
       if (res.ok) return res;
     }
-    return solvePuzzle(puz, lex.byLen, seedStr + '|last', difficulty, {tierMax:3, nodeLimit:120000, maxTry:160});
+    return solvePuzzle(puz, lex.byLen, seedStr + '|last', difficulty, {maxNodes:50000, maxMs:2200, maxTry:40});
   }
   function pickClue(entry, rng){
     if (!entry.clues || !entry.clues.length) return {text: '—', label:'', pos:'x', style:'d'};
@@ -900,6 +917,9 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
   const APP = {
     lex: null,
     lexReady: false,
+    imageMap: null,
+    imageCache: Object.create(null),
+    showClueImage: true,
     difficulty: 'classic',
     seed: '',
     templateIndex: 0,
@@ -1015,6 +1035,8 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       slot.entry = (a && typeof a === 'object') ? a : (typeof a === 'string' ? {w:a, lemma:a, clues:[]} : null);
       slot.answer = slot.entry ? (slot.entry.w || '') : '';
       slot.clue = pickClue(slot.entry || {w:'', clues:[]}, rng);
+      const key = slot.answer.toLowerCase();
+      slot.clueImage = (APP.imageMap && key && APP.imageMap[key]) ? APP.imageMap[key] : null;
     }
     const firstAcross = puz.slots.findIndex(s=>s.dir==='across');
     APP.activeSlot = firstAcross >= 0 ? firstAcross : 0;
@@ -1195,13 +1217,81 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     }
   }
 
+  async function ensureClueImage(slot){
+    if (!slot) return;
+    const key = (slot.answer || '').toLowerCase();
+    if (!key) return;
+    if (slot.clueImage && slot.clueImage.src) return;
+    if (APP.imageMap && APP.imageMap[key]) { slot.clueImage = APP.imageMap[key]; renderActiveClue(); return; }
+    if (APP.imageCache[key] === null) { slot._imageMissing = true; renderActiveClue(); return; }
+    if (APP.imageCache[key]) { slot.clueImage = APP.imageCache[key]; renderActiveClue(); return; }
+    if (slot._imageLoading) return;
+    slot._imageLoading = true; slot._imageMissing = false;
+    if (APP.puz && APP.puz.slots[APP.activeSlot] === slot) renderActiveClue();
+    try {
+      const title = encodeURIComponent(key);
+      const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${title}&prop=pageimages|pageprops&piprop=thumbnail|name&pithumbsize=640&redirects=1&format=json&origin=*`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('http ' + res.status);
+      const data = await res.json();
+      const pages = Object.values(((data.query||{}).pages)||{});
+      let found = null;
+      for (const p of pages){
+        if (p.missing !== undefined) continue;
+        if (p.pageprops && p.pageprops.disambiguation !== undefined) continue;
+        const src = p.thumbnail && p.thumbnail.source;
+        if (!src) continue;
+        found = { src, alt: slot.answer || key, credit: 'Image: Wikipedia / Wikimedia Commons', sourceUrl: 'https://en.wikipedia.org/wiki/' + encodeURIComponent((p.title||key).replace(/ /g,'_')) };
+        break;
+      }
+      APP.imageCache[key] = found; // null or object
+      slot._imageLoading = false;
+      if (found) { slot.clueImage = found; slot._imageMissing = false; }
+      else { slot._imageMissing = true; }
+    } catch (e) {
+      slot._imageLoading = false;
+      slot._imageMissing = true;
+      APP.imageCache[key] = null;
+    }
+    if (APP.puz && APP.puz.slots[APP.activeSlot] === slot) renderActiveClue();
+  }
+
   function renderActiveClue(){
     const label = $('#activeClueLabel');
     const text = $('#activeClueText');
     const slot = APP.puz && APP.puz.slots[APP.activeSlot];
     if (!slot){ label.textContent = '—'; text.innerHTML = '<span class="muted">Select a square or a clue to begin.</span>'; return; }
     label.textContent = `${slot.num} ${slot.dir.toUpperCase()}`;
-    text.innerHTML = clueDisplay(slot) + ` <span class="clue-enum">(${slot.len})</span>`;
+    const img = slot.clueImage;
+    const show = !!APP.showClueImage;
+    let imgHtml = '';
+    if (show && img && img.src) {
+      imgHtml = `
+      <figure class="clue-image-wrap">
+        <button type="button" class="clue-image-btn" id="btnClueImage" aria-label="Close image">
+          <img class="clue-image" src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt || slot.answer || 'Clue image')}" loading="lazy">
+        </button>
+        ${img.credit ? `<figcaption class="clue-image-credit">${escapeHtml(img.credit)}</figcaption>` : ''}
+      </figure>`;
+    } else if (show && slot._imageLoading) {
+      imgHtml = `<div class="clue-image-status">Loading image…</div>`;
+    } else if (show && slot._imageMissing) {
+      imgHtml = `<div class="clue-image-status">No image found for this clue.</div>`;
+    }
+    text.innerHTML = `<span class="clue-text-main">${clueDisplay(slot)} <span class="clue-enum">(${slot.len})</span></span>${imgHtml}`;
+    const btn = $('#btnClueImage');
+    if (btn) btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      APP.showClueImage = false;
+      renderActiveClue();
+    });
+    const main = text.querySelector('.clue-text-main');
+    if (main && !APP.showClueImage) {
+      main.style.cursor = 'pointer';
+      main.title = 'Show image clue';
+      main.addEventListener('click', () => { APP.showClueImage = true; renderActiveClue(); ensureClueImage(slot); });
+    }
   }
 
   function renderProgress(){
@@ -1241,6 +1331,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     const slot = APP.puz.slots[slotId];
     APP.activeSlot = slotId;
     APP.dir = dir || slot.dir;
+    APP.showClueImage = true;
     if (!slot.cells.includes(APP.activeCell)) {
       const empty = slot.cells.find(i => !APP.user[i]);
       APP.activeCell = empty != null ? empty : slot.cells[0];
@@ -1248,6 +1339,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     refreshSelectionClasses();
     syncActiveClueList();
     renderActiveClue();
+    ensureClueImage(slot);
     if (focusGrid) $('#grid').focus({preventScroll:true});
     saveState();
   }
@@ -1274,6 +1366,8 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     }
     refreshSelectionClasses();
     syncActiveClueList();
+    const newSlot = APP.puz.slots[APP.activeSlot];
+    if (newSlot) { APP.showClueImage = true; ensureClueImage(newSlot); }
     renderActiveClue();
     saveState();
   }
@@ -1669,7 +1763,6 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
   }
   function doRevealWord(){
     const slot=APP.puz?.slots[APP.activeSlot]; if(!slot) return;
-    if (!confirm('Reveal this word?')) return;
     revealCells(slot.cells);
     announce('Word revealed.');
   }
@@ -1873,6 +1966,26 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     return true;
   }
 
+  async function loadImageManifest(){
+    if (window.CROSSWORD_IMAGE_MANIFEST && typeof window.CROSSWORD_IMAGE_MANIFEST === 'object') {
+      APP.imageMap = window.CROSSWORD_IMAGE_MANIFEST.images || window.CROSSWORD_IMAGE_MANIFEST;
+      return;
+    }
+    try {
+      const res = await fetch('assets/clue-images/manifest.json', {cache:'no-store'});
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && typeof data === 'object') APP.imageMap = data.images && typeof data.images === 'object' ? data.images : data;
+    } catch (_) { /* optional */ }
+  }
+  function attachImagesToCurrentPuzzle(){
+    if (!APP.puz || !APP.imageMap) return;
+    for (const slot of APP.puz.slots){
+      const key = (slot.answer || '').toLowerCase();
+      slot.clueImage = key && APP.imageMap[key] ? APP.imageMap[key] : null;
+    }
+  }
+
   async function boot(){
     applySavedTheme();
     buildMobileKeyboard();
@@ -1891,6 +2004,8 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       toast('Word list failed to load.', 3500);
       return;
     }
+
+    await loadImageManifest();
 
     const hash = parseHash();
     if (hash){
