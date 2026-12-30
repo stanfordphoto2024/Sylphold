@@ -6653,14 +6653,99 @@ G.tex = (() => {
     const siteDist = Math.hypot(xm, zm);
     const padInfluence = G.util.sstep(420, 40, siteDist);
     if (built || padInfluence > 0.01) {
-      // pale compacted caliche/concrete dust
+      // Base disturbed ground: pale compacted caliche/concrete dust with gravelly breakup.
+      const gravelN = G.noise.fbm(nx * 18 + 55, ny * 18 + 19, 3);
       const caliche = (built ? 0.28 : 0) + padInfluence * 0.42;
-      r = G.util.lerp(r, 176, caliche); g = G.util.lerp(g, 170, caliche * 0.98); b = G.util.lerp(b, 154, caliche * 0.95);
-      // faint grading/tire scuffs (broad streaks, not dots)
+      const gravelMix = G.util.sstep(0.38, 0.72, gravelN) * (0.18 + padInfluence * 0.22);
+      r = G.util.lerp(r, 178, caliche); g = G.util.lerp(g, 171, caliche * 0.98); b = G.util.lerp(b, 154, caliche * 0.95);
+      // Dirt/gravel transition: darker crushed aggregate patches near pad edges and service areas.
+      r = G.util.lerp(r, 138, gravelMix); g = G.util.lerp(g, 131, gravelMix); b = G.util.lerp(b, 116, gravelMix * 0.95);
+
+      // Pad-core concrete: lighter, more uniform slab tone very close to launch mounts.
+      const core = G.util.sstep(150, 28, siteDist);
+      r = G.util.lerp(r, 188, core * 0.55); g = G.util.lerp(g, 184, core * 0.54); b = G.util.lerp(b, 174, core * 0.52);
+      // Fine concrete dust / panel variation (smooth, no speckle).
+      const dustN = G.noise.fbm(nx * 52 + 14, ny * 52 + 61, 3) - 0.5;
+      const dustAmt = (0.35 + core * 0.45) * padInfluence;
+      r += dustN * 10 * dustAmt; g += dustN * 9 * dustAmt; b += dustN * 8 * dustAmt;
+
+      // Subtle slab-to-slab tone breakup so the pad core reads as poured panels, not a flat sheet.
+      const panelToneN = G.noise.fbm(nx * 7.5 + 18, ny * 7.5 + 44, 3) - 0.5;
+      const panelTone = panelToneN * (4.5 + core * 5.5) * padInfluence;
+      r += panelTone; g += panelTone * 0.95; b += panelTone * 0.85;
+
+      // Concrete expansion/cut joints (deterministic grid in meters) with slight edge darkening.
+      if (core > 0.02) {
+        const jointAng = -0.18;
+        const jx = xm * Math.cos(jointAng) - zm * Math.sin(jointAng);
+        const jz = xm * Math.sin(jointAng) + zm * Math.cos(jointAng);
+        const slab = 24;
+        const jfx = Math.abs(jx / slab - Math.round(jx / slab)) * slab;
+        const jfz = Math.abs(jz / slab - Math.round(jz / slab)) * slab;
+        const jxLine = 1 - G.util.sstep(0.35, 1.8, jfx);
+        const jzLine = 1 - G.util.sstep(0.35, 1.8, jfz);
+        // Secondary sawcut grid (fainter) for apron readability.
+        const slab2 = 8;
+        const sfx = Math.abs(jx / slab2 - Math.round(jx / slab2)) * slab2;
+        const sfz = Math.abs(jz / slab2 - Math.round(jz / slab2)) * slab2;
+        const sxLine = 1 - G.util.sstep(0.25, 1.1, sfx);
+        const szLine = 1 - G.util.sstep(0.25, 1.1, sfz);
+        const jointMask = Math.max(jxLine, jzLine) * 0.55 + Math.max(sxLine, szLine) * 0.18;
+        const jointWear = 0.75 + G.noise.fbm(nx * 30 + 6, ny * 30 + 2, 2) * 0.35;
+        const jointAmt = jointMask * core * jointWear;
+        if (jointAmt > 0.001) {
+          r = G.util.lerp(r, r - 18, jointAmt);
+          g = G.util.lerp(g, g - 17, jointAmt);
+          b = G.util.lerp(b, b - 16, jointAmt);
+          // Joint grime / moisture catch in recesses (very subtle).
+          const grime = G.util.sstep(0.62, 0.86, G.noise.fbm(nx * 16 + 140, ny * 16 + 31, 3)) * jointAmt * 0.35;
+          r = G.util.lerp(r, 104, grime); g = G.util.lerp(g, 100, grime); b = G.util.lerp(b, 92, grime);
+        }
+        // Slight panel-edge aggregate exposure (lighter chips near some joints).
+        const chipBand = G.util.sstep(1.0, 2.2, Math.min(jfx, jfz)) * (1 - G.util.sstep(2.2, 4.0, Math.min(jfx, jfz)));
+        const chip = chipBand * core * G.util.sstep(0.58, 0.82, G.noise.fbm(nx * 44 + 70, ny * 44 + 9, 2)) * 0.08;
+        r = G.util.lerp(r, 206, chip); g = G.util.lerp(g, 202, chip); b = G.util.lerp(b, 190, chip);
+      }
+
+      // Darker wet patches / drainage staining (stable low-frequency blobs).
+      const wetN = G.noise.fbm(nx * 6.5 + 120, ny * 6.5 + 33, 4);
+      const wetMask = G.util.sstep(0.62, 0.78, wetN) * (1 - G.util.sstep(0.90, 0.98, wetN));
+      const wetPad = wetMask * G.util.sstep(320, 55, siteDist) * (0.35 + (1 - core) * 0.25);
+      if (wetPad > 0.01) {
+        // damp concrete/caliche: darker, slightly cooler
+        r = G.util.lerp(r, 108, wetPad * 0.55);
+        g = G.util.lerp(g, 106, wetPad * 0.52);
+        b = G.util.lerp(b, 98, wetPad * 0.48);
+      }
+      // Subtle oil/rust staining near pad center (warm-dark, very localized).
+      const stainN = G.noise.fbm(nx * 11 + 210, ny * 11 + 77, 3);
+      const stain = G.util.sstep(0.70, 0.86, stainN) * G.util.sstep(120, 18, siteDist) * 0.22;
+      if (stain > 0.01) {
+        r = G.util.lerp(r, 112, stain); g = G.util.lerp(g, 98, stain); b = G.util.lerp(b, 84, stain);
+      }
+      // Extra faint runoff discoloration streaks down-slope from pad hardware (stable, directional).
+      const runoffBand = 1 - G.util.sstep(0.0, 26, Math.abs((xm * 0.92 + zm * 0.18) + 8));
+      const runoff = runoffBand * G.util.sstep(18, 75, siteDist) * (1 - G.util.sstep(150, 280, siteDist)) * G.util.sstep(0.52, 0.78, G.noise.fbm(nx * 4.5 + 33, ny * 14 + 8, 3)) * 0.10;
+      if (runoff > 0.001) {
+        r = G.util.lerp(r, 126, runoff); g = G.util.lerp(g, 121, runoff); b = G.util.lerp(b, 108, runoff);
+      }
+
+      // Faint grading/tire scuffs (broad streaks, not dots) plus directional access-track ruts.
       const scuff = G.noise.fbm(nx * 42 + 5, ny * 8 + 70, 2);
       const scuff2 = G.noise.fbm(nx * 8 + 20, ny * 34 + 12, 2);
       const mark = (G.util.sstep(0.58, 0.72, scuff) * 0.5 + G.util.sstep(0.60, 0.74, scuff2) * 0.5) * caliche;
       r = G.util.lerp(r, r - 18, mark * 0.35); g = G.util.lerp(g, g - 16, mark * 0.35); b = G.util.lerp(b, b - 14, mark * 0.35);
+      // Directional tire-track bands (approx access-road orientation), darkened compacted ruts.
+      const roadAng = -0.18;
+      const rxm = xm * Math.cos(roadAng) - zm * Math.sin(roadAng);
+      const rzm = xm * Math.sin(roadAng) + zm * Math.cos(roadAng);
+      const lane = Math.abs((rxm + 18) / 22);
+      const laneFrac = Math.abs(lane - Math.round(lane));
+      const track = G.util.sstep(0.18, 0.06, laneFrac) * G.util.sstep(520, 60, Math.abs(rzm)) * G.util.sstep(220, 10, Math.abs(rxm));
+      const trackWear = track * (0.10 + G.noise.fbm(nx * 5 + 9, ny * 20 + 90, 2) * 0.10) * (0.35 + padInfluence * 0.65);
+      if (trackWear > 0.001) {
+        r = G.util.lerp(r, r - 16, trackWear); g = G.util.lerp(g, g - 14, trackWear); b = G.util.lerp(b, b - 12, trackWear);
+      }
     }
 
     // Faint wind-aligned dune ripples / sand streaking.
@@ -6706,21 +6791,119 @@ G.tex = (() => {
     // Subtle service-pad/tire-mark hints around launch site (static, no speckle).
     {
       const padCx = (0 / RANGE + 0.5) * S, padCy = (0.5 - 0 / RANGE) * S;
-      const rPad = (260 / RANGE) * S;
-      const gPad = x.createRadialGradient(padCx, padCy, rPad * 0.1, padCx, padCy, rPad);
-      gPad.addColorStop(0, 'rgba(176,168,150,0.10)');
-      gPad.addColorStop(0.55, 'rgba(150,142,128,0.06)');
+      const rPad = (320 / RANGE) * S;
+      // Dirt/gravel transition halo around the built pad area.
+      const gHalo = x.createRadialGradient(padCx, padCy, rPad * 0.15, padCx, padCy, rPad);
+      gHalo.addColorStop(0, 'rgba(150,140,122,0.05)');
+      gHalo.addColorStop(0.45, 'rgba(126,118,104,0.07)');
+      gHalo.addColorStop(1, 'rgba(120,112,98,0)');
+      x.fillStyle = gHalo; x.fillRect(padCx - rPad, padCy - rPad, rPad * 2, rPad * 2);
+
+      // Concrete/caliche pad core (lighter, worn).
+      const rCore = (150 / RANGE) * S;
+      const gPad = x.createRadialGradient(padCx, padCy, rCore * 0.05, padCx, padCy, rCore);
+      gPad.addColorStop(0, 'rgba(196,190,176,0.16)');
+      gPad.addColorStop(0.35, 'rgba(176,168,150,0.11)');
+      gPad.addColorStop(0.75, 'rgba(150,142,128,0.06)');
       gPad.addColorStop(1, 'rgba(140,132,118,0)');
-      x.fillStyle = gPad; x.fillRect(padCx - rPad, padCy - rPad, rPad * 2, rPad * 2);
+      x.fillStyle = gPad; x.fillRect(padCx - rCore, padCy - rCore, rCore * 2, rCore * 2);
+
+      // Subtle concrete slab joints (readable at close range) aligned to site access orientation.
+      x.save();
+      x.translate(padCx, padCy);
+      x.rotate(-0.18);
+      x.beginPath();
+      x.rect(-rCore, -rCore, rCore * 2, rCore * 2);
+      x.clip();
+      const slabStep = (24 / RANGE) * S;
+      x.strokeStyle = 'rgba(72,68,60,0.13)';
+      x.lineWidth = Math.max(0.8, S / 2048 * 0.9);
+      for (let v = -rCore; v <= rCore; v += slabStep) {
+        x.beginPath(); x.moveTo(v, -rCore); x.lineTo(v, rCore); x.stroke();
+        x.beginPath(); x.moveTo(-rCore, v); x.lineTo(rCore, v); x.stroke();
+      }
+      // Fainter sawcut subdivisions for apron panel breakup.
+      const slabStep2 = (8 / RANGE) * S;
+      x.strokeStyle = 'rgba(78,74,66,0.06)';
+      x.lineWidth = Math.max(0.5, S / 2048 * 0.55);
+      for (let v = -rCore; v <= rCore; v += slabStep2) {
+        x.beginPath(); x.moveTo(v, -rCore); x.lineTo(v, rCore); x.stroke();
+        x.beginPath(); x.moveTo(-rCore, v); x.lineTo(rCore, v); x.stroke();
+      }
+      // Slight panel-to-panel value variation (deterministic checker/tint patches).
+      for (let gx = -6; gx <= 6; gx++) {
+        for (let gy = -6; gy <= 6; gy++) {
+          const pxp = gx * slabStep;
+          const pyp = gy * slabStep;
+          if (pxp * pxp + pyp * pyp > rCore * rCore) continue;
+          const h = ((gx * 73856093) ^ (gy * 19349663)) & 7;
+          if (h > 2) continue;
+          const a = (h === 0 ? 0.028 : h === 1 ? 0.018 : 0.012) * (h % 2 === 0 ? 1 : -1);
+          x.fillStyle = a > 0 ? `rgba(215,210,198,${a})` : `rgba(92,86,76,${-a})`;
+          x.fillRect(pxp, pyp, slabStep, slabStep);
+        }
+      }
+      x.restore();
+
+      // Faint localized staining streaks near pad hardware (deterministic, non-speckled).
+      const stainStrokes = [
+        [18, -10, 64, -28, 1.6, 'rgba(96,84,68,0.055)'],
+        [-26, 34, 20, 78, 1.2, 'rgba(88,78,64,0.045)'],
+        [52, 22, 96, 10, 1.1, 'rgba(104,98,86,0.04)']
+      ];
+      for (const [x0, y0, x1, y1, lw, col] of stainStrokes) {
+        x.strokeStyle = col;
+        x.lineWidth = lw;
+        x.beginPath();
+        x.moveTo(padCx + (x0 / RANGE) * S, padCy + (-y0 / RANGE) * S);
+        x.quadraticCurveTo(padCx + ((x0 + x1) * 0.5 / RANGE) * S + 2, padCy + (-((y0 + y1) * 0.5) / RANGE) * S - 1, padCx + (x1 / RANGE) * S, padCy + (-y1 / RANGE) * S);
+        x.stroke();
+      }
+
+      // Darker wet/drainage patches (smooth ellipses, deterministic placement).
+      const wetPatches = [
+        [38, -62, 34, 16, -0.35, 0.055],
+        [-54, 48, 28, 13, 0.22, 0.045],
+        [12, 96, 22, 10, -0.12, 0.035],
+        [-84, -18, 18, 9, 0.48, 0.03]
+      ];
+      for (const [ox, oy, rx, ry, rot, a] of wetPatches) {
+        x.save();
+        x.translate(padCx + (ox / RANGE) * S, padCy + (-oy / RANGE) * S);
+        x.rotate(rot);
+        x.scale(1, ry / rx);
+        const rg = x.createRadialGradient(0, 0, 0, 0, 0, (rx / RANGE) * S);
+        rg.addColorStop(0, `rgba(74,70,62,${a})`);
+        rg.addColorStop(0.7, `rgba(88,82,72,${a * 0.45})`);
+        rg.addColorStop(1, 'rgba(90,84,74,0)');
+        x.fillStyle = rg;
+        x.beginPath(); x.arc(0, 0, (rx / RANGE) * S, 0, Math.PI * 2); x.fill();
+        x.restore();
+      }
+
+      // Tire tracks / service ruts (paired, subtle) along access orientation.
       x.save();
       x.translate(padCx, padCy);
       x.rotate(-0.18); // rough site access orientation
-      x.strokeStyle = 'rgba(72,66,58,0.08)'; x.lineWidth = 1.2;
-      for (let k = -4; k <= 4; k++) {
-        if (Math.abs(k) === 2) continue;
+      x.lineCap = 'round';
+      for (let k = -3; k <= 3; k++) {
+        if (k === 0) continue;
+        const off = k * 16;
+        const wobble = k * 2.2;
+        for (const side of [-1.7, 1.7]) {
+          x.strokeStyle = 'rgba(62,56,48,0.075)';
+          x.lineWidth = 1.0;
+          x.beginPath();
+          x.moveTo(off + side + wobble - 24, -150);
+          x.quadraticCurveTo(off + side + wobble * 0.4 - 6, -30, off + side - wobble * 0.2 + 8, 150);
+          x.stroke();
+        }
+        // faint center dust smear between ruts
+        x.strokeStyle = 'rgba(120,112,98,0.035)';
+        x.lineWidth = 2.2;
         x.beginPath();
-        x.moveTo(k * 10 - 26, -110);
-        x.quadraticCurveTo(k * 10 - 6, -20, k * 10 + 10, 120);
+        x.moveTo(off + wobble - 24, -145);
+        x.quadraticCurveTo(off + wobble * 0.4 - 6, -30, off - wobble * 0.2 + 8, 145);
         x.stroke();
       }
       x.restore();
@@ -7417,17 +7600,19 @@ G.world = (() => {
     // [altDeg, zenith, horizon, ground, sun, glow] - Boca Chica / South Texas Gulf coast.
     // Humid subtropical maritime air: big blue dome, milky salt/humidity horizon,
     // warm low sun with Mie pooling, and a cool blue-gray sea-haze "ground" (not desert tan).
+    // Ground colors are kept slightly darker/earthier than the horizon haze so the
+    // land-sea horizon reads clearly on prelaunch (real Boca Chica flat delta / Gulf edge).
     [-18, 0x02050a, 0x071018, 0x04070b, 0x000000, 0.00],
     [-9,  0x040b14, 0x121c27, 0x070c11, 0x2a1c12, 0.18],
     [-4,  0x0b1826, 0x3a3132, 0x12171b, 0x6a3a22, 0.48],
-    [-1,  0x16304a, 0xa0684e, 0x243034, 0xec7f44, 0.84],
-    [1.5, 0x234164, 0xd88f63, 0x3a3f42, 0xffaa62, 1.02],
-    [4,   0x2b5278, 0xe6b07f, 0x55605f, 0xffc488, 0.98],
-    [10,  0x356a91, 0xeed2ad, 0x6d7a7d, 0xffddb2, 0.86],
-    [20,  0x2a72a6, 0xe6ece8, 0x7b8a90, 0xffefd6, 0.64],
-    [35,  0x1a74b8, 0xdcecf4, 0x87959d, 0xfff6e8, 0.48],
-    [60,  0x0f6fc0, 0xd7eaf6, 0x8d9aa3, 0xfffaf2, 0.38],
-    [90,  0x0b67b8, 0xd3e8f6, 0x93a0a8, 0xfffcf8, 0.34],
+    [-1,  0x16304a, 0xa0684e, 0x1f2a2d, 0xec7f44, 0.84],
+    [1.5, 0x234164, 0xd88f63, 0x343a3c, 0xffaa62, 1.02],
+    [4,   0x2b5278, 0xe2ab7a, 0x4a5554, 0xffc488, 0.96],
+    [10,  0x356a91, 0xe7caa3, 0x5f6d6c, 0xffddb2, 0.84],
+    [20,  0x2a72a6, 0xdfe8e6, 0x6b7b7c, 0xffefd6, 0.62],
+    [35,  0x1a74b8, 0xd6e8f2, 0x76868c, 0xfff6e8, 0.46],
+    [60,  0x0f6fc0, 0xd2e6f4, 0x7d8d96, 0xfffaf2, 0.36],
+    [90,  0x0b67b8, 0xcee4f4, 0x84949d, 0xfffcf8, 0.32],
   ];
   function padSkyPalette(altDeg) {
     const K = SKY_KEYS;
@@ -7475,16 +7660,16 @@ G.world = (() => {
           vec3 col = mix(uHorizon, uZenith, t);
           col = mix(col, uGround, smoothstep(0.0, -0.10, h));
           /* maritime aerosol veil: salt/humidity whitening near the sea-level horizon */
-          float seaHaze = exp(-abs(h) * 6.0) * (1.0 - altK);
-          vec3 hazeCol = mix(uHorizon, vec3(0.90, 0.95, 1.0), 0.35);
-          col = mix(col, hazeCol, seaHaze * 0.18);
+          float seaHaze = exp(-abs(h) * 7.0) * (1.0 - altK);
+          vec3 hazeCol = mix(uHorizon, vec3(0.86, 0.92, 0.97), 0.22);
+          col = mix(col, hazeCol, seaHaze * 0.11);
           /* distant warm-water shimmer: slight warm lift in the low sunward horizon band */
           vec2 sunAzDir = vec2(uSunDir.x, uSunDir.z);
           vec2 dAz = vec2(d.x, d.z);
           float sunAzLen = length(sunAzDir);
           float dAzLen = length(dAz);
           float sunAz = (sunAzLen > 0.001 && dAzLen > 0.001) ? max(0.0, dot(dAz / dAzLen, sunAzDir / sunAzLen)) : 0.0;
-          col += uSunCol * (0.018 * seaHaze * pow(sunAz, 4.0)) * (1.0 - altK);
+          col += uSunCol * (0.014 * seaHaze * pow(sunAz, 4.0)) * (1.0 - altK);
           /* Mie glow around the sun, pooled along the horizon at low sun */
           float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
           float low = 1.0 - clamp(uSunDir.y * 2.5, 0.0, 1.0);
@@ -7545,7 +7730,7 @@ G.world = (() => {
     sun.shadow.mapSize.set(G.util.isMobile() ? 1024 : 2048, G.util.isMobile() ? 1024 : 2048);
     sun.shadow.camera.left = -600; sun.shadow.camera.right = 600;
     sun.shadow.camera.top = 600; sun.shadow.camera.bottom = -600;
-    sun.shadow.camera.far = 4000; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
+    sun.shadow.camera.far = 4000; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.45;
     s.add(sun); s.add(sun.target);
     padLights.sun = sun;
     padLights.sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: G.tex.sunDisc, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -7594,7 +7779,7 @@ G.world = (() => {
       const sp = G.sunPos(date || new Date(), cfg.SITE_LAT, cfg.SITE_LON);
       alt = sp.alt; az = sp.az;
     } else {
-      const presets = { day: [42 * Math.PI / 180, 160 * Math.PI / 180], golden: [11 * Math.PI / 180, 110 * Math.PI / 180], dusk: [1.5 * Math.PI / 180, 98 * Math.PI / 180], night: [-9 * Math.PI / 180, 260 * Math.PI / 180] };
+      const presets = { day: [42 * Math.PI / 180, 160 * Math.PI / 180], golden: [13 * Math.PI / 180, 112 * Math.PI / 180], dusk: [1.5 * Math.PI / 180, 98 * Math.PI / 180], night: [-9 * Math.PI / 180, 260 * Math.PI / 180] };
       [alt, az] = presets[mode] || presets.day;
     }
     sunDirV.set(Math.cos(alt) * Math.sin(az), Math.sin(alt), Math.cos(alt) * Math.cos(az)).normalize();
@@ -7619,23 +7804,23 @@ G.world = (() => {
       padLights.sunDisc.position.copy(sunDirV).multiplyScalar(7000);
       padLights.sunHalo.position.copy(sunDirV).multiplyScalar(6990);
       padLights.sunDisc.visible = padLights.sunHalo.visible = showSun;
-      padLights.sunDisc.material.opacity = showSun ? U.lerp(0.44, 0.52, lowSun) : 0;
-      padLights.sunHalo.material.opacity = showSun ? U.lerp(0.03, 0.08, lowSun) : 0;
-      padLights.sunHalo.material.color.setHSL(0.09 - 0.03 * lowSun, 0.8, 0.7);
-      padLights.sunHalo.scale.setScalar(U.lerp(110, 180, lowSun));
+      padLights.sunDisc.material.opacity = showSun ? U.lerp(0.42, 0.50, lowSun) : 0;
+      padLights.sunHalo.material.opacity = showSun ? U.lerp(0.022, 0.06, lowSun) : 0;
+      padLights.sunHalo.material.color.setHSL(0.09 - 0.03 * lowSun, 0.75, 0.68);
+      padLights.sunHalo.scale.setScalar(U.lerp(100, 160, lowSun));
     }
     const up = U.clamp(Math.sin(alt) * 2.4 + 0.08, 0, 1);
     const warm = U.sstep(14 * Math.PI / 180, 1 * Math.PI / 180, Math.max(alt, 0));
     // Warm Gulf-coast sun; humid air softens direct light slightly vs dry desert.
-    sun.color.setHSL(0.098 - 0.028 * warm, 0.14 + 0.58 * warm, 0.63);
-    sun.intensity = 2.85 * up;
+    sun.color.setHSL(0.098 - 0.028 * warm, 0.14 + 0.58 * warm, 0.64);
+    sun.intensity = 3.25 * up;
     // Humid coastal sky bounces more diffuse light (softer shadows, less desert contrast).
     // Floor keeps prelaunch pad readable at low sun; day remains contrasty but not washed out.
-    padLights.hemi.intensity = 0.28 + 0.56 * up;
-    padLights.hemi.color.setHSL(0.58, 0.18, 0.62);       // blue-sky fill from above
-    padLights.hemi.groundColor.setHSL(0.12, 0.10, 0.28);  // warm sand/sea-haze bounce
-    if (padLights.rim) padLights.rim.intensity = 0.08 + 0.84 * up;
-    if (padLights.fill) padLights.fill.intensity = 0.07 + 0.42 * up;
+    padLights.hemi.intensity = 0.32 + 0.54 * up;
+    padLights.hemi.color.setHSL(0.58, 0.14, 0.62);       // blue-sky fill from above
+    padLights.hemi.groundColor.setHSL(0.10, 0.10, 0.28);  // warm sand/sea-haze bounce
+    if (padLights.rim) padLights.rim.intensity = 0.08 + 0.82 * up;
+    if (padLights.fill) padLights.fill.intensity = 0.06 + 0.38 * up;
     if (padLights.rim) padLights.rim.position.set(-sunDirV.x * 2400, 700, -sunDirV.z * 2400);
     if (padLights.fill) padLights.fill.position.set(sunDirV.z * 2000, 500, -sunDirV.x * 2000);
     const nightish = alt < -0.05;
@@ -7656,12 +7841,15 @@ G.world = (() => {
     // Coastal maritime haze: milky horizon-colored air light, denser than dry inland air.
     // Keeps distant Gulf/flat delta low-contrast, like real humid South Texas visibility.
     // Tuned to avoid a washed-out white veil: keep horizon hue, modest sun warmth, no over-bright multiplier.
+    // Blend toward ground tone so the 3D fogged terrain meets the sky dome's below-horizon color cleanly.
     const fogCol = pal.horizon.clone()
       .lerp(pal.zenith, 0.06)
-      .lerp(new THREE.Color(0xd7e6ef), 0.18)
-      .lerp(pal.sun, 0.025)
-      .multiplyScalar(1.55);
-    W._padFogBase = 2.0e-5 + 1.2e-5 * (1 - up);
+      .lerp(pal.ground, 0.10)
+      .lerp(new THREE.Color(0xc9d9e4), 0.08)
+      .lerp(pal.sun, 0.015)
+      .multiplyScalar(1.03);
+    // Slightly thinner than before so pad/ground textures read clearly at prelaunch distances.
+    W._padFogBase = 1.45e-5 + 0.95e-5 * (1 - up);
     scenes.pad.fog = new THREE.FogExp2(fogCol, W._padFogBase);
     return { alt, az };
   };
@@ -8522,9 +8710,9 @@ G.world = (() => {
     return s;
   }
 
-  const EXPO = { pad: 0.66, space: 1.18, moon: 2.4, mars: 1.02 };
+  const EXPO = { pad: 0.74, space: 1.18, moon: 2.4, mars: 1.02 };
   const BLOOM = {
-    pad: { strength: 0.42, threshold: 0.98 },
+    pad: { strength: 0.32, threshold: 1.04 },
     space: { strength: 0.34, threshold: 0.80 },
     moon: { strength: 0.18, threshold: 0.92 },
     mars: { strength: 0.18, threshold: 0.92 },
@@ -8617,7 +8805,7 @@ G.world = (() => {
     if (active === 'pad' && scenes.pad.fog && W._padFogBase) {
       // Humid marine boundary layer thins with altitude (coastal haze over Gulf/flat delta).
       // Shallower scale height keeps the milky Gulf-coast horizon while clearing overhead quickly.
-      scenes.pad.fog.density = W._padFogBase * Math.exp(-Math.max(0, cam.position.y) / 6500);
+      scenes.pad.fog.density = W._padFogBase * Math.exp(-Math.max(0, cam.position.y) / 5800);
     }
     const pE = G.planetPos(date, 'earth'), pM = G.planetPos(date, 'mars'), pMoon = G.moonPos(date);
     const sE = G.eclToScene(pE), sM = G.eclToScene(pM), sMoon = G.eclToScene(pMoon);
@@ -8867,6 +9055,8 @@ G.env = (() => {
     const css = k => (u[k] && u[k].value ? u[k].value.getStyle() : '#000000');
     const zen = css('uZenith'), hor = css('uHorizon'), gnd = css('uGround'), sunC = css('uSunCol');
     const sd = (u.uSunDir && u.uSunDir.value) ? u.uSunDir.value.clone().normalize() : new THREE.Vector3(0.35, 0.55, 0.2).normalize();
+    const su = (0.5 + Math.atan2(sd.z, sd.x) / (Math.PI * 2)) * 256;
+    const sv = (0.5 - Math.asin(THREE.MathUtils.clamp(sd.y, -1, 1)) / Math.PI) * 128;
     const c = document.createElement('canvas'); c.width = 256; c.height = 128;
     const x = c.getContext('2d');
 
@@ -8879,8 +9069,8 @@ G.env = (() => {
     gr.addColorStop(0.54, '#b9c7c2');   // low haze over flats/water
     gr.addColorStop(0.62, gnd);
     gr.addColorStop(0.78, '#8a7a63');   // Boca Chica sand / caliche
-    gr.addColorStop(0.90, '#6a6a61');   // darker wet concrete / soil mix
-    gr.addColorStop(1.00, '#545a58');
+    gr.addColorStop(0.90, '#676a63');   // darker wet concrete / soil mix
+    gr.addColorStop(1.00, '#4b5556');   // damp coastal ground / shadowed flats
     x.fillStyle = gr; x.fillRect(0, 0, 256, 128);
 
     // Soft horizon humidity bloom (Gulf moisture scatters light).
@@ -8892,43 +9082,71 @@ G.env = (() => {
     x.fillStyle = hz; x.fillRect(0, 44, 256, 34);
 
     // Gulf of Mexico / South Bay water band on lower hemisphere (eastward reflection cue).
-    const wg = x.createLinearGradient(0, 72, 0, 112);
+    const wg = x.createLinearGradient(0, 72, 0, 116);
     wg.addColorStop(0, 'rgba(56,112,126,0)');
-    wg.addColorStop(0.35, 'rgba(58,126,138,0.28)');
-    wg.addColorStop(0.62, 'rgba(44,104,116,0.20)');
-    wg.addColorStop(1, 'rgba(34,74,82,0)');
-    x.fillStyle = wg; x.fillRect(0, 72, 256, 40);
+    wg.addColorStop(0.28, 'rgba(62,132,142,0.30)');
+    wg.addColorStop(0.58, 'rgba(44,104,116,0.24)');
+    wg.addColorStop(1, 'rgba(28,68,78,0.04)');
+    x.fillStyle = wg; x.fillRect(0, 72, 256, 44);
+
+    // Sun reflection column on water (gives stainless steel / wet ground a readable glint).
+    const sunX = ((su % 256) + 256) % 256;
+    const waterY = 92;
+    const sunGlow = x.createRadialGradient(sunX, waterY, 0, sunX, waterY, 46);
+    sunGlow.addColorStop(0, 'rgba(255,244,214,0.22)');
+    sunGlow.addColorStop(0.18, 'rgba(255,232,186,0.14)');
+    sunGlow.addColorStop(0.45, 'rgba(170,210,214,0.07)');
+    sunGlow.addColorStop(1, 'rgba(120,170,180,0)');
+    x.fillStyle = sunGlow;
+    x.fillRect(0, 70, 256, 50);
 
     // Subtle water glint streaks (humid, lightly rippled coastal water).
     x.save();
-    x.globalAlpha = 0.10;
-    x.strokeStyle = '#cfe6ea';
+    x.strokeStyle = '#d6ebee';
     x.lineWidth = 1;
-    for (let i = 0; i < 7; i++) {
-      const yy = 84 + i * 3.2;
+    for (let i = 0; i < 8; i++) {
+      const yy = 83 + i * 3.0;
+      const spread = 18 + i * 10;
+      const fade = 1 - i / 9;
+      x.globalAlpha = 0.035 + fade * 0.075;
       x.beginPath();
-      x.moveTo(18 + i * 9, yy);
-      x.quadraticCurveTo(128, yy + (i % 2 ? 1.2 : -1.0), 238 - i * 7, yy + 0.6);
+      x.moveTo(sunX - spread - 28 + (i % 2) * 6, yy);
+      x.quadraticCurveTo(sunX, yy + (i % 2 ? 1.4 : -1.1), sunX + spread + 24 - (i % 2) * 5, yy + 0.5);
       x.stroke();
     }
     x.restore();
 
     // Sandy coastal flats / wet-pad dark patch near horizon for realistic reflections.
-    const sand = x.createLinearGradient(0, 76, 0, 102);
-    sand.addColorStop(0, 'rgba(168,146,112,0)');
-    sand.addColorStop(0.45, 'rgba(160,138,104,0.16)');
-    sand.addColorStop(1, 'rgba(120,104,84,0)');
-    x.fillStyle = sand; x.fillRect(0, 76, 256, 26);
-    const padWet = x.createRadialGradient(128, 96, 2, 128, 96, 54);
-    padWet.addColorStop(0, 'rgba(92,96,96,0.22)');   // damp concrete pad area
-    padWet.addColorStop(0.45, 'rgba(112,110,100,0.10)');
+    const sand = x.createLinearGradient(0, 76, 0, 104);
+    sand.addColorStop(0, 'rgba(172,150,116,0)');
+    sand.addColorStop(0.42, 'rgba(166,144,110,0.20)');  // tan caliche/sand flats
+    sand.addColorStop(1, 'rgba(118,102,82,0)');
+    x.fillStyle = sand; x.fillRect(0, 76, 256, 28);
+
+    // Damp concrete pad: darker, slightly cool center with a subtle wet sheen.
+    const padWet = x.createRadialGradient(128, 98, 2, 128, 98, 62);
+    padWet.addColorStop(0, 'rgba(74,82,86,0.28)');    // wet concrete core
+    padWet.addColorStop(0.35, 'rgba(96,104,104,0.16)');
+    padWet.addColorStop(0.72, 'rgba(120,118,106,0.07)'); // blend to dry sand/concrete
     padWet.addColorStop(1, 'rgba(112,110,100,0)');
-    x.fillStyle = padWet; x.fillRect(74, 74, 108, 48);
+    x.fillStyle = padWet; x.fillRect(64, 74, 128, 54);
+
+    // Fresnel-like sky sheen on wet concrete (subtle, keeps pad readable in metal reflections).
+    const wetSheen = x.createLinearGradient(0, 80, 0, 98);
+    wetSheen.addColorStop(0, 'rgba(190,206,214,0)');
+    wetSheen.addColorStop(0.45, 'rgba(176,194,202,0.07)');
+    wetSheen.addColorStop(1, 'rgba(120,132,136,0)');
+    x.fillStyle = wetSheen; x.fillRect(86, 80, 84, 18);
+
+    // Darker apron edge gives stainless/metal something to reflect besides sky.
+    const apron = x.createLinearGradient(0, 96, 0, 128);
+    apron.addColorStop(0, 'rgba(58,62,62,0)');
+    apron.addColorStop(0.35, 'rgba(58,64,66,0.12)');
+    apron.addColorStop(1, 'rgba(38,44,46,0.18)');
+    x.fillStyle = apron; x.fillRect(0, 96, 256, 32);
 
     // Sun disc + humid halo. Keep reflections warm but restrained so metal/water
     // reads as coastal daylight, not a washed-out white hotspot.
-    const su = (0.5 + Math.atan2(sd.z, sd.x) / (Math.PI * 2)) * 256;
-    const sv = (0.5 - Math.asin(THREE.MathUtils.clamp(sd.y, -1, 1)) / Math.PI) * 128;
     const glow = (u.uGlow && u.uGlow.value ? u.uGlow.value : 0.3);
     const haze = x.createRadialGradient(su, sv, 0, su, sv, 44);
     haze.addColorStop(0, 'rgba(255,248,228,0.48)');
@@ -9434,7 +9652,17 @@ G.pad = (() => {
     for (let i = 1; i < blvd.length; i++) {
       const x0 = blvd[i - 1][0], z0 = blvd[i - 1][1], x1 = blvd[i][0], z1 = blvd[i][1];
       const L = Math.hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L;
-      wall(x0 + px * 5.5, z0 + pz * 5.5, x1 + px * 5.5, z1 + pz * 5.5, 0.45, 0.55, railMat);
+      // Broken guardrail segments to avoid a long continuous strip/line artifact on the ground edge.
+      const segLen = 10, gap = 6, step = segLen + gap;
+      const nSeg = Math.max(1, Math.floor((L + gap) / step));
+      for (let s = 0; s < nSeg; s++) {
+        const t0 = (s * step) / L;
+        const t1 = Math.min(1, (s * step + segLen) / L);
+        if (t1 <= t0) continue;
+        const ax = x0 + (x1 - x0) * t0, az = z0 + (z1 - z0) * t0;
+        const bx = x0 + (x1 - x0) * t1, bz = z0 + (z1 - z0) * t1;
+        wall(ax + px * 5.5, az + pz * 5.5, bx + px * 5.5, bz + pz * 5.5, 0.32, 0.28, railMat);
+      }
     }
     if (wallGeos.length) {
       const wm = new THREE.Mesh(mergeGeo(wallGeos), railMat);
@@ -9636,10 +9864,13 @@ G.pad = (() => {
     P.groundAt = groundH;
     // Helipad + parked utility helicopter (realistic static display / idle)
     {
-      const hx = lotX + 72, hz = lotZ + 56;
-      // nudge onto valid land if needed
+      // Placed in the foreground-side of the main prelaunch pad camera shot (camera ~167,133,303 looking ~0,49,0),
+      // off to the side of OLM/tower/catch/roads and outside pad keepouts.
+      const hx = 195, hz = 175;
+      // nudge onto valid land / away from pad keepout if needed
       let hpx = hx, hpz = hz;
-      for (let tries = 0; tries < 10 && G.tex.landF(hpx, hpz) <= 0; tries++) { hpx -= 8; hpz -= 4; }
+      const helipadKeepout = (x, z) => Math.hypot(x, z) < 170 || Math.hypot(x - PAD2[0], z - PAD2[1]) < 150 || (Math.abs(x) < 95 && Math.abs(z) < 80);
+      for (let tries = 0; tries < 14 && (G.tex.landF(hpx, hpz) <= 0 || helipadKeepout(hpx, hpz)); tries++) { hpx += 8; hpz += 4; }
       const hpy = groundH(hpx, hpz);
       const helipadR = 9.5;
 
@@ -9662,9 +9893,9 @@ G.pad = (() => {
         const a = i / 12 * Math.PI * 2;
         const lx = hpx + Math.cos(a) * (helipadR - 0.45), lz = hpz + Math.sin(a) * (helipadR - 0.45);
         const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.16, 8), new THREE.MeshStandardMaterial({ color: 0x445055, roughness: 0.6, metalness: 0.5 }));
-        lamp.position.set(lx, hpy + 0.43, lz); scene.add(lamp);
+        lamp.position.set(lx, hpy + 0.445, lz); scene.add(lamp); // sits on helipad top (tiny clearance)
         const lens = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshStandardMaterial({ color: 0xd8ffe8, emissive: 0x88ffbb, emissiveIntensity: 0.4, roughness: 0.2 }));
-        lens.position.set(lx, hpy + 0.54, lz); scene.add(lens);
+        lens.position.set(lx, hpy + 0.555, lz); scene.add(lens);
       }
 
       // Windsock near helipad
@@ -9715,8 +9946,8 @@ G.pad = (() => {
       }
       const chockMat = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.8, metalness: 0.05 });
       for (const [cx, cz, ry] of [[hpx - 1.4, hpz - 2.4, 0.15], [hpx + 1.6, hpz - 2.2, -0.1]]) {
-        const cy = groundH(cx, cz);
-        const ch = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.28), chockMat); ch.position.set(cx, cy + 0.11, cz); ch.rotation.y = ry; scene.add(ch);
+        // Place on helipad surface (not terrain) to avoid sinking into concrete pad.
+        const ch = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.28), chockMat); ch.position.set(cx, hpy + 0.475, cz); ch.rotation.y = ry; scene.add(ch);
       }
 
       // Small utility ATV / cart near helipad
@@ -9748,7 +9979,7 @@ G.pad = (() => {
       const paintAccentMat = new THREE.MeshStandardMaterial({ color: 0xe4572e, roughness: 0.45, metalness: 0.12 });
       const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.55, metalness: 0.45 });
       const metalMat = new THREE.MeshStandardMaterial({ color: 0x8c939a, roughness: 0.32, metalness: 0.82 });
-      const glassMat = new THREE.MeshStandardMaterial({ color: 0x253947, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x253947, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
       const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.95, metalness: 0.05 });
 
       // Fuselage belly / cabin
@@ -9878,7 +10109,7 @@ G.pad = (() => {
       const step2 = step.clone(); step2.position.z = -1.08; helo.add(step2);
 
       // Position helicopter parked on helipad (skid shoes sit on pad surface)
-      const heloBaseY = hpy + 0.12; // pad top ~hpy+0.36 minus skid bottom clearance
+      const heloBaseY = hpy + 0.13; // pad top ~hpy+0.36 minus skid bottom clearance (+small offset to avoid z-fighting)
       helo.position.set(hpx, heloBaseY, hpz);
       helo.rotation.y = -0.55;
       helo.scale.setScalar(1.05);
@@ -9945,9 +10176,17 @@ G.pad = (() => {
     }
 
     // Gulf shoreline surf: small irregular breakers + shallow sandy shelf tint
+    // Broken into short patches with varied width/opacity so it reads as natural shore variation, not continuous lines.
     const surfRows = [2, 10, 24, 46, 82], shRows = [20, 70, 150, 300, 520, 820];
     const surfN = 240, surfZ0 = -2800, surfZ1 = 2800;
     const sp = [], si = [], shp = [], shi = [];
+    const shorePatch = (i, kind) => {
+      // Deterministic irregular patch mask (gaps break up long strip bands).
+      const a = Math.sin(i * 0.73 + kind * 1.7) * 0.5 + 0.5;
+      const b = Math.sin(i * 0.19 - kind * 0.4) * 0.5 + 0.5;
+      const c = Math.sin(i * 0.041 + 0.9) * 0.5 + 0.5;
+      return (a * 0.55 + b * 0.30 + c * 0.15);
+    };
     for (let i = 0; i <= surfN; i++) {
       const sz = surfZ0 + (surfZ1 - surfZ0) * i / surfN;
       const sx = shoreX(sz);
@@ -9955,7 +10194,7 @@ G.pad = (() => {
       let nx = -tz / tl, nz = tx / tl;
       if (G.tex.landF(sx + nx * 30, sz + nz * 30) > 0) { nx = -nx; nz = -nz; }
       // Vary breaker width a bit along shore (natural small Gulf chop / set irregularity)
-      const widthVar = 0.75 + 0.25 * Math.sin(sz * 0.006) + 0.12 * Math.sin(sz * 0.019 + 0.8) + 0.06 * Math.sin(sz * 0.041 - 0.3);
+      const widthVar = 0.72 + 0.28 * Math.sin(sz * 0.006) + 0.16 * Math.sin(sz * 0.019 + 0.8) + 0.08 * Math.sin(sz * 0.041 - 0.3);
       let shift = 0;
       while (shift < 260 && !surfRows.every(o => G.tex.landF(sx + nx * (o * widthVar + shift), sz + nz * (o * widthVar + shift)) <= 0)) shift += 6;
       const wetOff = o => {
@@ -9964,23 +10203,31 @@ G.pad = (() => {
         while (k < shift + 260 && G.tex.landF(sx + nx * (oo + k), sz + nz * (oo + k)) > 0) k += 6;
         return k;
       };
+      const jitter = Math.sin(sz * 0.017 + 0.6) * 1.8;
       for (const o of surfRows) {
         const k = wetOff(o), oo = o * widthVar;
-        sp.push(sx + nx * (oo + k), 0.055 + o * 0.00028, sz + nz * (oo + k));
+        sp.push(sx + nx * (oo + k + jitter * (0.15 + o * 0.002)), 0.052 + o * 0.00022, sz + nz * (oo + k + jitter * (0.15 + o * 0.002)));
       }
       for (const o of shRows) {
-        const k = wetOff(Math.min(o, 120)), oo = o * (0.88 + 0.12 * widthVar);
-        shp.push(sx + nx * (oo + k), 0.032, sz + nz * (oo + k));
+        const k = wetOff(Math.min(o, 120)), oo = o * (0.86 + 0.14 * widthVar);
+        shp.push(sx + nx * (oo + k + jitter * 0.25), 0.03, sz + nz * (oo + k + jitter * 0.25));
       }
     }
     for (let i = 0; i < surfN; i++) {
-      for (let r = 0; r < surfRows.length - 1; r++) {
-        const a = i * surfRows.length + r, b = a + surfRows.length;
-        si.push(a, a + 1, b, a + 1, b + 1, b);
+      const foamOn = shorePatch(i, 1) > 0.34;
+      // Skip some segments entirely and soften others to avoid a continuous white shoreline line.
+      if (foamOn) {
+        for (let r = 0; r < surfRows.length - 1; r++) {
+          const a = i * surfRows.length + r, b = a + surfRows.length;
+          si.push(a, a + 1, b, a + 1, b + 1, b);
+        }
       }
-      for (let r = 0; r < shRows.length - 1; r++) {
-        const c = i * shRows.length + r, e = c + shRows.length;
-        shi.push(c, c + 1, e, c + 1, e + 1, e);
+      const shOn = shorePatch(i, 2) > 0.22;
+      if (shOn) {
+        for (let r = 0; r < shRows.length - 1; r++) {
+          const c = i * shRows.length + r, e = c + shRows.length;
+          shi.push(c, c + 1, e, c + 1, e + 1, e);
+        }
       }
     }
     const surfGeo = new THREE.BufferGeometry();
@@ -9989,24 +10236,27 @@ G.pad = (() => {
     surfGeo.setIndex(si);
     surfCol = surfGeo.getAttribute('color');
     surfCfg = { n: surfN, rows: surfRows.length, z0: surfZ0, z1: surfZ1 };
-    foamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.22, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    foamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.14, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const foam = new THREE.Mesh(surfGeo, foamMat);
     foam.renderOrder = 1.8; foam.name = 'SurfFoam'; scene.add(foam);
     const shGeo = new THREE.BufferGeometry();
     const shc = [];
     for (let i = 0; i <= surfN; i++) for (let r = 0; r < shRows.length; r++) {
       const t = r / (shRows.length - 1);
-      const f = Math.pow(1 - t, 1.55) * 0.115;
-      // shallow Gulf shelf: sandy turquoise near shore, greener-blue farther out
-      shc.push((0.24 - 0.04 * t) * f, (0.64 - 0.05 * t) * f, (0.56 + 0.02 * t) * f);
+      // Softer, less saturated shallow-water tint; blends into Gulf water instead of reading as a stripe.
+      const f = Math.pow(1 - t, 1.75) * 0.072;
+      const patch = 0.72 + 0.28 * shorePatch(i, 2);
+      // shallow Gulf shelf: muted sandy turquoise near shore, greener-blue farther out
+      shc.push((0.20 - 0.03 * t) * f * patch, (0.52 - 0.04 * t) * f * patch, (0.50 + 0.01 * t) * f * patch);
     }
     shGeo.setAttribute('position', new THREE.Float32BufferAttribute(shp, 3));
     shGeo.setAttribute('color', new THREE.Float32BufferAttribute(shc, 3));
     shGeo.setIndex(shi);
-    const shMesh = new THREE.Mesh(shGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    const shMesh = new THREE.Mesh(shGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.28, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     shMesh.renderOrder = 1.4; shMesh.name = 'ShallowTint'; scene.add(shMesh);
 
     // Damp sand band just inland of Gulf shoreline (wet/drying swash zone)
+    // Kept subtle and broken into patches so it reads as damp sand variation, not a hard shoreline stripe.
     const ws = [], wsi = [], wsc = [];
     for (let i = 0; i <= surfN; i++) {
       const sz = surfZ0 + (surfZ1 - surfZ0) * i / surfN;
@@ -10015,21 +10265,24 @@ G.pad = (() => {
       let nx = -tz / tl, nz = tx / tl;
       if (G.tex.landF(sx + nx * 30, sz + nz * 30) > 0) { nx = -nx; nz = -nz; }
       // subtle local width/moisture variation (compacted Gulf beach at liftoff)
-      const widthVar = 0.84 + 0.18 * Math.sin(sz * 0.009 + 0.4) + 0.10 * Math.sin(sz * 0.023 - 1.2);
-      const dampVar = 0.92 + 0.10 * Math.sin(sz * 0.013 + 1.7);
-      const inland = [0.8 * widthVar, 5.5 * widthVar, 16 * widthVar, 34 * widthVar, 58 * widthVar]; // meters inland from shoreline
+      const widthVar = 0.78 + 0.22 * Math.sin(sz * 0.009 + 0.4) + 0.14 * Math.sin(sz * 0.023 - 1.2) + 0.06 * Math.sin(sz * 0.047 + 2.1);
+      const dampVar = 0.82 + 0.12 * Math.sin(sz * 0.013 + 1.7) + 0.06 * Math.sin(sz * 0.031 - 0.5);
+      const patch = 0.55 + 0.45 * (Math.sin(i * 0.61 + 0.2) * 0.5 + 0.5) * (0.7 + 0.3 * (Math.sin(i * 0.17 - 1.1) * 0.5 + 0.5));
+      const inland = [1.2 * widthVar, 7.5 * widthVar, 18 * widthVar, 36 * widthVar, 62 * widthVar]; // meters inland from shoreline
       for (let r = 0; r < inland.length; r++) {
         const o = inland[r];
         const px = sx - nx * o, pz = sz - nz * o;
-        const py = Math.max(groundH(px, pz) + 0.05, 0.14);
+        const py = Math.max(groundH(px, pz) + 0.045, 0.14);
         ws.push(px, py, pz);
         const t = r / (inland.length - 1);
-        const damp = Math.pow(1 - t, 1.7) * dampVar;
-        // darker wet sand near waterline, fades to dry tan inland (compacted Gulf beach)
-        wsc.push((0.22 + 0.05 * t) * damp, (0.20 + 0.045 * t) * damp, (0.165 + 0.035 * t) * damp);
+        const damp = Math.pow(1 - t, 1.9) * dampVar * patch;
+        // muted wet sand near waterline, fades to dry tan inland (compacted Gulf beach)
+        wsc.push((0.28 + 0.035 * t) * damp, (0.255 + 0.032 * t) * damp, (0.215 + 0.024 * t) * damp);
       }
     }
     for (let i = 0; i < surfN; i++) {
+      const wetOn = shorePatch(i, 3) > 0.28;
+      if (!wetOn) continue;
       for (let r = 0; r < 4; r++) {
         const a = i * 5 + r, b = a + 5;
         wsi.push(a, a + 1, b, a + 1, b + 1, b);
@@ -10039,7 +10292,7 @@ G.pad = (() => {
     wsGeo.setAttribute('position', new THREE.Float32BufferAttribute(ws, 3));
     wsGeo.setAttribute('color', new THREE.Float32BufferAttribute(wsc, 3));
     wsGeo.setIndex(wsi);
-    const wsMesh = new THREE.Mesh(wsGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    const wsMesh = new THREE.Mesh(wsGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     wsMesh.renderOrder = 1.6; wsMesh.name = 'WetSandBand'; scene.add(wsMesh);
 
     // Tidal mudflat / salt-marsh pockets and shallow pools on lagoon side (South Bay / Laguna Madre margins)
@@ -11737,7 +11990,7 @@ G.pad = (() => {
     const plasticWhite = new THREE.MeshStandardMaterial({ color: 0xdedbd4, roughness: 0.75, metalness: 0.05 });
     const paint = (c, r = 0.6, m = 0.15) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x222426, roughness: 0.95, metalness: 0.05 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x8fb6d8, roughness: 0.2, metalness: 0.25, transparent: true, opacity: 0.55 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x8fb6d8, roughness: 0.2, metalness: 0.25, transparent: true, opacity: 0.55, depthWrite: false });
     const hazard = paint(0xd8b72a, 0.82, 0.04);
 
     // --- Perimeter cameras on tripods ---
@@ -11985,6 +12238,208 @@ G.pad = (() => {
       add(new THREE.TorusGeometry(0.49, 0.035, 6, 12), steelDark, b.x, y + 0.85, b.z, Math.PI / 2, 0, 0, { name: 'WaterBarrelRing', castShadow: false });
       add(new THREE.CylinderGeometry(0.5, 0.5, 0.04, 10), paint(0x5b666d, 0.8, 0.15), b.x, y + 1.2, b.z, 0, 0, 0, { name: 'WaterBarrelLid' });
     });
+
+    // --- Foreground ground details near pad (visible from main pre-liftoff pad camera ~167,133,303) ---
+    {
+      const decal = (w, d, mat, x, y, z, ry = 0, opts = {}) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+        m.rotation.x = -Math.PI / 2;
+        m.rotation.z = ry;
+        m.position.set(x, y, z);
+        m.renderOrder = opts.ro ?? 2;
+        m.receiveShadow = opts.receiveShadow !== false;
+        m.castShadow = false;
+        if (opts.name) m.name = opts.name;
+        scene.add(m);
+        return m;
+      };
+      const flatMat = (color, rough = 0.96, metal = 0.03, opacity = 1, poly = -4) =>
+        new THREE.MeshStandardMaterial({
+          color, roughness: rough, metalness: metal,
+          transparent: opacity < 1, opacity,
+          depthWrite: false,
+          polygonOffset: true, polygonOffsetFactor: poly, polygonOffsetUnits: poly,
+          side: THREE.DoubleSide,
+        });
+      const concPatch = flatMat(0x9b968d, 0.98, 0.02, 0.95, -4);
+      const concPatchDark = flatMat(0x7f7b73, 0.98, 0.02, 0.92, -4);
+      const stainDark = flatMat(0x5a564f, 1.0, 0.0, 0.22, -5);
+      const stainRust = flatMat(0x7a5a42, 1.0, 0.0, 0.16, -5);
+      const wet = flatMat(0x4f5a5c, 0.35, 0.04, 0.18, -5);
+      const dust = flatMat(0x8a8376, 1.0, 0.0, 0.20, -6);
+      const tire = flatMat(0x2f2f2d, 1.0, 0.0, 0.18, -5);
+      const gravel = flatMat(0x8f8a80, 1.0, 0.0, 0.30, -4);
+
+      // Concrete patching / wear on SE apron/yard foreground (on pad hardstand, visible from camera).
+      const apronY = GROUND_Y + 0.775;
+      const yardY = GROUND_Y + 0.082;
+      const concretePatches = [
+        { x: 34, z: 46, w: 7.5, d: 4.2, ry: 0.08, mat: concPatch, y: yardY },
+        { x: 52, z: 58, w: 5.2, d: 3.0, ry: -0.18, mat: concPatchDark, y: yardY },
+        { x: 22, z: 62, w: 6.8, d: 2.6, ry: 0.35, mat: concPatch, y: yardY },
+        { x: 40, z: 28, w: 4.2, d: 5.6, ry: 0.04, mat: concPatchDark, y: apronY },
+        { x: 58, z: 18, w: 3.6, d: 6.5, ry: -0.06, mat: concPatch, y: yardY },
+        { x: 66, z: 48, w: 4.8, d: 2.4, ry: 0.22, mat: concPatchDark, y: yardY },
+        { x: 14, z: 74, w: 9.0, d: 2.2, ry: 0.02, mat: concPatch, y: yardY },
+      ];
+      concretePatches.forEach((p, i) => decal(p.w, p.d, p.mat, p.x, p.y + i * 0.0006, p.z, p.ry, { name: 'PadConcretePatch', ro: 3 }));
+
+      // Drain grates/channels on apron/yard foreground.
+      const grateMat = new THREE.MeshStandardMaterial({ color: 0x6a6f74, roughness: 0.72, metalness: 0.55, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      const channelMat = new THREE.MeshStandardMaterial({ color: 0x6f6a62, roughness: 0.98, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      const grateSpots = [
+        { x: 46, z: 52, w: 2.6, d: 0.9, ry: 0.08, y: yardY },
+        { x: 61, z: 35, w: 2.2, d: 0.8, ry: -0.05, y: yardY },
+        { x: 28, z: 67, w: 2.8, d: 0.85, ry: 0.12, y: yardY },
+        { x: 36, z: 18, w: 1.8, d: 0.75, ry: 0.0, y: apronY },
+      ];
+      grateSpots.forEach((g, i) => {
+        decal(g.w + 0.35, g.d + 0.28, channelMat, g.x, g.y + 0.0008, g.z, g.ry, { name: 'PadDrainChannel', ro: 3 });
+        const grate = add(new THREE.BoxGeometry(g.w, 0.05, g.d), grateMat, g.x, g.y + 0.025, g.z, 0, g.ry, 0, { name: 'PadDrainGrate', castShadow: false });
+        // slats
+        const slatN = Math.max(4, Math.round(g.w / 0.35));
+        for (let s = 0; s < slatN; s++) {
+          const t = (s / (slatN - 1) - 0.5) * (g.w - 0.2);
+          const sx = g.x + Math.cos(g.ry) * t;
+          const sz = g.z - Math.sin(g.ry) * t;
+          add(new THREE.BoxGeometry(0.06, 0.055, g.d - 0.08), steelDark, sx, g.y + 0.03, sz, 0, g.ry, 0, { name: 'PadDrainSlat', castShadow: false });
+        }
+        void grate; void i;
+      });
+
+      // Subtle oil/water/dust stains on foreground apron/yard.
+      const stains = [
+        { x: 48, z: 44, w: 3.8, d: 2.1, ry: 0.4, mat: stainDark, y: yardY },
+        { x: 57, z: 57, w: 5.2, d: 2.8, ry: -0.2, mat: dust, y: yardY },
+        { x: 24, z: 56, w: 2.8, d: 1.8, ry: 0.9, mat: stainRust, y: yardY },
+        { x: 38, z: 35, w: 2.6, d: 4.0, ry: 0.1, mat: wet, y: apronY },
+        { x: 68, z: 24, w: 6.2, d: 2.4, ry: 0.02, mat: dust, y: yardY },
+        { x: 30, z: 72, w: 4.4, d: 2.0, ry: -0.35, mat: stainDark, y: yardY },
+      ];
+      stains.forEach((s, i) => decal(s.w, s.d, s.mat, s.x, s.y + 0.0012 + i * 0.0004, s.z, s.ry, { name: 'PadGroundStain', ro: 3 }));
+
+      // Tire tracks across the SE yard/approach (short segments, not long continuous stripes).
+      const tireSeg = (x, z, len, w, ry, y) => {
+        decal(w, len, tire, x, y + 0.0015, z, ry, { name: 'PadTireTrack', ro: 3 });
+      };
+      const trackRuns = [
+        { x: 60, z: 78, ry: 0.32, len: 5.5, gap: 2.4, count: 4, spread: 1.35, y: yardY, surface: 'yard' },
+        { x: 74, z: 96, ry: 0.42, len: 4.6, gap: 2.2, count: 4, spread: 1.35, y: Math.max(gY(74, 96) + 0.045, GROUND_Y + 0.045), surface: 'terrain' },
+        { x: 98, z: 132, ry: 0.55, len: 4.2, gap: 2.4, count: 3, spread: 1.45, y: Math.max(gY(98, 132) + 0.045, GROUND_Y + 0.045), surface: 'terrain' },
+      ];
+      trackRuns.forEach((r) => {
+        for (let i = 0; i < r.count; i++) {
+          const t = i * (r.len + r.gap);
+          const cx = r.x + Math.sin(r.ry) * t;
+          const cz = r.z + Math.cos(r.ry) * t;
+          if (r.surface !== 'yard') {
+            if (nearRoad(cx, cz, 4) || (G.realBuilt && G.realBuilt(cx, cz))) continue;
+            if (nearPadArea(cx, cz)) continue;
+            if (!onLand(cx, cz)) continue;
+          }
+          for (const side of [-1, 1]) {
+            const ox = Math.cos(r.ry) * side * r.spread * 0.5;
+            const oz = -Math.sin(r.ry) * side * r.spread * 0.5;
+            tireSeg(cx + ox, cz + oz, r.len, 0.42, r.ry, r.y);
+          }
+        }
+      });
+
+      // Cable covers / hose ramps crossing foreground service area.
+      const coverMat = paint(0xd2b23a, 0.72, 0.08);
+      const coverSpots = [
+        { x: 54, z: 70, ry: 0.25, w: 2.4, y: yardY + 0.04 },
+        { x: 72, z: 60, ry: -0.1, w: 1.8, y: yardY + 0.04 },
+        { x: 110, z: 150, ry: 0.55, w: 2.2, y: gY(110, 150) + 0.05 },
+      ];
+      coverSpots.forEach((c) => {
+        if (c.y < GROUND_Y + 0.2 && (nearRoad(c.x, c.z, 4) || nearPadArea(c.x, c.z))) return;
+        if (c.y >= GROUND_Y + 0.2) { if (blocked(c.x, c.z, 4)) return; }
+        add(new THREE.BoxGeometry(c.w, 0.12, 0.62), coverMat, c.x, c.y, c.z, 0, c.ry, 0, { name: 'CableCover', castShadow: false });
+        add(new THREE.BoxGeometry(c.w + 0.06, 0.03, 0.68), paint(0x1f1f1d, 0.9, 0.05), c.x, c.y + 0.07, c.z, 0, c.ry, 0, { name: 'CableCoverStripe', castShadow: false });
+      });
+
+      // Small ground hardware near foreground apron edge (anchors, plates, caps).
+      const hardware = [
+        { x: 63, z: 67, ry: 0.2, kind: 'plate' },
+        { x: 71, z: 44, ry: -0.4, kind: 'plate' },
+        { x: 44, z: 73, ry: 0.1, kind: 'anchor' },
+        { x: 83, z: 84, ry: 0.3, kind: 'anchor' },
+        { x: 104, z: 118, ry: 0.5, kind: 'plate' },
+      ];
+      hardware.forEach((h) => {
+        const onYard = Math.abs(h.x) <= 80 && Math.abs(h.z) <= 70;
+        const y = onYard ? yardY : gY(h.x, h.z);
+        if (!onYard && blocked(h.x, h.z, 3)) return;
+        if (h.kind === 'plate') {
+          add(new THREE.BoxGeometry(0.9, 0.06, 0.9), steelDark, h.x, y + 0.03, h.z, 0, h.ry, 0, { name: 'GroundAnchorPlate', castShadow: false });
+          for (const [dx, dz] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]]) {
+            add(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 6), steel, h.x + dx, y + 0.06, h.z + dz, 0, 0, 0, { name: 'GroundAnchorBolt', castShadow: false });
+          }
+        } else {
+          add(new THREE.CylinderGeometry(0.12, 0.14, 0.16, 8), steelDark, h.x, y + 0.08, h.z, 0, h.ry, 0, { name: 'GroundAnchorCap', castShadow: false });
+          add(new THREE.BoxGeometry(0.5, 0.04, 0.18), steel, h.x, y + 0.03, h.z, 0, h.ry, 0, { name: 'GroundAnchorTab', castShadow: false });
+        }
+      });
+
+      // Foreground dirt/gravel/wet marks on terrain outside the yard (SE approach).
+      const terrainDetails = [
+        { x: 96, z: 112, w: 8.5, d: 4.8, ry: 0.48, mat: dust, alpha: 0.18 },
+        { x: 118, z: 146, w: 10.0, d: 5.5, ry: 0.52, mat: gravel, alpha: 0.24 },
+        { x: 132, z: 176, w: 7.5, d: 4.0, ry: 0.40, mat: dust, alpha: 0.16 },
+        { x: 108, z: 164, w: 4.8, d: 2.8, ry: -0.25, mat: stainDark, alpha: 0.14 },
+        { x: 86, z: 126, w: 5.5, d: 3.2, ry: 0.62, mat: wet, alpha: 0.14 },
+        { x: 146, z: 210, w: 9.0, d: 4.8, ry: 0.28, mat: dust, alpha: 0.14 },
+        { x: 124, z: 196, w: 3.6, d: 2.2, ry: 0.1, mat: wet, alpha: 0.16 }, // subtle puddle/wet mark
+        { x: 92, z: 150, w: 3.0, d: 1.8, ry: -0.4, mat: stainRust, alpha: 0.12 },
+      ];
+      terrainDetails.forEach((d, i) => {
+        if (blocked(d.x, d.z, 4)) return;
+        if (!onLand(d.x, d.z)) return;
+        const y = gY(d.x, d.z) + 0.038 + i * 0.0007;
+        const m = d.mat.clone();
+        m.opacity = d.alpha;
+        m.polygonOffsetFactor = -3;
+        m.polygonOffsetUnits = -3;
+        decal(d.w, d.d, m, d.x, y, d.z, d.ry, { name: 'PadForegroundGroundDetail', ro: 2 });
+      });
+
+      // Small service debris/hardware on foreground dirt (kept off roads/buildings/keepout).
+      const smallBits = [
+        { x: 112, z: 138, ry: 0.7, kind: 'drain' },
+        { x: 128, z: 170, ry: -0.3, kind: 'box' },
+        { x: 142, z: 198, ry: 0.9, kind: 'cover' },
+        { x: 90, z: 140, ry: 0.2, kind: 'stake' },
+        { x: 154, z: 228, ry: -0.6, kind: 'stake' },
+      ];
+      smallBits.forEach((b) => {
+        if (blocked(b.x, b.z, 4)) return;
+        const y = gY(b.x, b.z);
+        if (b.kind === 'drain') {
+          decal(1.8, 0.75, channelMat, b.x, y + 0.04, b.z, b.ry, { name: 'GroundDrainChannel', ro: 2 });
+          add(new THREE.BoxGeometry(1.6, 0.05, 0.58), grateMat, b.x, y + 0.05, b.z, 0, b.ry, 0, { name: 'GroundDrainGrate', castShadow: false });
+        } else if (b.kind === 'box') {
+          add(new THREE.BoxGeometry(0.9, 0.45, 0.65), paint(0x7f878c, 0.78, 0.18), b.x, y + 0.225, b.z, 0, b.ry, 0, { name: 'GroundUtilityBox' });
+          add(new THREE.BoxGeometry(0.94, 0.05, 0.69), paint(0x6d757a, 0.72, 0.22), b.x, y + 0.46, b.z, 0, b.ry, 0, { name: 'GroundUtilityBoxLid', castShadow: false });
+        } else if (b.kind === 'cover') {
+          add(new THREE.BoxGeometry(1.8, 0.1, 0.55), coverMat, b.x, y + 0.05, b.z, 0, b.ry, 0, { name: 'GroundCableCover', castShadow: false });
+          add(new THREE.BoxGeometry(1.86, 0.025, 0.6), paint(0x232321, 0.9, 0.04), b.x, y + 0.11, b.z, 0, b.ry, 0, { name: 'GroundCableCoverStripe', castShadow: false });
+        } else if (b.kind === 'stake') {
+          add(new THREE.CylinderGeometry(0.04, 0.05, 0.7, 6), steelDark, b.x, y + 0.35, b.z, 0, b.ry, 0, { name: 'GroundStake' });
+          add(new THREE.BoxGeometry(0.22, 0.16, 0.03), paint(0xd65a2a, 0.75, 0.05), b.x, y + 0.56, b.z, 0, b.ry, 0, { name: 'GroundStakeFlag', castShadow: false });
+        }
+      });
+
+      // A shallow service rut / mud edge near foreground (broken into patches, no long strip).
+      for (let i = 0; i < 5; i++) {
+        const t = i / 4;
+        const x = 102 + t * 34;
+        const z = 122 + t * 52;
+        if (blocked(x, z, 4) || !onLand(x, z)) continue;
+        const y = gY(x, z) + 0.034 + i * 0.0005;
+        decal(2.6 + (i % 2) * 0.6, 1.4 + (i % 3) * 0.25, i % 2 ? dust : stainDark, x, y, z, 0.5 + i * 0.03, { name: 'PadMudPatch', ro: 2 });
+      }
+    }
   }
 
   function buildTankFarm(scene, groundH) {
@@ -12275,19 +12730,21 @@ G.pad = (() => {
         // Patchy breaker sets (small irregular Gulf surf, not a constant line)
         const setA = 0.5 + 0.5 * Math.max(0, Math.sin(ts * 0.14 + sz * 0.0018 + i * 0.018));
         const setB = 0.6 + 0.4 * Math.max(0, Math.sin(ts * 0.24 - sz * 0.0011 + i * 0.012));
-        const set = (0.70 * setA + 0.30 * setB);
+        const set = (0.68 * setA + 0.32 * setB);
+        // Break up continuous shoreline highlight into small foam patches.
+        const patch = 0.45 + 0.55 * Math.max(0, Math.sin(i * 0.73 + 1.7) * 0.55 + Math.sin(i * 0.19 - 0.4) * 0.30 + Math.sin(i * 0.041 + 0.9) * 0.15);
         for (let r = 0; r < NR; r++) {
-          const w = Math.sin(ts * 0.55 - ph + r * 0.82);
+          const w = Math.sin(ts * 0.52 - ph + r * 0.82);
           let a = Math.max(0, w);
           // small Gulf breakers: soft inner foam band, quick fade offshore (no hard line/flicker)
-          const rowGain = r === 0 ? 0.18 : r === 1 ? 0.34 : r === 2 ? 0.20 : r === 3 ? 0.10 : 0.04;
-          a = a * a * rowGain * set;
+          const rowGain = r === 0 ? 0.12 : r === 1 ? 0.24 : r === 2 ? 0.14 : r === 3 ? 0.07 : 0.03;
+          a = a * a * rowGain * set * patch;
           const k = (i * NR + r) * 3;
           // warm off-white foam with slight sand tint near shore
-          const shoreWarm = r <= 1 ? 0.98 : 0.99;
+          const shoreWarm = r <= 1 ? 0.985 : 0.992;
           arr[k] = a;
           arr[k + 1] = a * shoreWarm;
-          arr[k + 2] = a * (shoreWarm - 0.03);
+          arr[k + 2] = a * (shoreWarm - 0.025);
         }
       }
       surfCol.needsUpdate = true;
@@ -13330,11 +13787,13 @@ G.rocket = (() => {
       envRT = pmrem.fromScene(skyScene, 0.03);
       pmrem.dispose();
     } catch (e) { console.warn('env fail', e); }
-    makeWrapper('pad', 'pad', 1);
-    makeWrapper('space', 'space', 0.001);
-    makeWrapper('moon', 'moon', 1);
-    makeWrapper('mars', 'mars', 1);
+    const unit = R.fallback ? 1 : 0.001; // procedural model is meters; GLB model is mm
+    makeWrapper('pad', 'pad', unit);
+    makeWrapper('space', 'space', unit * 0.001); // space scene uses km-scale coordinates
+    makeWrapper('moon', 'moon', unit);
+    makeWrapper('mars', 'mars', unit);
     R.setActive('pad');
+    R.setFlaps({ booster: 0, grid: 0, aft: 0, fwd: 0 });
     return R;
   };
 
@@ -13348,6 +13807,7 @@ G.rocket = (() => {
   function pose(w, x, y, z, q, scaleMult = 1) {
     w.root.position.set(x, y, z);
     if (q) w.root.quaternion.copy(q);
+    else w.root.quaternion.identity();
     w.root.scale.setScalar(w.scale * scaleMult);
   }
   R.setStack = function (x, y, z, q) {
@@ -13363,6 +13823,12 @@ G.rocket = (() => {
       const w = wrappers[k];
       const ship = findShip(w.model);
       if (ship) {
+        w.shipHome = {
+          parent: ship.parent,
+          pos: ship.position.clone(),
+          quat: ship.quaternion.clone(),
+          scale: ship.scale.clone(),
+        };
         const sc = G.world.scenes[w.sceneName];
         sc.attach(ship);
         w.shipObj = ship;
@@ -13378,6 +13844,28 @@ G.rocket = (() => {
     w.shipObj.position.set(x, y, z);
     if (w.shipScale) w.shipObj.scale.copy(w.shipScale);
     if (q) w.shipObj.quaternion.copy(q);
+    else w.shipObj.quaternion.identity();
+  };
+
+  R.reset = function () {
+    for (const k in wrappers) {
+      const w = wrappers[k];
+      if (w.shipObj && w.shipHome && w.shipHome.parent) {
+        w.shipHome.parent.attach(w.shipObj);
+        w.shipObj.position.copy(w.shipHome.pos);
+        w.shipObj.quaternion.copy(w.shipHome.quat);
+        w.shipObj.scale.copy(w.shipHome.scale);
+      }
+      w.shipObj = null;
+      w.shipHome = null;
+      w.root.quaternion.identity();
+      w.root.position.set(0, 0, 0);
+      w.root.scale.setScalar(w.scale);
+    }
+    split = false;
+    staged = false;
+    R.setActive('pad');
+    R.setFlaps({ booster: 0, grid: 0, aft: 0, fwd: 0 });
   };
 
   R.setFlaps = function (groups) {
@@ -13441,6 +13929,11 @@ G.fx = (() => {
         void main(){
           vA=aAlpha; vR=aAng; vC=aColor;
           vec4 mv = modelViewMatrix*vec4(position,1.0);
+          if (aAlpha <= 0.0015) {
+            gl_PointSize = 0.0;
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // clip fully-dead particles (prevents 1px specks)
+            return;
+          }
           gl_PointSize = clamp(aSize * pxs / max(1.0,-mv.z), 1.0, 1500.0);
           gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `
@@ -13451,7 +13944,7 @@ G.fx = (() => {
           pc = mat2(ca, -sa, sa, ca) * pc + 0.5;      // every puff gets its own grain
           vec4 t = texture2D(map, pc);
           float a = t.a * vA;
-          if (a < 0.004) discard;
+          if (a < 0.006) discard;
           gl_FragColor = vec4(vC, a); }`,
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -13470,16 +13963,37 @@ G.fx = (() => {
   }
 
   function spawn(P2, x, y, z, vx, vy, vz, o) {
+    if (!P2 || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+    const life = Number.isFinite(o.life) ? o.life : 0;
+    const alpha = Number.isFinite(o.alpha) ? o.alpha : 0;
+    const size = Number.isFinite(o.size) ? o.size : 0;
+    if (life <= 0 || alpha <= 0 || size <= 0) return;
     const i = P2.cursor; P2.cursor = (P2.cursor + 1) % P2.count;
     const i3 = i * 3;
     P2.pos[i3] = x; P2.pos[i3 + 1] = y; P2.pos[i3 + 2] = z;
-    P2.vel[i3] = vx; P2.vel[i3 + 1] = vy; P2.vel[i3 + 2] = vz;
-    P2.siz[i] = o.size; P2.grow[i] = o.grow || 0;
-    P2.a0[i] = o.alpha; P2.alp[i] = o.alpha;
+    P2.vel[i3] = Number.isFinite(vx) ? vx : 0;
+    P2.vel[i3 + 1] = Number.isFinite(vy) ? vy : 0;
+    P2.vel[i3 + 2] = Number.isFinite(vz) ? vz : 0;
+    P2.siz[i] = size; P2.grow[i] = Number.isFinite(o.grow) ? o.grow : 0;
+    P2.a0[i] = alpha; P2.alp[i] = alpha;
     P2.ang[i] = Math.random() * Math.PI * 2;
-    P2.plife[i] = o.life; P2.life[i] = o.life;
-    P2.grav[i] = o.grav || 0; P2.drag[i] = o.drag || 0;
+    P2.plife[i] = life; P2.life[i] = life;
+    P2.grav[i] = Number.isFinite(o.grav) ? o.grav : 0;
+    P2.drag[i] = Number.isFinite(o.drag) ? o.drag : 0;
     P2.col[i3] = o.col[0]; P2.col[i3 + 1] = o.col[1]; P2.col[i3 + 2] = o.col[2];
+  }
+
+  function wipePool(P2) {
+    if (!P2) return;
+    P2.life.fill(0);
+    P2.alp.fill(0);
+    P2.siz.fill(0);
+    P2.cursor = 0;
+    P2.geo.attributes.aAlpha.needsUpdate = true;
+    P2.geo.attributes.aSize.needsUpdate = true;
+    P2.geo.attributes.position.needsUpdate = true;
+    P2.geo.attributes.aColor.needsUpdate = true;
+    P2.geo.attributes.aAng.needsUpdate = true;
   }
 
   function stepPool(P2, dt) {
@@ -13487,7 +14001,8 @@ G.fx = (() => {
       if (P2.life[i] <= 0) { if (P2.alp[i] !== 0) P2.alp[i] = 0; continue; }
       const i3 = i * 3;
       P2.life[i] -= dt;
-      const age = 1 - P2.life[i] / P2.plife[i];
+      const pl = P2.plife[i] > 0 ? P2.plife[i] : 1;
+      const age = 1 - P2.life[i] / pl;
       const dr = 1 - Math.min(0.95, P2.drag[i] * dt);
       P2.vel[i3] *= dr;
       P2.vel[i3 + 1] = P2.vel[i3 + 1] * dr + P2.grav[i] * dt;
@@ -13520,6 +14035,15 @@ G.fx = (() => {
     group.add(poolN.pts, poolA.pts);
   }
 
+  function resetPlumeVisuals(wrap) {
+    if (!wrap) return;
+    if (wrap.shPlumes) wrap.shPlumes.forEach((p) => { if (p && p.material && p.material.uniforms && p.material.uniforms.uInt) p.material.uniforms.uInt.value = 0; });
+    if (wrap.shipPlumes) wrap.shipPlumes.forEach((p) => { if (p && p.material && p.material.uniforms && p.material.uniforms.uInt) p.material.uniforms.uInt.value = 0; });
+    if (wrap.glowSH && wrap.glowSH.material) wrap.glowSH.material.opacity = 0;
+    if (wrap.glowShip && wrap.glowShip.material) wrap.glowShip.material.opacity = 0;
+    if (wrap.plasma && wrap.plasma.material && wrap.plasma.material.uniforms && wrap.plasma.material.uniforms.uInt) wrap.plasma.material.uniforms.uInt.value = 0;
+  }
+
   // Humid-air billow helpers for liftoff steam/dust/spray.
   function jitter(n) { return (Math.random() - 0.5) * n; }
   function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
@@ -13541,11 +14065,19 @@ G.fx = (() => {
       if (scene !== sc) {
         if (group && group.parent) group.parent.remove(group);
         sc.add(group); scene = sc;
-        poolN.life.fill(0); poolA.life.fill(0);
       }
+      // Always clear on attach so stale puffs/specks never survive a scene/reset transition.
+      wipePool(poolN);
+      wipePool(poolA);
+      resetPlumeVisuals(activeWrap);
       activeWrap = wrap;
+      resetPlumeVisuals(activeWrap);
     },
-    clear() { if (poolN) poolN.life.fill(0); if (poolA) poolA.life.fill(0); },
+    clear() {
+      wipePool(poolN);
+      wipePool(poolA);
+      resetPlumeVisuals(activeWrap);
+    },
 
     smoke(x, y, z, o = {}) {
       const coastal = !o.col;
@@ -13579,28 +14111,28 @@ G.fx = (() => {
       // Deluge/vent steam: humid Gulf-coast water vapor that billows and drifts downwind.
       const hasVx = o.vx !== undefined;
       const hasVz = o.vz !== undefined;
-      const breezeX = BREEZE.x + jitter(2.6);
-      const breezeZ = BREEZE.z + jitter(2.6);
+      const breezeX = BREEZE.x + jitter(2.2);
+      const breezeZ = BREEZE.z + jitter(2.2);
       const vx = (o.vx || 0) + (hasVx ? 0 : breezeX);
       const vz = (o.vz || 0) + (hasVz ? 0 : breezeZ);
       const vy = o.vy || 0;
       const size = o.size || 16;
       // Slightly warm off-white vapor (deluge water flashing on hot steel/concrete).
       const col = o.col || [0.93, 0.95, 0.96];
-      const alpha = Math.min(o.alpha ?? 0.4, 0.42); // cap to prevent blinding whiteout near pad
+      const alpha = Math.min(o.alpha ?? 0.34, 0.36); // cap to prevent blinding whiteout near pad
       spawn(poolN, x, y, z, vx, vy, vz,
-        { size, grow: o.grow || 20, life: o.life || 9, alpha, grav: o.grav ?? 2.2, drag: o.drag ?? 1.1, col });
+        { size, grow: o.grow || 20, life: o.life || 9, alpha, grav: o.grav ?? 1.6, drag: o.drag ?? 1.15, col });
       // Dense deluge billow: rolling companion puff so the cloud tumbles, not jets straight up.
-      if (size >= 10 && Math.random() < 0.52) {
-        spawn(poolN, x + jitter(4.5), y + jitter(2.5), z + jitter(4.5),
-          vx * 0.78 + jitter(2.8) + (hasVx ? 0 : BREEZE.x * 0.15), vy * rand(0.55, 0.9) + rand(0.2, 1.2), vz * 0.78 + jitter(2.8) + (hasVz ? 0 : BREEZE.z * 0.15),
-          { size: size * rand(0.85, 1.35), grow: (o.grow || 20) * 0.95, life: (o.life || 9) * rand(0.85, 1.35), alpha: alpha * 0.68, grav: (o.grav ?? 2.2) * 0.55, drag: Math.max(0.75, (o.drag ?? 1.1) * 0.92), col: [0.96, 0.97, 0.98] });
+      if (size >= 10 && Math.random() < 0.48) {
+        spawn(poolN, x + jitter(5.0), y + jitter(2.0), z + jitter(5.0),
+          vx * 0.72 + jitter(2.4) + (hasVx ? 0 : BREEZE.x * 0.18), vy * rand(0.45, 0.78) + rand(0.1, 0.9), vz * 0.72 + jitter(2.4) + (hasVz ? 0 : BREEZE.z * 0.18),
+          { size: size * rand(0.9, 1.4), grow: (o.grow || 20) * 0.9, life: (o.life || 9) * rand(0.9, 1.35), alpha: alpha * 0.58, grav: (o.grav ?? 1.6) * 0.45, drag: Math.max(0.8, (o.drag ?? 1.15) * 0.95), col: [0.96, 0.97, 0.98] });
       }
       // Wet concrete spray / salty mist haze near pad (low, quick-fading, wind-carried).
-      if (size >= 10 && Math.random() < 0.22) {
-        spawn(poolN, x + jitter(7), Math.max(1, y * 0.25 + jitter(2)), z + jitter(7),
-          BREEZE.x * rand(1.1, 1.8) + jitter(5), rand(1.2, 4.2), BREEZE.z * rand(1.1, 1.8) + jitter(5),
-          { size: size * rand(0.40, 0.70), grow: (o.grow || 20) * 1.2, life: Math.max(3.5, (o.life || 9) * rand(0.45, 0.7)), alpha: alpha * 0.24, grav: 0.7, drag: 1.45, col: [0.88, 0.93, 0.97] });
+      if (size >= 10 && Math.random() < 0.2) {
+        spawn(poolN, x + jitter(7), Math.max(0.8, y * 0.2 + jitter(1.5)), z + jitter(7),
+          BREEZE.x * rand(1.0, 1.7) + jitter(4.5), rand(0.8, 3.0), BREEZE.z * rand(1.0, 1.7) + jitter(4.5),
+          { size: size * rand(0.38, 0.65), grow: (o.grow || 20) * 1.15, life: Math.max(3.2, (o.life || 9) * rand(0.42, 0.65)), alpha: alpha * 0.2, grav: 0.45, drag: 1.5, col: [0.88, 0.93, 0.97] });
       }
     },
     spark(x, y, z, o = {}) {
@@ -13609,33 +14141,33 @@ G.fx = (() => {
     },
     dust(x, y, z, o = {}) {
       spawn(poolN, x, y, z, o.vx, o.vy, o.vz,
-        { size: o.size || 8, grow: o.grow || 6, life: o.life || 14, alpha: o.alpha ?? 0.4, grav: o.grav ?? -1.6, drag: o.drag ?? 0.2, col: o.col || DUST_TAN });
+        { size: o.size || 8, grow: o.grow || 5.5, life: o.life || 10, alpha: o.alpha ?? 0.3, grav: o.grav ?? -2.2, drag: o.drag ?? 0.32, col: o.col || DUST_TAN });
     },
     rotorWash(x, y, z, strength = 1) {
       // Subtle sandy downwash puff (Boca Chica): cheap, safe to call often.
       if (!poolN || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
       const s = U.clamp(Number.isFinite(Number(strength)) ? Number(strength) : 1, 0, 3);
       if (s <= 0) return;
-      const n = 1 + ((Math.random() < Math.min(1, 0.55 * s)) ? 1 : 0); // 1-2 puffs
+      const n = 1 + ((Math.random() < Math.min(1, 0.5 * s)) ? 1 : 0); // 1-2 puffs
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
-        const r = rand(0.4, 2.8);
-        const spd = rand(3.5, 9.5) * (0.6 + 0.4 * s);
+        const r = rand(0.3, 2.4);
+        const spd = rand(2.8, 8.5) * (0.65 + 0.35 * s);
         const col = (Math.random() < 0.55) ? DUST_TAN : pick(SMOKE_COASTAL);
         spawn(poolN,
           x + Math.cos(a) * r,
-          Math.max(0.15, y + rand(0, 0.35)),
+          Math.max(0.1, y + rand(0, 0.2)),
           z + Math.sin(a) * r,
-          Math.cos(a) * spd + BREEZE.x * 0.12 + jitter(0.8),
-          rand(0.3, 1.6) * (0.5 + 0.5 * s),
-          Math.sin(a) * spd + BREEZE.z * 0.12 + jitter(0.8),
+          Math.cos(a) * spd + BREEZE.x * 0.1 + jitter(0.6),
+          rand(0.08, 0.75) * (0.45 + 0.35 * s),
+          Math.sin(a) * spd + BREEZE.z * 0.1 + jitter(0.6),
           {
-            size: rand(4.5, 8.5) * (0.75 + 0.35 * s),
-            grow: rand(5, 10),
-            life: rand(1.6, 3.0) * (0.85 + 0.2 * s),
-            alpha: rand(0.08, 0.16) * Math.min(1, 0.55 + 0.45 * s),
-            grav: -2.0 - rand(0, 0.8),
-            drag: 0.85,
+            size: rand(4.0, 7.5) * (0.75 + 0.35 * s),
+            grow: rand(4.5, 9),
+            life: rand(1.3, 2.6) * (0.85 + 0.2 * s),
+            alpha: rand(0.07, 0.14) * Math.min(1, 0.55 + 0.45 * s),
+            grav: -2.6 - rand(0, 1.0),
+            drag: 0.95,
             col,
           });
       }
@@ -13960,16 +14492,20 @@ G.cams = (() => {
         const towerTop = baseY + 145 * sc;
         const vehY = (G.pad.deckY + 45 + alt * 0.55) * sc;
         // Prelaunch/countdown: keep full stack + tower + pad/ocean in frame with gentle live drift.
-        const pre = (ph === 'prelaunch' || ph === 'countdown') ? 1 : 0;
+        // Fade prelaunch bias out smoothly through early ascent to avoid a T0 framing jump.
+        const pre = (ph === 'prelaunch' || ph === 'countdown') ? 1
+          : (ph === 'ascent' ? (1 - U.sstep(0, 140, alt)) : 0);
         // Early liftoff (T0..T+10 window): hold context low enough to keep flame trench/steam/tower visible.
-        const earlyLift = (ph === 'ascent' && alt < 900) ? (1 - U.sstep(120, 900, alt)) : 0;
+        const earlyLift = (ph === 'ascent' && alt < 900)
+          ? U.sstep(0, 120, alt) * (1 - U.sstep(120, 900, alt)) : 0;
         // Follow vehicle upward only partially so pad/ocean horizon remains visible during liftoff.
-        const lookBase = baseY + (62 - 4 * earlyLift) * sc;
+        // Prelaunch: lower/closer and aim slightly lower to include more pad foreground/ground for a composed, grounded frame.
+        const lookBase = baseY + (62 - 11 * pre - 4 * earlyLift) * sc;
         const lookY = U.lerp(lookBase, Math.min(vehY + 10 * sc, towerTop + 260 * sc + alt * 0.12 * sc), lift);
         const padLook = new THREE.Vector3(0, lookY, 0);
-        const distPad = (250 + 10 * pre - 12 * earlyLift) * sc * aspectPull * U.lerp(1.0, 1.7, rise) * zoom;
-        const sidePad = (206 - 6 * earlyLift) * sc * aspectPull * U.lerp(1.0, 1.35, rise) * zoom;
-        const heightPad = baseY + (30 - 4 * earlyLift) * sc + 70 * sc * rise;
+        const distPad = (250 - 18 * pre - 12 * earlyLift) * sc * aspectPull * U.lerp(1.0, 1.7, rise) * zoom;
+        const sidePad = (206 - 16 * pre - 6 * earlyLift) * sc * aspectPull * U.lerp(1.0, 1.35, rise) * zoom;
+        const heightPad = baseY + (30 - 10 * pre - 4 * earlyLift) * sc + 70 * sc * rise;
         wantLook = padLook;
         wantPos = new THREE.Vector3(sidePad, heightPad, distPad);
         // Subtle countdown/liftoff drift (no jump, just life). Reduced near liftoff to keep framing stable.
@@ -14362,9 +14898,10 @@ G.mission = (() => {
     M.phase = 'prelaunch'; M.met = route === 'mars' ? -30 : -25;
     M.running = false; M.paused = false; M.finished = false; M.burningNow = false;
     M.blackout = false; M.present = ''; M.userViewLocked = false; M.viewFrame = 'geo';
-    M.maxWarp = 0; M.warpIdx = 0; M.warp = 1;
+    M.maxWarp = 0; M.warpIdx = 0; M.warp = 1; M._capMul = 1;
     M._maxqDone = false; M._qPrev = 0; M._soiMoon = false; M._frameSeen = '';
     M._trailFrame = ''; M._plannedFrame = '';
+    M.catchT0 = 0; M._viewBeforeCatch = '';
     M.summary = null; M.landedAt = 0; M.landedBelly = null; M.entryProg = 0;
     M.viewHint = {};
     M.log.length = 0; M.captions.length = 0; M.logSeq = 0;
@@ -14396,7 +14933,12 @@ G.mission = (() => {
     if (M.marker) M.marker.visible = false;
     if (M.target) M.target.visible = false;
     if (M.plannedLine) M.plannedLine.visible = false;
-    if (M.trail) { M.trailPts = []; if (M.trail.geometry) M.trail.geometry.setDrawRange(0, 0); }
+    if (M.trail) { M.trailPts = []; M.trail.visible = false; if (M.trail.geometry) M.trail.geometry.setDrawRange(0, 0); }
+    if (G.fx && G.fx.clear) G.fx.clear();
+    if (G.pad) {
+      if (G.pad.delugeOff) G.pad.delugeOff();
+      if (G.pad.setTrenchGlow) G.pad.setTrenchGlow(0);
+    }
 
     let nrm = null;
     if (route === 'moon') {
@@ -14412,7 +14954,10 @@ G.mission = (() => {
 
     if (G.world && G.world.switchTo) G.world.switchTo('pad', 0.3, 60000, false);
     if (G.rocket && G.rocket.setActive) G.rocket.setActive('pad');
+    const padWrap = G.rocket && G.rocket.wrappers && G.rocket.wrappers.pad;
+    if (padWrap && padWrap.shipObj) padWrap.shipObj.visible = true;
     if (G.cams && G.cams.setMode) G.cams.setMode('pad');
+    if (G.cams && G.cams.snap) G.cams.snap();
     if (G.pad && G.pad.resetMech) G.pad.resetMech();
   };
   function preLaunchChatter() {
@@ -16044,15 +16589,22 @@ G.hud = (() => {
         '<div class="cap' + (/BLACKOUT|ABORT|MECO|CUTOFF/.test(c.text) ? ' red' : '') + '">' + c.text + '</div>').join('');
     }
     const f = phaseFrac();
+    const preliftoff = m.phase === 'prelaunch' || m.phase === 'countdown';
     $('prog').firstElementChild.style.width = (f * 100).toFixed(1) + '%';
     $('prog').setAttribute('aria-valuenow', Math.round(f * 100));
     $('prog-label').textContent = 'PHASE ' + (pi + 1) + '/' + pN + ' · ' + label;
+    // De-emphasize timeline chrome pre-liftoff so it doesn't compete with the pad view/countdown.
+    $('prog').style.opacity = preliftoff ? '0.55' : '';
+    $('prog-label').style.opacity = preliftoff ? '0.72' : '';
+    const bl = $('p-bl');
+    if (bl) bl.style.opacity = preliftoff ? '0.84' : '';
     // Keep view state consistent: "pad" is only meaningful on pad scene or during booster catch.
     if (G.cams && G.cams.mode === 'pad' && !padViewAvailable()) G.cams.setMode('chase');
     const viewMode = effectiveViewMode();
     viewBtns.forEach(b => b.classList.toggle('on', b.dataset.view === viewMode));
     const padBtn = viewBtns.find(b => b.dataset.view === 'pad');
     if (padBtn) padBtn.classList.toggle('off', !padViewAvailable());
+    if (C) C.style.opacity = preliftoff ? '0.78' : '';
     drawMinimap();
   };
 
@@ -16074,6 +16626,7 @@ G.hud = (() => {
     x.strokeStyle = 'rgba(120,180,230,0.18)';
     const phase = m.phase;
     const frame = m.viewFrame;
+    const preliftoff = phase === 'prelaunch' || phase === 'countdown';
     const cx = W / 2, cy = Hh / 2;
     function dot(px, py, r, col) { x.fillStyle = col; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); }
     function lineP(pts, col) {
@@ -16081,6 +16634,25 @@ G.hud = (() => {
       x.strokeStyle = col; x.beginPath();
       pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]));
       x.stroke();
+    }
+    // Pre-liftoff: keep minimap calm/grounded (no orbital transfer clutter at T-10).
+    if (preliftoff) {
+      x.strokeStyle = 'rgba(120,160,200,.22)';
+      x.beginPath(); x.moveTo(26, 122); x.lineTo(W - 16, 122); x.stroke();
+      // simple pad + vehicle marker
+      x.strokeStyle = 'rgba(170,200,230,.35)';
+      x.beginPath(); x.moveTo(cx - 18, 122); x.lineTo(cx + 18, 122); x.lineTo(cx + 12, 112); x.lineTo(cx - 12, 112); x.closePath(); x.stroke();
+      x.fillStyle = 'rgba(255,204,68,.9)';
+      x.fillRect(cx - 2, 88, 4, 24);
+      x.beginPath(); x.moveTo(cx, 80); x.lineTo(cx + 4, 88); x.lineTo(cx - 4, 88); x.closePath(); x.fill();
+      dot(cx, 122, 2, '#8fd0ff');
+      x.fillStyle = '#cfd8e3'; x.font = '10px ui-monospace, Menlo, monospace';
+      x.fillText('STARBASE  ·  OLM-A', 12, 16);
+      x.fillStyle = '#9aa3ad';
+      x.fillText('VEHICLE ON PAD', 12, 30);
+      x.fillText('T' + (t < 0 ? '−' : '+') + U.fmtTime(Math.abs(t < 0 ? Math.ceil(Math.abs(t) - 1e-6) : t)), 12, Hh - 10);
+      x.fillText(phase === 'countdown' ? 'COUNTDOWN ACTIVE' : 'HOLD FOR LAUNCH', phase === 'countdown' ? W - 118 : W - 108, Hh - 10);
+      return;
     }
     if (!frame || frame === 'geo') {
       const scale = 64 / 384400;
@@ -16238,7 +16810,11 @@ G.main = (() => {
         l.style.transition = 'opacity .7s'; l.style.opacity = 0;
         setTimeout(() => l.style.display = 'none', 750);
       }, 450);
+      // Prime one prelaunch frame (dt=0) so world/pad/mechanisms/FX/camera settle before first visible RAF.
+      G.cams.snap();
       MAIN.ready = true;
+      MAIN.frame(0);
+      prev = performance.now();
       requestAnimationFrame(MAIN.loop);
     } catch (e) {
       console.error(e);
@@ -16252,8 +16828,7 @@ G.main = (() => {
     if (!MAIN.paused) {
       m.update(dt);
       G.world.update(m.met);
-      G.pad.update(dt, m.met, G.world.sunDir.y < -0.05);
-      // Continuously drive tower mechanisms to avoid teleport snaps on phase changes/restarts.
+      // Drive mechanism targets before pad.update() so this frame lerps toward current targets (no 1-frame lag/pop).
       // Strongback/QD retracts smoothly during T-10..T-2 (before liftoff release/ignition commit).
       const tipP = (m.phase === 'prelaunch' ? 0 : G.util.clamp((m.met + 10) / 8, 0, 1));
       G.pad.tipStrongback(tipP);
@@ -16261,6 +16836,7 @@ G.main = (() => {
       if (m.met >= 0 && G.pad && G.pad.releaseClamps) G.pad.releaseClamps();
       const catchP = G.util.sstep(G.cfg.TLCATCH - 5, G.cfg.TLCATCH + 0.5, m.met);
       G.pad.catchAnim(catchP);
+      G.pad.update(dt, m.met, G.world.sunDir.y < -0.05);
       G.fx.update(dt);
       G.hud.update();
       trailTimer += dt;
