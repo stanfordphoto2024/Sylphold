@@ -1336,33 +1336,61 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     if (slot._imageLoading) return;
     slot._imageLoading = true; slot._imageMissing = false;
     if (APP.puz && APP.puz.slots[APP.activeSlot] === slot) renderActiveClue();
+    const isDisambig = (p) => !!(p && p.pageprops && p.pageprops.disambiguation !== undefined);
+    const badCommonsTitle = (title) => ['icon','logo','flag','coat of arms','map','audio','pronunciation','disambig','symbol','favicon','banner'].some(b=>title.includes(b));
+    const titleHasWord = (title, word) => {
+      const t = String(title||'').toLowerCase().replace(/[_\-\.]/g,' ');
+      const w = String(word||'').toLowerCase();
+      return new RegExp(`(^|[^a-z])${w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}([^a-z]|$)`).test(t);
+    };
     try {
       let found = null;
-      // 1) Wikipedia page image (semantic match)
+      // 1) Wikipedia page image (exact title/redirect; skip disambiguation)
       try {
         const title = encodeURIComponent(key);
         const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${title}&prop=pageimages|pageprops&piprop=thumbnail|name&pithumbsize=640&redirects=1&format=json&origin=*`;
-        const res = await fetch(url);
+        const res = await fetch(url, {cache:'force-cache'});
         if (res.ok) {
           const data = await res.json();
           const pages = Object.values(((data.query||{}).pages)||{});
           for (const p of pages){
             if (p.missing !== undefined) continue;
-            if (p.pageprops && p.pageprops.disambiguation !== undefined) continue;
+            if (isDisambig(p)) continue;
             const src = p.thumbnail && p.thumbnail.source;
             if (!src) continue;
-            found = { src, alt: slot.answer || key, credit: 'Image: Wikipedia / Wikimedia Commons', sourceUrl: 'https://en.wikipedia.org/wiki/' + encodeURIComponent((p.title||key).replace(/ /g,'_')) };
+            found = { src, alt: slot.answer || key, credit: 'Wikipedia / Wikimedia Commons', sourceUrl: 'https://en.wikipedia.org/wiki/' + encodeURIComponent((p.title||key).replace(/ /g,'_')) };
             break;
           }
         }
       } catch (_) {}
 
-      // 2) Wikimedia Commons search fallback (online image library)
+      // 1b) If disambiguation/missing, try Wikipedia search and pick a non-disambig page whose title contains the word.
+      if (!found) {
+        try {
+          const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(key)}&gsrlimit=6&prop=pageimages|pageprops&piprop=thumbnail|name&pithumbsize=640&format=json&origin=*`;
+          const res = await fetch(url, {cache:'force-cache'});
+          if (res.ok) {
+            const data = await res.json();
+            const pages = Object.values(((data.query||{}).pages)||{}).sort((a,b)=>(a.index||999)-(b.index||999));
+            for (const p of pages){
+              if (isDisambig(p) || p.missing !== undefined) continue;
+              const t = String(p.title||'').toLowerCase();
+              if (!titleHasWord(t, key)) continue;
+              const src = p.thumbnail && p.thumbnail.source;
+              if (!src) continue;
+              found = { src, alt: slot.answer || key, credit: 'Wikipedia / Wikimedia Commons', sourceUrl: 'https://en.wikipedia.org/wiki/' + encodeURIComponent((p.title||key).replace(/ /g,'_')) };
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 2) Wikimedia Commons search fallback (online image library) - strict title match
       if (!found) {
         try {
           const q = encodeURIComponent(key);
-          const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=640&format=json&origin=*`;
-          const res = await fetch(url);
+          const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=640&format=json&origin=*`;
+          const res = await fetch(url, {cache:'force-cache'});
           if (res.ok) {
             const data = await res.json();
             const pages = Object.values(((data.query||{}).pages)||{}).sort((a,b)=>(a.index||999)-(b.index||999));
@@ -1373,19 +1401,20 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
               const mime = String(info.mime||'').toLowerCase();
               if (!mime.startsWith('image/') || mime === 'image/svg+xml') continue;
               const title = String(p.title||'').toLowerCase();
-              if (['icon','logo','flag','coat of arms','map','audio','pronunciation','disambig'].some(b=>title.includes(b))) continue;
+              if (badCommonsTitle(title)) continue;
+              if (!titleHasWord(title, key)) continue; // require answer word in filename/title
               const src = info.thumburl || info.url;
               if (!src) continue;
               const meta = info.extmetadata || {};
               const lic = (meta.LicenseShortName && meta.LicenseShortName.value ? meta.LicenseShortName.value : '').replace(/<[^>]+>/g,'').trim();
-              found = { src, alt: slot.answer || key, credit: (lic ? lic + ' / ' : '') + 'Wikimedia Commons', sourceUrl: info.descriptionurl || ('https://commons.wikimedia.org/wiki/' + encodeURIComponent((p.title||'').replace(/ /g,'_'))) };
+              found = { src, alt: slot.answer || key, credit: (lic ? lic + ' · ' : '') + 'Wikimedia Commons', sourceUrl: info.descriptionurl || ('https://commons.wikimedia.org/wiki/' + encodeURIComponent((p.title||'').replace(/ /g,'_'))) };
               break;
             }
           }
         } catch (_) {}
       }
 
-      APP.imageCache[key] = found; // null or object
+      APP.imageCache[key] = found || null; // null means no reliable match
       slot._imageLoading = false;
       if (found) { slot.clueImage = found; slot._imageMissing = false; }
       else { slot._imageMissing = true; }
@@ -1407,12 +1436,17 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     const show = !!APP.showClueImage;
     let imgHtml = '';
     if (show && img && img.src) {
+      const creditHtml = img.credit
+        ? (img.sourceUrl
+          ? `<a class="clue-image-credit" href="${escapeHtml(img.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(img.credit)}</a>`
+          : `<figcaption class="clue-image-credit">${escapeHtml(img.credit)}</figcaption>`)
+        : '';
       imgHtml = `
       <figure class="clue-image-wrap">
         <button type="button" class="clue-image-btn" id="btnClueImage" aria-label="Close image">
-          <img class="clue-image" src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt || slot.answer || 'Clue image')}" loading="lazy">
+          <img class="clue-image" src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt || slot.answer || 'Clue image')}" loading="lazy" referrerpolicy="no-referrer">
         </button>
-        ${img.credit ? `<figcaption class="clue-image-credit">${escapeHtml(img.credit)}</figcaption>` : ''}
+        ${creditHtml ? `<figcaption class="clue-image-credit-wrap">${creditHtml}</figcaption>` : ''}
       </figure>`;
     } else if (show && slot._imageLoading) {
       imgHtml = `<div class="clue-image-status">Loading image…</div>`;
