@@ -456,6 +456,8 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
             <button class="action-btn" id="btnClearMarks" type="button">Clear checks</button>
             <span class="action-sep" aria-hidden="true"></span>
             <button class="action-btn" id="btnExportWords" type="button">Image words</button>
+            <span class="action-sep" aria-hidden="true"></span>
+            <button class="action-btn" id="btnResetVocab" type="button">Reset vocab</button>
           </div>
         </div>
       </div>
@@ -587,7 +589,8 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
           }
         }
         if(!clues.length) continue;
-        const e={w,lemma,tier,q,easy,clues,len:w.length};
+        const gc = (clues.length===1 && clues[0].text === 'An English dictionary word') ? 1 : 0;
+        const e={w,lemma,tier,q,easy,clues,len:w.length,gc};
         out.push(e);
         (byLen[w.length] || (byLen[w.length]=[])).push(e);
       }
@@ -794,28 +797,37 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       }
       function getCandidates(sid, depth){
         const s=slots[sid], B=sdata.BIT[s.len], v=valid[sid], u=used[s.len], arr=B.arr, W=B.W;
-        const candIdxArr=[]; const candScoreArr=[]; const candUsedArr=[];
-        const m=B.masks[pool]; let seen2=0;
+        const candIdxArr=[]; const candScoreArr=[]; const candUsedArr=[]; const candGcArr=[];
+        const m=B.masks[pool]; let seen2=0; let scanned=0;
+        const scanLimit = (pool==='master'||pool==='hell') ? 5000 : 3500;
+        outer:
         for(let k=0;k<W;k++){
           let x=v[k]&m[k]&~u[k];
           while(x){ const b=31-Math.clz32(x&-x); x&=(x-1); const idx=(k<<5)+b; if(idx>=B.N) continue;
+            scanned++;
             const e=arr[idx]; const lid=e.lid; if(uLemma && (uLemma[lid>>>5]&(1<<(lid&31)))) continue;
             let sc=0; for(let p=0;p<s.len;p++) sc += (B.lf[p][e.w.charCodeAt(p)-97]||0);
             const wasUsed = usedWords && usedWords[e.w] ? 1 : 0;
-            sc = sc*100 + rng()*jitter - (e.tier)*tierPenalty - (e.q-4000)*0.00004 - (wasUsed ? 100000 : 0);
+            const generic = e.gc ? 1 : 0;
+            // Strongly prefer real-clue/common words; avoid repeats; keep generic dictionary words as last resort.
+            sc = sc*100 + rng()*jitter - (e.tier)*tierPenalty - (e.q-4000)*0.00005 - (wasUsed ? 100000 : 0) - (generic ? 8000 : 0);
             seen2++;
-            if(candIdxArr.length < 90){ candIdxArr.push(idx); candScoreArr.push(sc); candUsedArr.push(wasUsed); }
-            else { const j=(rng()*seen2)|0; if(j < 90){ candIdxArr[j]=idx; candScoreArr[j]=sc; candUsedArr[j]=wasUsed; } }
+            if(candIdxArr.length < 96){ candIdxArr.push(idx); candScoreArr.push(sc); candUsedArr.push(wasUsed); candGcArr.push(generic); }
+            else { const j=(rng()*seen2)|0; if(j < 96){ candIdxArr[j]=idx; candScoreArr[j]=sc; candUsedArr[j]=wasUsed; candGcArr[j]=generic; } }
+            if (seen2 >= 180 && scanned >= scanLimit) break outer;
           }
         }
-        const found=Math.min(seen2, 90);
+        const found=Math.min(seen2, 96);
         const orderIdx=candIdxArr.map((_,i)=>i).sort((a,b)=>candScoreArr[b]-candScoreArr[a]);
-        // Strictly prefer unused words; allow used only when unused candidates are insufficient.
+        // Prefer unused + non-generic first; relax only when necessary.
         let takeIdx = orderIdx;
-        if (usedWords) {
-          const unused = orderIdx.filter(i => !candUsedArr[i]);
-          if (unused.length >= Math.min(maxTry, 6) || unused.length === found) takeIdx = unused;
-          else if (unused.length > 0) takeIdx = unused.concat(orderIdx.filter(i => candUsedArr[i]));
+        if (usedWords || true) {
+          const good = orderIdx.filter(i => !candUsedArr[i] && !candGcArr[i]);
+          const okUnused = orderIdx.filter(i => !candUsedArr[i] && candGcArr[i]);
+          const usedGood = orderIdx.filter(i => candUsedArr[i] && !candGcArr[i]);
+          const usedGeneric = orderIdx.filter(i => candUsedArr[i] && candGcArr[i]);
+          if (good.length >= Math.min(maxTry, 6)) takeIdx = good.concat(okUnused, usedGood, usedGeneric);
+          else takeIdx = good.concat(okUnused, usedGood, usedGeneric);
         }
         const take=Math.min(maxTry, takeIdx.length);
         const out = outCands[depth];
@@ -892,20 +904,21 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
 
     const session = makeSession();
     const schedules = [
-      {pool:level, maxNodes:8000, maxMs:500, maxTry:18, jitter:5.0},
-      {pool:level, maxNodes:12000, maxMs:700, maxTry:22, jitter:8.0},
-      {pool:level, maxNodes:16000, maxMs:900, maxTry:26, jitter:9.0},
-      {pool:level, maxNodes:22000, maxMs:1200, maxTry:30, jitter:10.0},
+      {pool:level, maxNodes:9000,  maxMs:350, maxTry:20, jitter:5.0},
+      {pool:level, maxNodes:16000, maxMs:650, maxTry:26, jitter:8.0},
+      {pool:level, maxNodes:24000, maxMs:900, maxTry:32, jitter:10.0},
     ];
     for(let i=0;i<schedules.length;i++){
       const sc=schedules[i];
-      const r=solveAttempt(session, seedStr + '|v4|' + level + '|' + i, Object.assign({}, sc, opts));
+      const r=solveAttempt(session, seedStr + '|v5|' + level + '|' + i, Object.assign({}, sc, opts));
       if(r.ok) return r;
     }
     return {ok:false, assignment:{}, meta:{nodes:0,ms:0,fail:true}};
   }
 
-  function fillPuzzle(puz, lex, seedStr, difficulty){
+  const yieldUI = () => new Promise(r => setTimeout(r, 0));
+
+  async function fillPuzzle(puz, lex, seedStr, difficulty){
     const level = (['breeze','classic','expert','master','hell'].includes(difficulty)) ? difficulty : 'classic';
     const usedWords = loadUsedWords();
     // Try strict pool first, then relax as a last resort so generation never hangs.
@@ -917,27 +930,36 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     const big = (level === 'master' || level === 'hell');
     for (let p=0; p<pools.length; p++){
       const pool = pools[p];
-      const attempts = (p === 0) ? (big ? 8 : 6) : 3;
+      const attempts = (p === 0) ? (big ? 5 : 4) : 2;
       for (let attempt=0; attempt<attempts; attempt++){
-        const opts = attempt >= 4
-          ? {pool, usedWords, maxNodes: big?30000:16000, maxMs: big?1400:900,  maxTry: big?34:28}
-          : attempt >= 2
-          ? {pool, usedWords, maxNodes: big?18000:10000, maxMs: big?900:600,   maxTry: big?26:22}
-          : {pool, usedWords, maxNodes: big?12000:8000,  maxMs: big?700:450,   maxTry: big?22:18};
+        const opts = attempt >= 3
+          ? {pool, usedWords, maxNodes: big?26000:14000, maxMs: big?900:600,  maxTry: big?30:24}
+          : attempt >= 1
+          ? {pool, usedWords, maxNodes: big?16000:10000, maxMs: big?650:450,  maxTry: big?24:20}
+          : {pool, usedWords, maxNodes: big?10000:7000,  maxMs: big?450:300,  maxTry: big?20:16};
         const res = solvePuzzle(puz, lex.byLen, seedStr + '|a' + p + '_' + attempt, level, opts);
         if (res.ok) return res;
+        if ((attempt & 1) === 1) await yieldUI();
       }
+      await yieldUI();
     }
-    return solvePuzzle(puz, lex.byLen, seedStr + '|last', level, {pool:'hell', usedWords, maxNodes: big?45000:25000, maxMs: big?2000:1200, maxTry: big?40:32});
+    return solvePuzzle(puz, lex.byLen, seedStr + '|last', level, {pool:'hell', usedWords, maxNodes: big?35000:20000, maxMs: big?1200:800, maxTry: big?36:28});
   }
   function pickClue(entry, rng){
     if (!entry.clues || !entry.clues.length) return {text: '—', label:'', pos:'x', style:'d'};
     const clues = entry.clues;
-    if (clues.length === 1) return clues[0];
-    const r = rng();
-    if (r < 0.45) return clues[0];
-    if (r < 0.80) return clues[1] || clues[0];
-    return clues[2] || clues[1] || clues[0];
+    let c = clues[0];
+    if (clues.length > 1) {
+      const r = rng();
+      if (r < 0.45) c = clues[0];
+      else if (r < 0.80) c = clues[1] || clues[0];
+      else c = clues[2] || clues[1] || clues[0];
+    }
+    if (c && c.text === 'An English dictionary word') {
+      const len = (entry && entry.len) || (entry && entry.w ? entry.w.length : 0);
+      return { ...c, text: len ? `A less common ${len}-letter English word` : 'A less common English word', label: c.label || '' };
+    }
+    return c;
   }
   function clueDisplay(slot){
     const c = slot.clue;
@@ -1058,17 +1080,19 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     await new Promise(r => setTimeout(r, 16));
     const {tpl, index} = chooseTemplate(difficulty, seedStr);
     const puz = buildPuzzle(tpl);
-    const res = fillPuzzle(puz, APP.lex, seedStr, difficulty);
+    const res = await fillPuzzle(puz, APP.lex, seedStr, difficulty);
     if (!res.ok){
       let okRes = null, okTpl = null, okIdx = index;
       const list = TEMPLATES[difficulty] || TEMPLATES.classic;
-      for (let k=1;k<Math.min(list.length, 12);k++){
+      const maxTplTries = Math.min(list.length, (difficulty==='master'||difficulty==='hell') ? 4 : 6);
+      for (let k=1;k<maxTplTries;k++){
         const idx2 = (index + k) % list.length;
         const puz2 = buildPuzzle(list[idx2]);
-        const r2 = fillPuzzle(puz2, APP.lex, seedStr + '|tpl' + k, difficulty);
+        const r2 = await fillPuzzle(puz2, APP.lex, seedStr + '|tpl' + k, difficulty);
         if (r2.ok){ okRes = r2; okTpl = list[idx2]; okIdx = idx2; break; }
+        await yieldUI();
       }
-      if (!okRes) throw new Error('Could not generate a puzzle for this seed. Try a different seed.');
+      if (!okRes) { APP.loading = false; setLoadingUI(false); throw new Error('Could not generate a puzzle for this seed. Try a different seed.'); }
       const finalPuz = buildPuzzle(okTpl);
       applyFilledPuzzle(finalPuz, okRes.assignment, difficulty, seedStr, okIdx, opts);
       APP.loading = false; setLoadingUI(false);
@@ -1102,7 +1126,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       slot.clueImage = (APP.imageMap && key && APP.imageMap[key]) ? APP.imageMap[key] : null;
     }
     // Accumulate used vocabulary (auto-saved) for progress tracking.
-    markWordsUsed(puz.slots.map(s => s.answer));
+    if (!opts.fromRestore) markWordsUsed(puz.slots.map(s => s.answer));
     const firstAcross = puz.slots.findIndex(s=>s.dir==='across');
     APP.activeSlot = firstAcross >= 0 ? firstAcross : 0;
     APP.dir = puz.slots[APP.activeSlot] ? puz.slots[APP.activeSlot].dir : 'across';
@@ -1884,8 +1908,25 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       $('#grid').focus({preventScroll:true});
     } catch (err) {
       console.error(err);
+      // One automatic retry with a fresh seed (helps hard templates / rare pools).
+      if (!opts._retried && !seedInput) {
+        try {
+          const seed2 = randomSeed();
+          await buildNewPuzzle(difficulty, seed2, {fromRestore:false});
+          history.replaceState(null, '', '#p=' + encodeURIComponent(difficulty + '.' + seed2));
+          $('#seedInput').value = seed2;
+          renderMeta(); syncControls();
+          $('#grid').focus({preventScroll:true});
+          toast('Regenerated with a new seed.');
+          return;
+        } catch (e2) {
+          console.error(e2);
+        }
+      }
       toast('Could not generate that puzzle. Try another seed.');
       APP.loading = false; setLoadingUI(false);
+    } finally {
+      if (APP.pendingNew) { APP.pendingNew = false; newPuzzle(); }
     }
   }
 
@@ -2031,6 +2072,12 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     $('#btnRevealPuzzle').addEventListener('click', doRevealPuzzle);
     $('#btnClearMarks').addEventListener('click', () => { clearMarks(); toast('Check marks cleared.'); });
     $('#btnExportWords').addEventListener('click', exportPuzzleWords);
+    $('#btnResetVocab').addEventListener('click', () => {
+      if (!confirm('Reset vocabulary progress? This cannot be undone.')) return;
+      store.del(USED_KEY);
+      renderMeta();
+      toast('Vocabulary progress reset.');
+    });
 
     $$('.pill[data-diff]').forEach(btn => btn.addEventListener('click', () => {
       setDifficulty(btn.dataset.diff, true);
@@ -2097,41 +2144,46 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     return null;
   }
 
-  function tryRestore(){
-    const saved = loadState();
-    if (!saved) return false;
-    if (!['breeze','classic','expert','master','hell'].includes(saved.difficulty) || !saved.seed) return false;
-    const {tpl, index} = chooseTemplate(saved.difficulty, saved.seed);
-    let chosenTpl = tpl, chosenIndex = index;
-    const list = TEMPLATES[saved.difficulty] || [];
-    if (Number.isInteger(saved.templateIndex) && saved.templateIndex >= 0 && saved.templateIndex < list.length) {
-      chosenTpl = list[saved.templateIndex];
-      chosenIndex = saved.templateIndex;
+  async function tryRestore(){
+    try {
+      const saved = loadState();
+      if (!saved) return false;
+      if (!['breeze','classic','expert','master','hell'].includes(saved.difficulty) || !saved.seed) return false;
+      const {tpl, index} = chooseTemplate(saved.difficulty, saved.seed);
+      let chosenTpl = tpl, chosenIndex = index;
+      const list = TEMPLATES[saved.difficulty] || [];
+      if (Number.isInteger(saved.templateIndex) && saved.templateIndex >= 0 && saved.templateIndex < list.length) {
+        chosenTpl = list[saved.templateIndex];
+        chosenIndex = saved.templateIndex;
+      }
+      const puz = buildPuzzle(chosenTpl);
+      const res = await fillPuzzle(puz, APP.lex, saved.seed, saved.difficulty);
+      if (!res.ok) return false;
+      applyFilledPuzzle(puz, res.assignment, saved.difficulty, saved.seed, chosenIndex, {fromRestore:true});
+      const n = puz.n;
+      const userStr = saved.user || '';
+      for (let i=0;i<Math.min(userStr.length, n*n); i++){ const ch = userStr[i]; APP.user[i] = (ch && /[a-zA-Z]/.test(ch)) ? ch.toLowerCase() : ''; }
+      const marks = (saved.marks || '').split('|');
+      for (let i=0;i<Math.min(marks.length, n*n); i++){ APP.marks[i] = marks[i] || null; }
+      APP.activeSlot = Math.min(Math.max(0, saved.activeSlot|0), puz.slots.length-1);
+      APP.dir = saved.dir === 'down' ? 'down' : 'across';
+      const slot = puz.slots[APP.activeSlot];
+      if (slot && !slot.cells.includes(saved.activeCell)) APP.activeCell = slot.cells[0];
+      else APP.activeCell = (Number.isInteger(saved.activeCell) ? saved.activeCell : (slot?slot.cells[0]:0));
+      APP.elapsed = Math.max(0, saved.elapsed|0);
+      APP.paused = !!saved.paused;
+      APP.completed = !!saved.completed;
+      APP.startedAt = null;
+      if (!APP.paused && !APP.completed && APP.elapsed > 0){ APP.startedAt = Date.now(); startTimerTick(); }
+      renderAll(); updateTimerUI();
+      for (let i=0;i<n*n;i++){ if (!puz.g[(i/n)|0][i%n]) updateCell(i); }
+      refreshSelectionClasses(); syncActiveClueList(); renderActiveClue(); renderProgress();
+      announce('Puzzle restored.');
+      return true;
+    } catch (e) {
+      console.warn('Restore failed', e);
+      return false;
     }
-    const puz = buildPuzzle(chosenTpl);
-    const res = fillPuzzle(puz, APP.lex, saved.seed, saved.difficulty);
-    if (!res.ok) return false;
-    applyFilledPuzzle(puz, res.assignment, saved.difficulty, saved.seed, chosenIndex, {fromRestore:true});
-    const n = puz.n;
-    const userStr = saved.user || '';
-    for (let i=0;i<Math.min(userStr.length, n*n); i++){ const ch = userStr[i]; APP.user[i] = (ch && /[a-zA-Z]/.test(ch)) ? ch.toLowerCase() : ''; }
-    const marks = (saved.marks || '').split('|');
-    for (let i=0;i<Math.min(marks.length, n*n); i++){ APP.marks[i] = marks[i] || null; }
-    APP.activeSlot = Math.min(Math.max(0, saved.activeSlot|0), puz.slots.length-1);
-    APP.dir = saved.dir === 'down' ? 'down' : 'across';
-    const slot = puz.slots[APP.activeSlot];
-    if (slot && !slot.cells.includes(saved.activeCell)) APP.activeCell = slot.cells[0];
-    else APP.activeCell = (Number.isInteger(saved.activeCell) ? saved.activeCell : (slot?slot.cells[0]:0));
-    APP.elapsed = Math.max(0, saved.elapsed|0);
-    APP.paused = !!saved.paused;
-    APP.completed = !!saved.completed;
-    APP.startedAt = null;
-    if (!APP.paused && !APP.completed && APP.elapsed > 0){ APP.startedAt = Date.now(); startTimerTick(); }
-    renderAll(); updateTimerUI();
-    for (let i=0;i<n*n;i++){ if (!puz.g[(i/n)|0][i%n]) updateCell(i); }
-    refreshSelectionClasses(); syncActiveClueList(); renderActiveClue(); renderProgress();
-    announce('Puzzle restored.');
-    return true;
   }
 
   async function loadImageManifest(){
@@ -2199,7 +2251,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
       return;
     }
 
-    if (tryRestore()) {
+    if (await tryRestore()) {
       history.replaceState(null, '', '#p=' + encodeURIComponent(APP.difficulty + '.' + APP.seed));
       return;
     }
