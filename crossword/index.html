@@ -1846,6 +1846,20 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     if (key === 'Tab') return handleKey({key:'Tab', shiftKey:false, preventDefault(){}});
     if (/^[A-Z]$/.test(key)) return handleKey({key:key.toLowerCase(), preventDefault(){}});
   }
+  function exportPuzzleWords(){
+    if (!APP.puz) return;
+    const words = [...new Set(APP.puz.slots.map(s => (s.answer||'').toLowerCase()).filter(Boolean))].sort();
+    const text = words.join('\n') + '\n';
+    const blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const safeSeed = String(APP.seed||'puzzle').replace(/[^a-z0-9._-]+/gi,'-').slice(0,40);
+    a.download = `puzzle-words-${APP.difficulty}-${safeSeed}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+    toast(`Exported ${words.length} answer words.`);
+  }
+
   function wire(){
     $('#btnNew').addEventListener('click', () => { $('#seedInput').value = ''; newPuzzle(); });
     $('#btnPause').addEventListener('click', togglePause);
@@ -1863,6 +1877,7 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     $('#btnRevealWord').addEventListener('click', doRevealWord);
     $('#btnRevealPuzzle').addEventListener('click', doRevealPuzzle);
     $('#btnClearMarks').addEventListener('click', () => { clearMarks(); toast('Check marks cleared.'); });
+    $('#btnExportWords').addEventListener('click', exportPuzzleWords);
 
     $$('.pill[data-diff]').forEach(btn => btn.addEventListener('click', () => {
       setDifficulty(btn.dataset.diff, true);
@@ -1973,9 +1988,23 @@ html[data-theme="dark"] .clue-item:hover{background:rgba(255,255,255,.04);}
     }
     try {
       const res = await fetch('assets/clue-images/manifest.json', {cache:'no-store'});
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && typeof data === 'object') APP.imageMap = data.images && typeof data.images === 'object' ? data.images : data;
+      if (res.ok) {
+        const data = await res.json();
+        if (data && typeof data === 'object') APP.imageMap = data.images && typeof data.images === 'object' ? data.images : data;
+        return;
+      }
+    } catch (_) { /* optional */ }
+    // file:// fallback
+    try {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'assets/clue-images/manifest.js';
+        s.onload = resolve; s.onerror = () => reject(new Error('manifest.js not found'));
+        document.head.appendChild(s);
+      });
+      if (window.CROSSWORD_IMAGE_MANIFEST && typeof window.CROSSWORD_IMAGE_MANIFEST === 'object') {
+        APP.imageMap = window.CROSSWORD_IMAGE_MANIFEST.images || window.CROSSWORD_IMAGE_MANIFEST;
+      }
     } catch (_) { /* optional */ }
   }
   function attachImagesToCurrentPuzzle(){
