@@ -8432,7 +8432,7 @@ G.world = (() => {
     const fill = new THREE.DirectionalLight(0xe6efff, 1.25);
     fill.name = 'SpaceFill';
     spaceLights.fill = fill;
-    const camLight = new THREE.PointLight(0xffffff, 80, 0, 1);
+    const camLight = new THREE.PointLight(0xffffff, 28, 0, 1);
     camLight.name = 'CamLight';
     spaceLights.camLight = camLight;
     s.add(sun, spaceLights.amb, eshine, spaceLights.hemi, fill, camLight);
@@ -9168,17 +9168,27 @@ G.world = (() => {
       scenes.pad.fog.density = W._padFogBase * Math.exp(-Math.max(0, cam.position.y) / 7200);
     }
     if (active === 'pad' && padLights.sun && padLights.sun.shadow) {
-      // Expand shadow frustum as the vehicle climbs so the upper stack doesn't leave
-      // the shadow map and turn black shortly after liftoff.
+      // Follow the vehicle with the shadow camera so the stack never leaves the
+      // shadow frustum (which made the upper half turn black shortly after liftoff).
       const wr = G.rocket && G.rocket.wrappers && G.rocket.wrappers.pad;
       const live = wr ? ((G.rocket.staged && wr.shipObj && wr.shipObj.visible) ? wr.shipObj : wr.model) : null;
-      let ry = 0;
-      if (live) { live.getWorldPosition(_pm); ry = Math.max(0, _pm.y); }
-      const d = Math.max(420, Math.min(30000, 500 + ry * 1.35));
+      let ry = 0, rx = 0, rz = 0;
+      if (live) { live.getWorldPosition(_pm); ry = Math.max(0, _pm.y); rx = _pm.x; rz = _pm.z; }
+      // Moderate frustum: large enough to cover the full vehicle + pad context,
+      // small enough to keep shadow texel density useful.
+      const d = Math.max(350, Math.min(900, 350 + ry * 0.2));
       const sc = padLights.sun.shadow.camera;
-      if (Math.abs((sc.top || 0) - d) > 10) {
+      const sun = padLights.sun;
+      // Center on vehicle midpoint so top/bottom stay inside the frustum regardless
+      // of sun angle (frustum axes are in light space).
+      const ty = Math.max(40, ry + 60);
+      sun.target.position.set(rx, ty, rz);
+      sun.target.updateMatrixWorld();
+      sun.position.copy(sunDirV).multiplyScalar(2400).add(sun.target.position);
+      const wantFar = Math.max(5000, 5000 + ry * 2.0);
+      if (Math.abs((sc.top || 0) - d) > 5 || Math.abs((sc.far || 0) - wantFar) > 20) {
         sc.left = -d; sc.right = d; sc.top = d; sc.bottom = -d;
-        sc.far = Math.max(4200, 6000 + ry * 3.5);
+        sc.far = wantFar;
         sc.updateProjectionMatrix();
       }
     }
@@ -14849,8 +14859,8 @@ G.rocket = (() => {
           if ('emissive' in m) {
             if (!m.emissive) m.emissive = new THREE.Color(0x000000);
             const metal = (m.metalness || 0);
-            m.emissive.copy(m.color).multiplyScalar(metal > 0.5 ? 0.35 : 0.18);
-            m.emissiveIntensity = metal > 0.5 ? 1.0 : 0.8;
+            m.emissive.copy(m.color).multiplyScalar(metal > 0.5 ? 0.12 : 0.05);
+            m.emissiveIntensity = metal > 0.5 ? 0.55 : 0.35;
           } else {
             // Unlit material: lift dark colors slightly so it stays readable.
             const lum = m.color.r*0.299 + m.color.g*0.587 + m.color.b*0.114;
@@ -14902,8 +14912,8 @@ G.rocket = (() => {
         o.material.envMapIntensity = 1.2;
         // Keep emissive in sync with the safety-net formula (upgradeMaterials ran before this clone).
         if (o.material.emissive) {
-          o.material.emissive.copy(o.material.color).multiplyScalar(0.35);
-          o.material.emissiveIntensity = 1.0;
+          o.material.emissive.copy(o.material.color).multiplyScalar(0.12);
+          o.material.emissiveIntensity = 0.55;
         }
         o.material.needsUpdate = true;
       }
