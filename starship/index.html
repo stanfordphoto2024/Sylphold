@@ -8109,14 +8109,16 @@ G.world = (() => {
     padLights.moonDir = new THREE.Vector3(1, 0, 0);
     anchorSky(padLights.moon, 24000, padLights.moonDir);
     s.add(padLights.moon);
-    padLights.hemi = new THREE.HemisphereLight(0x9db8d6, 0x8a7a58, 0.6);
+    padLights.hemi = new THREE.HemisphereLight(0x9db8d6, 0x8a7a58, 0.72);
     s.add(padLights.hemi);
     padLights.floodA = new THREE.PointLight(0xcfe6ff, 0, 260, 1.6); padLights.floodA.position.set(60, 90, -60);
     padLights.floodB = new THREE.PointLight(0xcfe6ff, 0, 260, 1.6); padLights.floodB.position.set(-60, 90, 60);
     s.add(padLights.floodA, padLights.floodB);
     padLights.rim = new THREE.DirectionalLight(0x7fb4ff, 0.9);
-    padLights.fill = new THREE.DirectionalLight(0xffd2a0, 0.35);
-    s.add(padLights.rim, padLights.fill);
+    padLights.fill = new THREE.DirectionalLight(0xffd2a0, 0.55);
+    padLights.camLight = new THREE.PointLight(0xffffff, 18, 0, 1);
+    padLights.camLight.name = 'PadCamLight';
+    s.add(padLights.rim, padLights.fill, padLights.camLight);
     padStars = anchorSky(makeStars(4200, 26000, 1, true));
     s.add(padStars);
     padGalaxy = anchorSky(W.addGalaxy(s, 25000, 0.45));
@@ -9185,9 +9187,12 @@ G.world = (() => {
       sun.target.position.set(rx, ty, rz);
       sun.target.updateMatrixWorld();
       sun.position.copy(sunDirV).multiplyScalar(2400).add(sun.target.position);
-      const wantFar = Math.max(5000, 5000 + ry * 2.0);
-      if (Math.abs((sc.top || 0) - d) > 5 || Math.abs((sc.far || 0) - wantFar) > 20) {
+      const lightDist = 2400;
+      const wantNear = Math.max(1, lightDist - d * 2.5);
+      const wantFar = lightDist + d * 2.5;
+      if (Math.abs((sc.top || 0) - d) > 5 || Math.abs((sc.far || 0) - wantFar) > 20 || Math.abs((sc.near || 0) - wantNear) > 20) {
         sc.left = -d; sc.right = d; sc.top = d; sc.bottom = -d;
+        sc.near = wantNear;
         sc.far = wantFar;
         sc.updateProjectionMatrix();
       }
@@ -9209,6 +9214,7 @@ G.world = (() => {
       if (spaceLights.fill.position.lengthSq() < 1e-6) spaceLights.fill.position.set(-1, 0.6, 0.3);
     }
     if (spaceLights.camLight) spaceLights.camLight.position.copy(cam.position);
+    if (padLights.camLight) padLights.camLight.position.copy(cam.position);
     if (frame === 'helio') {
       spaceSunSprite.position.set(0, 0, 0);
       spaceSunSprite.scale.setScalar(3500);
@@ -14426,9 +14432,16 @@ G.rocket = (() => {
       steel: std({ color: 0xc9cdd1, metalness: 0.88, roughness: 0.34, envMapIntensity: 1.25 }),
       steelDark: std({ color: 0x73777c, metalness: 0.82, roughness: 0.5, envMapIntensity: 0.9 }),
       gunmetal: std({ color: 0x4b4e52, metalness: 0.85, roughness: 0.45, envMapIntensity: 0.8 }),
-      heat: std({ color: 0xffffff, metalness: 0.04, roughness: 0.93, map: T.tps, bumpMap: T.hex, bumpScale: 0.03, envMapIntensity: 0.35 }),
+      heat: std({ name: 'tps_heat', color: 0xffffff, metalness: 0.04, roughness: 0.93, map: T.tps, bumpMap: T.hex, bumpScale: 0.03, envMapIntensity: 0.35 }),
       composite: std({ color: 0x2a2c2f, metalness: 0.35, roughness: 0.55, envMapIntensity: 0.6 }),
     };
+    for (const [k, m] of Object.entries(det)) {
+      if (!m.emissive) m.emissive = new THREE.Color(0x000000);
+      const isTps = /heat|tps/i.test(k) || /heat|tps/i.test(m.name || '');
+      const metal = m.metalness || 0;
+      if (isTps) { m.emissive.copy(m.color).multiplyScalar(0.16); m.emissiveIntensity = 0.75; }
+      else { m.emissive.copy(m.color).multiplyScalar(metal > 0.5 ? 0.12 : 0.06); m.emissiveIntensity = metal > 0.5 ? 0.55 : 0.40; }
+    }
     aaBump(det.heat, true);
     return det;
   }
@@ -14510,6 +14523,7 @@ G.rocket = (() => {
     if (!tpsMat) tpsMat = detailMaterials().heat;
     else { tpsMat = tpsMat.clone(); tpsMat.name = 'tps_wrap'; }
     tpsMat.side = THREE.DoubleSide;
+    if (tpsMat.emissive) { tpsMat.emissive.copy(tpsMat.color).multiplyScalar(0.16); tpsMat.emissiveIntensity = 0.75; }
     const Y0 = 3200, Y1 = 52050, ROWS = 90, COLS = 12, TH0 = Math.PI / 2 - 0.015;
     const rAt = y => y <= REAL_NOSE_BASE ? HULL_R : ogiveR(y - REAL_NOSE_BASE);
     const nAt = (y, th) => {
@@ -14542,7 +14556,7 @@ G.rocket = (() => {
       g.setIndex(idx);
       const m = new THREE.Mesh(g, tpsMat);
       m.name = 'ShipTpsWrap_' + (side > 0 ? 'P' : 'N');
-      m.castShadow = m.receiveShadow = true;
+      m.castShadow = true; m.receiveShadow = false;
       ship.add(m);
     }
   }
@@ -14556,7 +14570,7 @@ G.rocket = (() => {
     const Y0 = 70100, Y1 = 71900, R = 4590, yMid = (Y0 + Y1) / 2;
     const band = (yc, h) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(R, R, h, 48, 1, true), M.steelDark);
-      m.position.y = yc; m.castShadow = m.receiveShadow = true; grp.add(m);
+      m.position.y = yc; m.castShadow = true; m.receiveShadow = false; grp.add(m);
     };
     band(Y1 - 130, 260); band(Y0 + 130, 260);
     const boxes = [], cols = 14, postH = Y1 - Y0 - 520;
@@ -14623,7 +14637,7 @@ G.rocket = (() => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
       m.position.set(x, y, z);
       if (q) m.quaternion.copy(q);
-      m.castShadow = m.receiveShadow = true;
+      m.castShadow = true; m.receiveShadow = false;
       if (name) m.name = name;
       parent.add(m); return m;
     };
@@ -14743,7 +14757,7 @@ G.rocket = (() => {
       });
       g.translate(-120, 0, 0);
       const m = new THREE.Mesh(g, mesh.material);
-      m.castShadow = m.receiveShadow = true;
+      m.castShadow = true; m.receiveShadow = false;
       grp.add(m); mesh.parent.add(grp);
       made.push({
         pivot: grp, base: grp.quaternion.clone(), sign: side,
@@ -14817,7 +14831,7 @@ G.rocket = (() => {
     const T = surfaceTextures();
     root.traverse(o => {
       if (!o.isMesh) return;
-      o.castShadow = true; o.receiveShadow = true;
+      o.castShadow = true; o.receiveShadow = false;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       mats.forEach((mat, idx) => {
         if (!mat) return;
@@ -14859,8 +14873,15 @@ G.rocket = (() => {
           if ('emissive' in m) {
             if (!m.emissive) m.emissive = new THREE.Color(0x000000);
             const metal = (m.metalness || 0);
-            m.emissive.copy(m.color).multiplyScalar(metal > 0.5 ? 0.12 : 0.05);
-            m.emissiveIntensity = metal > 0.5 ? 0.55 : 0.35;
+            const isTps = /tile_grey|thermal_dark|tps_flap|tps_wrap|heat/i.test((m.name || ''));
+            if (isTps) {
+              // TPS is intentionally dark; give it enough lift to avoid pure-black panels.
+              m.emissive.copy(m.color).multiplyScalar(0.16);
+              m.emissiveIntensity = 0.75;
+            } else {
+              m.emissive.copy(m.color).multiplyScalar(metal > 0.5 ? 0.12 : 0.06);
+              m.emissiveIntensity = metal > 0.5 ? 0.55 : 0.40;
+            }
           } else {
             // Unlit material: lift dark colors slightly so it stays readable.
             const lum = m.color.r*0.299 + m.color.g*0.587 + m.color.b*0.114;
