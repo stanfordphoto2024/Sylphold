@@ -9430,14 +9430,31 @@ G.env = (() => {
     // Space env needs enough IBL energy for metallic rocket surfaces (LEO:
     // earth limb/blue planetshine below, deep space above). A near-black env
     // made stainless steel read as black after the pad->space scene switch.
-    bake('space', (c, x) => skyCanvas(c, x, {
-      stops: [[0, '#02040a'], [0.38, '#050910'], [0.54, '#0d1e30'], [0.66, '#1a3a56'], [0.80, '#12283c'], [1, '#070f18']],
-      sun: [40, 52, 32, 1.0], band: 0.10, earthBand: 0.36,
-    }));
-    bake('moon', (c, x) => skyCanvas(c, x, {
-      stops: [[0, '#000000'], [0.55, '#020202'], [0.75, '#151514'], [1, '#3c3c39']],
-      sun: [200, 40, 14, 1.0],
-    }));
+    bake('space', (c, x) => {
+      skyCanvas(c, x, {
+        stops: [[0, '#050a14'], [0.28, '#0a1828'], [0.46, '#183a60'], [0.56, '#2f6698'], [0.68, '#4f88be'], [0.82, '#2f5f90'], [1, '#1a3658']],
+        sun: [40, 46, 28, 1.0], band: 0.10, earthBand: 0.70,
+      });
+      // Extra earth-limb / planetshine glow so metallic hull picks up blue fill.
+      const eg = x.createLinearGradient(0, 58, 0, 104);
+      eg.addColorStop(0, 'rgba(90,160,230,0)');
+      eg.addColorStop(0.35, 'rgba(100,175,240,0.30)');
+      eg.addColorStop(0.65, 'rgba(60,125,195,0.18)');
+      eg.addColorStop(1, 'rgba(20,50,90,0)');
+      x.fillStyle = eg; x.fillRect(0, 58, 256, 46);
+    });
+    bake('moon', (c, x) => {
+      skyCanvas(c, x, {
+        stops: [[0, '#020202'], [0.50, '#060606'], [0.68, '#1c1c1a'], [0.82, '#444440'], [1, '#646460']],
+        sun: [200, 38, 16, 1.0],
+      });
+      // Subtle lunar-surface bounce from below for metallic reflections.
+      const g = x.createLinearGradient(0, 78, 0, 128);
+      g.addColorStop(0, 'rgba(130,130,124,0)');
+      g.addColorStop(0.45, 'rgba(130,130,124,0.12)');
+      g.addColorStop(1, 'rgba(160,160,154,0.20)');
+      x.fillStyle = g; x.fillRect(0, 78, 256, 50);
+    });
     bake('mars', (c, x) => skyCanvas(c, x, {
       stops: [[0, '#9c8468'], [0.45, '#b09477'], [0.7, '#c2a687'], [1, '#a8846a']],
       sun: [150, 46, 30, 0.95],
@@ -16809,15 +16826,17 @@ G.mission = (() => {
       }
       const x = dirX() * A.s, z = dirZ() * A.s, y = G.pad.deckY + A.h;
       const nose = new THREE.Vector3(dirHoriz.x * Math.cos(A.gam), Math.sin(A.gam), dirHoriz.z * Math.cos(A.gam)).normalize();
-      const belly = new THREE.Vector3(0, -1, 0).addScaledVector(nose, nose.y).normalize().negate();
       V.pos.set(x, y, z);
-      V.quat.copy(G.rocket.attitude(nose, nose.y > 0.999 ? G.rocket.bellyAxis : belly));
+      // Keep the pad roll orientation through the pitch-over. Deriving the belly
+      // from "up perpendicular to nose" flipped the ship to its black TPS side
+      // the instant nose.y dropped below 0.999 (first pitch degrees after liftoff).
+      V.quat.copy(G.rocket.attitude(nose, G.rocket.bellyAxis));
       V.scaleUnits = 1;
       if (!A.stageDone) G.rocket.setStack(x, y, z, V.quat);
       else {
         G.rocket.setStack(B.x, B.y, B.z, G.rocket.attitude(new THREE.Vector3(0, B.mode === 'flip' ? Math.cos(M.met) : 1, 0).normalize(), G.rocket.bellyAxis));
         const sNose = new THREE.Vector3(dirHoriz.x * Math.cos(A.gam), Math.sin(A.gam), dirHoriz.z * Math.cos(A.gam)).normalize();
-        G.rocket.setShip(dirX() * A.s, G.pad.deckY + A.h, dirZ() * A.s, G.rocket.attitude(sNose, belly));
+        G.rocket.setShip(dirX() * A.s, G.pad.deckY + A.h, dirZ() * A.s, G.rocket.attitude(sNose, G.rocket.bellyAxis));
       }
     } else if (G.world.active === 'space') {
     } else if (G.world.active === 'moon' || G.world.active === 'mars') {
