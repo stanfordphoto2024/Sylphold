@@ -16827,16 +16827,22 @@ G.mission = (() => {
       const x = dirX() * A.s, z = dirZ() * A.s, y = G.pad.deckY + A.h;
       const nose = new THREE.Vector3(dirHoriz.x * Math.cos(A.gam), Math.sin(A.gam), dirHoriz.z * Math.cos(A.gam)).normalize();
       V.pos.set(x, y, z);
-      // Keep the pad roll orientation through the pitch-over. Deriving the belly
-      // from "up perpendicular to nose" flipped the ship to its black TPS side
-      // the instant nose.y dropped below 0.999 (first pitch degrees after liftoff).
-      V.quat.copy(G.rocket.attitude(nose, G.rocket.bellyAxis));
+      // Keep the black TPS belly out of the flight plane during ascent. With the
+      // belly fixed at the pad's -Z direction the downrange chase camera saw the
+      // whole tile side; with it perpendicular to the pitch plane both the ground
+      // tracking camera and the chase camera see the white leeward side with only
+      // the tile edge in profile. Roll smoothly right after tower clear so it never
+      // snaps relative to the pad orientation.
+      const rk = U.smooth(U.clamp((M.met - 1) / 14, 0, 1));
+      const bellyPad = G.rocket.bellyAxis.clone()
+        .lerp(new THREE.Vector3(dirHoriz.z, 0, -dirHoriz.x), rk).normalize();
+      V.quat.copy(G.rocket.attitude(nose, bellyPad));
       V.scaleUnits = 1;
       if (!A.stageDone) G.rocket.setStack(x, y, z, V.quat);
       else {
         G.rocket.setStack(B.x, B.y, B.z, G.rocket.attitude(new THREE.Vector3(0, B.mode === 'flip' ? Math.cos(M.met) : 1, 0).normalize(), G.rocket.bellyAxis));
         const sNose = new THREE.Vector3(dirHoriz.x * Math.cos(A.gam), Math.sin(A.gam), dirHoriz.z * Math.cos(A.gam)).normalize();
-        G.rocket.setShip(dirX() * A.s, G.pad.deckY + A.h, dirZ() * A.s, G.rocket.attitude(sNose, G.rocket.bellyAxis));
+        G.rocket.setShip(dirX() * A.s, G.pad.deckY + A.h, dirZ() * A.s, G.rocket.attitude(sNose, bellyPad));
       }
     } else if (G.world.active === 'space') {
     } else if (G.world.active === 'moon' || G.world.active === 'mars') {
@@ -17108,6 +17114,11 @@ G.mission = (() => {
   function poseBoosterSep(lam, px, pz) {
     const w = G.rocket.wrappers.space;
     if (!w) return;
+    // Before hot staging the space wrapper is the live attached stack (the 42 km
+    // hand-off switches to the space scene ~30 s before TSTAGE); keep it visible.
+    // Hiding it here made the whole rocket vanish between the scene switch and
+    // stage separation.
+    if (!A.stageDone) { w.root.visible = true; return; }
     const dtSep = M.met - cfg.TSTAGE;
     if (!(dtSep >= 0 && dtSep < 26 && M.viewFrame === 'geo' && !M.present)) { w.root.visible = false; return; }
     w.root.visible = true;
