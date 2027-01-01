@@ -8432,7 +8432,8 @@ G.world = (() => {
     const fill = new THREE.DirectionalLight(0xe6efff, 1.25);
     fill.name = 'SpaceFill';
     spaceLights.fill = fill;
-    const camLight = new THREE.PointLight(0xffffff, 80, 0, 1);
+    // Gentle camera fill only (km-scale scene): previous intensity blew out to pure white.
+    const camLight = new THREE.PointLight(0xdfe8f2, 1.4, 0, 2);
     camLight.name = 'CamLight';
     spaceLights.camLight = camLight;
     s.add(sun, spaceLights.amb, eshine, spaceLights.hemi, fill, camLight);
@@ -8850,7 +8851,8 @@ G.world = (() => {
     tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;
     tex.repeat.set(24, 24);
     const bump = (kind === 'moon' ? G.tex.moonGround : G.tex.marsGround).clone(); bump.needsUpdate = true;
-    bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(24, 24);
+    // Match map wrapping so bump/detail aligns with color (mismatch looked "mis-pasted").
+    bump.wrapS = bump.wrapT = THREE.MirroredRepeatWrapping; bump.repeat.set(24, 24);
     const SIZE = 30000, SEG = 240;
     const cv = tex.image, ctx2 = cv.getContext('2d'), img = ctx2.getImageData(0, 0, cv.width, cv.height).data;
     const amp = kind === 'moon' ? 190 : 90;
@@ -9173,21 +9175,22 @@ G.world = (() => {
       // never exits the shadow map during ascent (which made it snap to black).
       const wr = G.rocket && G.rocket.wrappers && G.rocket.wrappers.pad;
       const live = wr ? ((G.rocket.staged && wr.shipObj && wr.shipObj.visible) ? wr.shipObj : wr.model) : null;
-      let ry = 0;
-      if (live) { live.getWorldPosition(_pm); ry = Math.max(0, _pm.y); }
-      const targetY = Math.max(0, ry);
-      padLights.sun.target.position.set(0, targetY, 0);
+      let tx = 0, ty = 0, tz = 0;
+      if (live) { live.getWorldPosition(_pm); tx = _pm.x; ty = Math.max(0, _pm.y); tz = _pm.z; }
+      padLights.sun.target.position.set(tx, ty, tz);
       padLights.sun.target.updateMatrixWorld();
       padLights.sun.position.copy(sunDirV).multiplyScalar(2400).add(padLights.sun.target.position);
-      // Tight frustum around the vehicle for stable shadows/resolution; grows a bit with altitude.
-      const d = Math.max(260, Math.min(1800, 260 + ry * 0.03));
+      padLights.sun.updateMatrixWorld();
+      // Tight frustum around the vehicle for stable shadows/resolution; grows with altitude.
+      const d = Math.max(320, Math.min(2200, 320 + ty * 0.04));
       const sc = padLights.sun.shadow.camera;
-      const far = 6000;
+      const far = 7000;
       if (Math.abs((sc.top || 0) - d) > 1 || (sc.far || 0) !== far || (sc.near || 0) !== 1) {
         sc.left = -d; sc.right = d; sc.top = d; sc.bottom = -d;
         sc.near = 1; sc.far = far;
         sc.updateProjectionMatrix();
       }
+      sc.updateMatrixWorld();
     }
     const pE = G.planetPos(date, 'earth'), pM = G.planetPos(date, 'mars'), pMoon = G.moonPos(date);
     const sE = G.eclToScene(pE), sM = G.eclToScene(pM), sMoon = G.eclToScene(pMoon);
@@ -14855,15 +14858,23 @@ G.rocket = (() => {
           aaBump(m, m.map === T.tps);
         }
         // Safety net for ALL materials: prevent pure-black shadow side.
+        // Keep lift subtle so bright stainless/TPS doesn't wash out (especially in space).
         if (m.color) {
           if ('emissive' in m) {
             if (!m.emissive) m.emissive = new THREE.Color(0x000000);
             const metal = (m.metalness || 0);
-            m.emissive.copy(m.color).multiplyScalar(metal > 0.5 ? 0.35 : 0.18);
-            m.emissiveIntensity = metal > 0.5 ? 1.0 : 0.8;
+            const lum = m.color.r * 0.299 + m.color.g * 0.587 + m.color.b * 0.114;
+            // Dark surfaces get a small lift; bright surfaces get almost none.
+            const lift = (lum < 0.18) ? (metal > 0.5 ? 0.22 : 0.16) : (metal > 0.5 ? 0.06 : 0.04);
+            m.emissive.copy(m.color).multiplyScalar(lift);
+            // Cap emissive luminance so white base colors / textured whites don't self-glow.
+            const maxEm = (lum < 0.18) ? 0.12 : 0.05;
+            const eLum = m.emissive.r * 0.299 + m.emissive.g * 0.587 + m.emissive.b * 0.114;
+            if (eLum > maxEm && eLum > 1e-6) m.emissive.multiplyScalar(maxEm / eLum);
+            m.emissiveIntensity = (lum < 0.18) ? (metal > 0.5 ? 0.8 : 0.7) : 0.25;
           } else {
             // Unlit material: lift dark colors slightly so it stays readable.
-            const lum = m.color.r*0.299 + m.color.g*0.587 + m.color.b*0.114;
+            const lum = m.color.r * 0.299 + m.color.g * 0.587 + m.color.b * 0.114;
             if (lum < 0.08) m.color.lerp(new THREE.Color(0x888888), 0.25);
           }
         }
